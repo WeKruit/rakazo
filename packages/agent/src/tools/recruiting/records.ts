@@ -9,18 +9,10 @@ import {
   resumeProfileInputSchema,
   UpdateRecruitingContactTagsInput,
 } from "@rakazo/contracts";
-import {
-  accountSpend,
-  clearRecruitingFailedSend,
-  executeNativeRecruitingShortlist,
-  executeRecruitingCrmBinding,
-  executeRecruitingNotesTool,
-  executeRecruitingRemindersTool,
-  readRecruitingToday,
-  getRecruitingCrmTarget,
-  markRecruitingThreadHandled,
-  updateRecruitingContactTags,
-} from "@rakazo/db";
+import { accountSpend } from "@rakazo/domain/billing"
+import { clearRecruitingFailedSend, executeNativeRecruitingShortlist, executeRecruitingCrmBinding, executeRecruitingRemindersTool, readRecruitingToday, getRecruitingCrmTarget } from "@rakazo/domain/roles"
+import { executeRecruitingNotesTool, updateRecruitingContactTags } from "@rakazo/domain/candidates"
+import { markRecruitingThreadHandled } from "@rakazo/domain/mail";
 import { archiveMailMaterial } from "@rakazo/adapters/modules/archive-mail-material";
 import {
   readCandidateMailDisposition,

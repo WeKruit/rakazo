@@ -7,13 +7,10 @@ import type {
 import type { ExaAssessmentEvidence, RunTrigger } from "@rakazo/contracts";
 import { ExaRunBinding } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  roleRequestFacts,
-  rolePreferredCriteria,
-  roleSearchRequirementsSnapshot,
-  submitConversationWakeOnce,
-} from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { roleRequestFacts, rolePreferredCriteria, roleSearchRequirementsSnapshot } from "@rakazo/domain/search"
+import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import {
   completedSearchFacts,

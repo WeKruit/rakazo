@@ -74,6 +74,7 @@
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
     "@rakazo/db": "workspace:*",
+    "@rakazo/domain": "workspace:*",
     "@rakazo/logging": "workspace:*",
     "@rakazo/providers": "workspace:*",
     "jsdom": "30.0.1",

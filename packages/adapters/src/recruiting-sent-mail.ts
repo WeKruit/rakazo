@@ -6,13 +6,10 @@ import type {
 } from "@rakazo/adapter-kit";
 import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  campaignSendReceipt,
-  projectRecruitingInboxMessages,
-  submitConversationWakeOnce,
-} from "@rakazo/db";
+import { campaignSendReceipt, projectRecruitingInboxMessages } from "@rakazo/domain/mail"
+import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import type { RunTrigger } from "@rakazo/contracts";
-import type { ThreadEvents } from "@rakazo/db";
+import type { ThreadEvents } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { conversationBots, SENT_MAIL_WAKE_PREFIX } from "./recruiting-checkin.js";
 import type { RecruitingThreadTarget } from "./recruiting-reads.js";

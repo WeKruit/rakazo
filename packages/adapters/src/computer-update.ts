@@ -2,7 +2,8 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { computerControlExpireJobKey } from "@rakazo/adapter-kit";
 import { type ComputerUpdate, ComputerUpdateSchema } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import {
   enqueueTakeoverContinuation,

@@ -1,10 +1,7 @@
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  getRecruitingWorkspace,
-  readRecruitingClientCompany,
-  recruitingRoleClientSection,
-} from "@rakazo/db";
+import { getRecruitingWorkspace } from "@rakazo/domain/roles"
+import { readRecruitingClientCompany, recruitingRoleClientSection } from "@rakazo/domain/crm";
 import { artifactReadFromTool } from "@rakazo/adapters/modules/artifact-read";
 import { wordsInConversation } from "@rakazo/adapters/modules/named-address";
 import type { TextJudge } from "@rakazo/adapters/modules/recruiting/judge/judge";

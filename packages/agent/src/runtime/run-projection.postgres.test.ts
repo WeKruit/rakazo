@@ -10,7 +10,8 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai";
 import type { PrismaClient } from "@rakazo/db";
-import { createDb, createThreadEvents, createThreadMessageInTransaction } from "@rakazo/db";
+import { createDb, createThreadMessageInTransaction } from "@rakazo/db"
+import { createThreadEvents } from "@rakazo/domain/conversations";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RakazoUserMessage, RunProjectionContext } from "./run-projection.js";
 import {

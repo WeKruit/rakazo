@@ -7,16 +7,10 @@ import {
 } from "@rakazo/adapter-kit";
 import { RecruitingRequestProgressSchema, RecruitingResearchToolInputSchema, recruitingSearchBudgetStatus } from "@rakazo/contracts";
 import { isBackgroundRunTrigger } from "@rakazo/core";
-import type { PlannedCalibrationRound, Prisma } from "@rakazo/db";
-import {
-  RecruitingCalibrationRoundError,
-  RecruitingDiscoveryDeferred,
-  readRecruitingAssessments,
-  roleDiscoveryGate,
-  saveRecruiterSuppliedContact,
-  saveRecruitingCalibrationRound,
-  saveRoleSearchTarget,
-} from "@rakazo/db";
+import type { Prisma } from "@rakazo/db"
+import type { PlannedCalibrationRound } from "@rakazo/domain/roles";
+import { RecruitingCalibrationRoundError, saveRecruiterSuppliedContact, saveRecruitingCalibrationRound, saveRoleSearchTarget } from "@rakazo/domain/roles"
+import { RecruitingDiscoveryDeferred, readRecruitingAssessments, roleDiscoveryGate } from "@rakazo/domain/search";
 import { getLogger } from "@rakazo/logging";
 import { readRoleState } from "@rakazo/adapters/modules/recruiting/candidates/candidate-page";
 import { isPeopleSearchEndpoint } from "@rakazo/adapters/modules/recruiting/candidates/profiles";

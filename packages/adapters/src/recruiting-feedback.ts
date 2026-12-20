@@ -9,14 +9,9 @@ import type {
 } from "@rakazo/contracts";
 import { RecruitingFeedbackInputSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  approveRecruitingCalibrationRoundFromMessage,
-  executeNativeRecruitingCandidateDecision,
-  readRecruitingAssessments,
-  readRecruitingFeedbackContext,
-  recordRecruitingVerdict,
-  rejectRecruitingCalibrationRoundFromFeedback,
-} from "@rakazo/db";
+import { approveRecruitingCalibrationRoundFromMessage, executeNativeRecruitingCandidateDecision, readRecruitingFeedbackContext, rejectRecruitingCalibrationRoundFromFeedback } from "@rakazo/domain/roles"
+import { readRecruitingAssessments } from "@rakazo/domain/search"
+import { recordRecruitingVerdict } from "@rakazo/domain/candidates";
 import type { ZodError } from "zod";
 import { criteriaAssessment } from "./recruiting/search/criteria-check.js";
 

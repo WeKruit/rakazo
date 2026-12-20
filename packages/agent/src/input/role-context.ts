@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { getRecruitingRoleSnapshot } from "@rakazo/db";
+import { getRecruitingRoleSnapshot } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import { recruitingRoleBriefText, recruitingRoleContext } from "@rakazo/adapters/modules/recruiting/roles/context";
 

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { SessionKey, SessionStore, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
-import type { Prisma, PrismaClient, SessionLease } from "@rakazo/db";
-import { reserveSessionSeqs } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db"
+import type { SessionLease } from "@rakazo/domain/conversations";
+import { reserveSessionSeqs } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 
 /** The SDK's own JSONL entries in the product's account-scoped, fenced conversation store. */

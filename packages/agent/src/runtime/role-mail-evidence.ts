@@ -5,8 +5,9 @@ import {
   RecruitingCorrespondenceSchema,
 } from "@rakazo/contracts";
 import { htmlToPlainText } from "@rakazo/core/node/html-text";
-import type { ConversationSessionKey, Prisma, PrismaClient } from "@rakazo/db";
-import { recruitingGlobalGroupId } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db"
+import type { ConversationSessionKey } from "@rakazo/domain/conversations";
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles";
 import addressparser from "nodemailer/lib/addressparser";
 import { readableCandidateMail } from "@rakazo/adapters/modules/candidate-mail-role-matches";
 

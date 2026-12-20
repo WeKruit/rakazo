@@ -1,5 +1,6 @@
 import { type MailReply, MailReplySchema } from "@rakazo/contracts";
-import { createDb, provisionMessagingIdentity } from "@rakazo/db";
+import { createDb } from "@rakazo/db"
+import { provisionMessagingIdentity } from "@rakazo/domain/conversations";
 import { expect, it } from "vitest";
 import { loadMessagePage } from "./thread-message-pages.js";
 

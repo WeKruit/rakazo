@@ -1,11 +1,10 @@
 import type { Actor, MessageBlock, RecruitingInterviewOutcomeRecord } from "@rakazo/contracts";
-import type { EndedInterview, PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  appendEventInTransaction,
-  createThreadMessageInTransaction,
-  endedInterviewsWithoutOutcome,
-  interviewEndedWakeKey,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { EndedInterview } from "@rakazo/domain/interviews"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { createThreadMessageInTransaction } from "@rakazo/db"
+import { appendEventInTransaction } from "@rakazo/domain/conversations"
+import { endedInterviewsWithoutOutcome, interviewEndedWakeKey } from "@rakazo/domain/interviews";
 import { getLogger } from "@rakazo/logging";
 import { conversationBots } from "../../recruiting-checkin.js";
 import { wakeRoleOnPageEdit } from "../roles/page-edit-wake.js";

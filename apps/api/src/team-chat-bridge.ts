@@ -6,7 +6,8 @@ import type {
 } from "@rakazo/adapter-kit";
 import { AutomatedSenderPoliciesSchema, type MessageBlock } from "@rakazo/contracts";
 import { BOT_MESSAGE_MAX_HOPS } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import {
   MESSAGE_ROUTING_REARMED_REASON,

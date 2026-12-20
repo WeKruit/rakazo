@@ -2,11 +2,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingSavedProfile } from "@rakazo/contracts";
 import { RecruitingProfileSection } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  listRecruitingSavedProfiles,
-  mergeRecruitingProfileFacts,
-  saveRecruitingSavedProfiles,
-} from "@rakazo/db";
+import { listRecruitingSavedProfiles, mergeRecruitingProfileFacts, saveRecruitingSavedProfiles } from "@rakazo/domain/candidates";
 import { getLogger } from "@rakazo/logging";
 import { linkedinPersonKey, peopleFromResults } from "./profiles.js";
 

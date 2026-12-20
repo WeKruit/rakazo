@@ -1,5 +1,6 @@
 import { RECRUITING_GLOBAL_AGENT_NAME, resolveBotAddress } from "@rakazo/core";
-import { otherRoleReferents, type Prisma, roleReferents } from "@rakazo/db";
+import { type Prisma } from "@rakazo/db"
+import { otherRoleReferents, roleReferents } from "@rakazo/domain/candidates";
 import { currentJob, type GivenJob, giveJob, MAX_JOB_DEPTH } from "./child-jobs.js";
 import type { ExecutorDeps } from "./executor.js";
 import { delegatedRequestMessage } from "./recruiting/roles/global-role-writes.js";

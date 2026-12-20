@@ -8,13 +8,8 @@ import {
 } from "@earendil-works/pi-agent-core/harness/session";
 import { createStorageConformance } from "@earendil-works/pi-agent-core/harness/session/testing";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  acquireSessionLease,
-  createDb,
-  ensureConversationSession,
-  SESSION_LEASE_TTL_MS,
-  SessionFenceLost,
-} from "@rakazo/db";
+import { createDb } from "@rakazo/db"
+import { acquireSessionLease, ensureConversationSession, SESSION_LEASE_TTL_MS, SessionFenceLost } from "@rakazo/domain/conversations";
 import type { PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stopRuns } from "@rakazo/adapters/modules/stop-work";

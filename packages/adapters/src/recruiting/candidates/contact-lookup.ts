@@ -1,7 +1,7 @@
-import type { ContactSource, EmailNotice, FoundEmail } from "@rakazo/db";
-import { compareFoundEmails, emailNotice } from "@rakazo/db";
+import type { ContactSource, EmailNotice, FoundEmail } from "@rakazo/domain/candidates";
+import { compareFoundEmails, emailNotice } from "@rakazo/domain/candidates";
 
-export type { ContactSource, EmailNotice, FoundEmail } from "@rakazo/db";
+export type { ContactSource, EmailNotice, FoundEmail } from "@rakazo/domain/candidates";
 
 import { z } from "zod";
 import type { EmailOwnerJudge } from "./email-owner.js";

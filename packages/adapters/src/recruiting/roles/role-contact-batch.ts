@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@rakazo/db";
-import { listRecruitingCandidates } from "@rakazo/db";
+import { listRecruitingCandidates } from "@rakazo/domain/roles";
 import { LOOKUP_BATCH } from "../candidates/contact-lookup.js";
 import { linkedinPersonKey } from "../candidates/profiles.js";
 import type { SavedContactLookups } from "../search/research.js";

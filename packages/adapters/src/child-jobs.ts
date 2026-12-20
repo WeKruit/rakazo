@@ -1,17 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
-import {
-  appendEventInTransaction,
-  createThreadMessageInTransaction,
-  lockConversationPair,
-  type Prisma,
-  type PrismaClient,
-  STOPPED_TURN,
-  submitConversationInput,
-  submitConversationWakeOnce,
-  touchGroupUpdatedAt,
-  withTransactionRetry,
-} from "@rakazo/db";
+import { createThreadMessageInTransaction, type Prisma, type PrismaClient, withTransactionRetry } from "@rakazo/db"
+import { appendEventInTransaction, lockConversationPair, submitConversationInput, submitConversationWakeOnce, touchGroupUpdatedAt } from "@rakazo/domain/conversations"
+import { STOPPED_TURN } from "@rakazo/domain/jobs";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "./executor.js";
 import { USER_PROGRESS_CLIENT_NONCE_PREFIX } from "./user-progress.js";

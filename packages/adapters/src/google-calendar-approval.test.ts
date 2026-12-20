@@ -1,4 +1,4 @@
-import { approvedMailRecipients } from "@rakazo/db";
+import { approvedMailRecipients } from "@rakazo/domain/mail";
 import { prepareSendCard } from "./send-cards.js";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";

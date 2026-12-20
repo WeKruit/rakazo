@@ -2,7 +2,7 @@
 
 Target structure, adopted 2026-12-20 from the interface review. Directory names are the target. Where today's code still lives somewhere else, the "Today" notes say so. A move does not change product behavior.
 
-**Find code by the change.** What a recruiter sees is `apps/web` or `apps/mobile`. What an agent can do is `packages/agent`. A rule that every entry point must obey is the business operation, still mostly in `packages/db` and `packages/adapters` until `packages/domain` exists.
+**Find code by the change.** What a recruiter sees is `apps/web` or `apps/mobile`. What an agent can do is `packages/agent`. A rule that every entry point must obey is the business operation in `packages/domain`. Prisma, migrations, the client, and query helpers stay in `packages/db`. Connector, send, and job-host code that still calls the agent runtime stays in `packages/adapters`.
 
 ## How a request moves
 
@@ -20,10 +20,10 @@ The web and mobile apps do not import the API, the agent, or the database. The A
 
 | What happens | Entry | Who writes the record |
 | --- | --- | --- |
-| Add someone to a list from Results | RPC `recruiting.setCandidateShortlist` | `setCandidateShortlistInTransaction` in `packages/db/src/recruiting.ts` |
+| Add someone to a list from Results | RPC `recruiting.setCandidateShortlist` | `setCandidateShortlistInTransaction` in `packages/domain/roles/recruiting.ts` |
 | Ask for the same list change in chat | tool `recruiting_shortlist` | the same transaction |
-| A message while work is running | `threads.send` → `sendThreadMessage` | `submitConversationInput` in `packages/db/src/session-inputs.ts`, then the existing session wakes |
-| Queue a message, or stop | an explicit follow-up, or a stop aimed at a run | `packages/db/src/conversation-session.ts` and `packages/adapters/src/thread-stop.ts` |
+| A message while work is running | `threads.send` → `sendThreadMessage` | `submitConversationInput` in `packages/domain/conversations/session-inputs.ts`, then the existing session wakes |
+| Queue a message, or stop | an explicit follow-up, or a stop aimed at a run | `packages/domain/conversations/conversation-session.ts` and `packages/adapters/src/thread-stop.ts` |
 | Confirm, edit, or cancel a send | the original card | `adoptCardConfirmation` in `packages/adapters/src/send-confirmation.ts` |
 | Kruit and a role hand work across | the original message, with its attachments | `packages/agent/src/runtime/claude-peers.ts` |
 | Role requirements or a compaction | one context list | `packages/agent/src/runtime/run-context.json`, read again from the saved records |
@@ -56,7 +56,7 @@ packages/ui-web/ packages/ui-tokens/ packages/chat-ui/ packages/testkit/
 infra/                            acceptance, deploy, and the Compose updater
 ```
 
-Today the agent package is `packages/agent/src/{input,runtime,prompts,tools}`. The business operations have not moved into `packages/domain` yet, and provider clients have not moved into `packages/providers` yet. `packages/adapter-kit` still holds the shared job and notification types that `packages/db` imports, so it stays until those callers move. Pi stays until the worker and the Claude tool context no longer construct it, and until production `AGENT_RUNTIME` is read.
+Today the agent package is `packages/agent` (`src/runtime`, `prompts/`, `tools/`). Business operations that used to live in `packages/db/src/recruiting*.ts` are in `packages/domain/<area>/`. Provider clients are in `packages/providers/<vendor>/`. The Instantly send window is there; the Instantly REST campaign client and the connector host remain in `packages/adapters` because they call other adapter modules and the agent runtime. `packages/domain/ports` holds the shared port types, and `packages/adapter-kit` re-exports them. The kit stays while `packages/db` (`board-live.ts`, `message-thinking.ts`) and domain operations still import its job and notification types. Pi stays until the worker and the Claude tool context no longer construct it, and until production `AGENT_RUNTIME` is read.
 
 ## Two entries, one operation
 

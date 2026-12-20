@@ -3,13 +3,8 @@ import { isIP } from "node:net";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { EncryptedSecretStore, LocalArtifactStore } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  bindRecruitingSchedulingOperation,
-  createRecruitingSchedulingPlan,
-  createRoleCampaign,
-  googleEventArguments,
-  roleCampaignKey,
-} from "@rakazo/db";
+import { createRoleCampaign, roleCampaignKey } from "@rakazo/db"
+import { bindRecruitingSchedulingOperation, createRecruitingSchedulingPlan, googleEventArguments } from "@rakazo/domain/interviews";
 import type { JourneyBlock, JourneyFrame } from "./journey-model.js";
 
 /** Deterministic provider data only. The browser still uses real auth, RPC, persistence and tools. */

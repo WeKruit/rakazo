@@ -10,12 +10,7 @@ import type { MailReply } from "@rakazo/contracts";
 import { MailReplySchema } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, boundDirectApprovalRequest } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  findSameMailReply,
-  mailReplyState,
-  publishMailReplyCard,
-  recordRoleGmailOriginal,
-} from "@rakazo/db";
+import { findSameMailReply, mailReplyState, publishMailReplyCard, recordRoleGmailOriginal } from "@rakazo/domain/mail";
 import { connectorRead } from "@rakazo/adapters/modules/campaign-send-card";
 import { FILE_LINK_FIELD, type FileLinks, type LinkedFile, linkRoleFile } from "@rakazo/adapters/modules/file-link";
 import { describeReplyToEmail } from "@rakazo/adapters/modules/instantly-native-writes";

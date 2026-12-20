@@ -1,7 +1,7 @@
 import { missingCompanyInfoJob } from "@rakazo/adapter-kit";
 import { agentRequestProgress } from "@rakazo/contracts";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
-import { fillRecruitingRoleArgs } from "@rakazo/db";
+import { fillRecruitingRoleArgs } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import {
   executeRecruitingRoleTool,

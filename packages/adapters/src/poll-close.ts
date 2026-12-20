@@ -1,8 +1,9 @@
 import type { BackgroundJobPayloads } from "@rakazo/adapter-kit";
 import type { RunTrigger } from "@rakazo/contracts";
 import { pollWakePrompt } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { closePoll, submitConversationWakeOnce } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { closePoll, submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 
 export const POLL_WAKE_NONCE_PREFIX = "poll:";

@@ -12,7 +12,7 @@ import {
   redactSecrets,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { canvasOf, changeCanvas, pollOf, votePoll } from "@rakazo/db";
+import { canvasOf, changeCanvas, pollOf, votePoll } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
 import { publishMessage } from "../../runtime/run-projection.js";

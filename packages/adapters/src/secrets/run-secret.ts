@@ -6,7 +6,8 @@ import {
   SecretAskPurpose,
 } from "@rakazo/contracts";
 import { isSecretAskBlock } from "@rakazo/core";
-import type { PrismaClient, RunSecretWriter } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { RunSecretWriter } from "@rakazo/domain/conversations";
 import { withTransactionRetry } from "@rakazo/db";
 import type { ApprovalPausedToolResult } from "../approval-effect.js";
 import { prepareBotSecret } from "./bot-secrets.js";

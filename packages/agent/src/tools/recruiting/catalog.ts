@@ -1,7 +1,8 @@
 import { disabledBuiltinToolSet } from "@rakazo/contracts";
 import { GOOGLE_CALENDAR_ENDPOINT, recruitingAgentScope, roleLeadManagesSkills } from "@rakazo/core";
 import { recruitingRecheckRejudgeJob } from "@rakazo/adapter-kit";
-import { isDeploymentOwnerUser, roleSearchRequirementsSnapshot } from "@rakazo/db";
+import { isDeploymentOwnerUser } from "@rakazo/db"
+import { roleSearchRequirementsSnapshot } from "@rakazo/domain/search";
 import { savedProfileTexts } from "@rakazo/adapters/modules/recruiting/candidates/rejudge-saved";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/adapters/modules/recruiting/search/people-search-runs";
 import { type ConnectorCatalogDeps, readDefinition } from "../connector/catalog.js";

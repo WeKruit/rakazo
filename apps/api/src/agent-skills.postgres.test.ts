@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { listAgentSkillRecords, skillFileFromTool } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { createDb, createRecruitingRole, type PrismaClient } from "@rakazo/db";
+import { createDb, type PrismaClient } from "@rakazo/db"
+import { createRecruitingRole } from "@rakazo/domain/roles";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ToolCall } from "@rakazo/agent/tools/contract";
 import { recruitingCatalog } from "@rakazo/agent/tools/recruiting/catalog";

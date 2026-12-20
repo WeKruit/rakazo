@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@rakazo/db";
-import { clientCompanyLookupDue } from "@rakazo/db";
+import { clientCompanyLookupDue } from "@rakazo/domain/crm";
 import { getLogger } from "@rakazo/logging";
 import { findCompanyPages } from "../candidates/profile-contents.js";
 

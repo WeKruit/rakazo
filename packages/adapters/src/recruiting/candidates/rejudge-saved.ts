@@ -2,15 +2,9 @@ import { createHash } from "node:crypto";
 import type { BackgroundJobPayloads } from "@rakazo/adapter-kit";
 import type { Actor, ExaRunBinding, RecruitingSavedProfile, RunTrigger } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  continueRoleDiscovery,
-  listRunToolResults,
-  rolePreferredCriteria,
-  roleRequestFacts,
-  roleSearchRequirementsSnapshot,
-  savePreferenceFindings,
-  submitConversationWakeOnce,
-} from "@rakazo/db";
+import { continueRoleDiscovery, rolePreferredCriteria, roleRequestFacts, roleSearchRequirementsSnapshot, savePreferenceFindings } from "@rakazo/domain/search"
+import { listRunToolResults } from "@rakazo/domain/candidates"
+import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { recruiterRequestText, recruitingCompletionMessage } from "../../recruiting-agent-run-wait.js";
 import type { TextJudge } from "../judge/judge.js";

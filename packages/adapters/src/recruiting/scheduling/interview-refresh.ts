@@ -1,6 +1,6 @@
 import type { ConnectorProvider, JobPublisher } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { saveRoleInterviews } from "@rakazo/db";
+import { saveRoleInterviews } from "@rakazo/domain/interviews";
 import { getLogger } from "@rakazo/logging";
 import { conversationBots } from "../../recruiting-checkin.js";
 import type { RecruitingThreadTarget } from "../../recruiting-reads.js";

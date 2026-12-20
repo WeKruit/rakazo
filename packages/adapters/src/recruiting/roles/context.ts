@@ -7,15 +7,11 @@ import type {
 } from "@rakazo/contracts";
 import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
 import { recruitingBriefClarifications } from "@rakazo/core";
-import type { PrismaClient, RecruitingVerdictFacet, RecruitingVerdictPatterns } from "@rakazo/db";
-import {
-  type getRecruitingRoleSnapshot,
-  getRecruitingWorkspaceCrmSourceMaterial,
-  IsolationError,
-  listRecruitingFeedback,
-  readRecruitingSearchQuality,
-  readRecruitingVerdictPatterns,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { RecruitingVerdictFacet, RecruitingVerdictPatterns } from "@rakazo/domain/search";
+import { IsolationError } from "@rakazo/db"
+import { type getRecruitingRoleSnapshot, getRecruitingWorkspaceCrmSourceMaterial, listRecruitingFeedback } from "@rakazo/domain/roles"
+import { readRecruitingSearchQuality, readRecruitingVerdictPatterns } from "@rakazo/domain/search";
 
 /**
  * The role a conversation works on, as data the agent reads: the role and its revision, where

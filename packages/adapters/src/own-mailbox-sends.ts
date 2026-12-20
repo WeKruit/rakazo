@@ -1,7 +1,8 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { GMAIL_SEND_TOOLS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { earlierConfirmedSends, Prisma, projectRecruitingInboxMessages } from "@rakazo/db";
+import { Prisma } from "@rakazo/db"
+import { earlierConfirmedSends, projectRecruitingInboxMessages } from "@rakazo/domain/mail";
 import { getLogger } from "@rakazo/logging";
 import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
 

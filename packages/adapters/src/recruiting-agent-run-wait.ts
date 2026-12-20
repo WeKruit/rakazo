@@ -7,22 +7,12 @@ import {
   type RunTrigger,
   recruitingSearchBudgetStatus,
 } from "@rakazo/contracts";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  appendEvent,
-  appendEventInTransaction,
-  continueRoleDiscovery,
-  nativeRecruiterDeliveryKey,
-  nextTerminalDeliveryKey,
-  Prisma,
-  RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
-  RECRUITING_SEARCH_WAIT_MS,
-  roleRequestFacts,
-  roleSourceNonce,
-  submitConversationWakeOnce,
-  uncollectedRecruitingSearches,
-  wakeUnsubmittedRecruitingSearches,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { nativeRecruiterDeliveryKey, Prisma, roleSourceNonce } from "@rakazo/db"
+import { appendEvent, appendEventInTransaction, submitConversationWakeOnce } from "@rakazo/domain/conversations"
+import { continueRoleDiscovery, roleRequestFacts, uncollectedRecruitingSearches, wakeUnsubmittedRecruitingSearches } from "@rakazo/domain/search"
+import { nextTerminalDeliveryKey, RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX, RECRUITING_SEARCH_WAIT_MS } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import { ExaRunBinding } from "./recruiting/search/exa-evidence.js";
 import { observeRecruitingTerminal } from "./recruiting/search/observed-terminal.js";

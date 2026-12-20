@@ -1,4 +1,5 @@
-import type { ConversationSessionKey, PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ConversationSessionKey } from "@rakazo/domain/conversations";
 
 export type ClaudeCardCheckpoint = {
   id: string;

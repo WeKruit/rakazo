@@ -5,30 +5,12 @@ import { join } from "node:path";
 import { type ConnectorProvider, sessionDriveJob } from "@rakazo/adapter-kit";
 import type { RecruitingCorrespondence } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
-import {
-  acquireSessionLease,
-  answerRunInput,
-  buildRecruitingContactPeople,
-  createDb,
-  createRoleCampaign,
-  createThreadMessageInTransaction,
-  markSessionInputDelivered,
-  pauseRunForInput,
-  pendingSessionInputs,
-  prepareNativeRecruitingCandidateDecision,
-  projectRecruitingInboxMessages,
-  readRoleActivity,
-  readRoleDecisionPeople,
-  readRoleMailContactAliases,
-  readRoleMailWork,
-  recruitingGlobalGroupId,
-  releaseSessionLease,
-  roleCampaignKey,
-  roleRequestFacts,
-  setRecruitingCandidateShortlist,
-  setRoleSearchTarget,
-  submitConversationInput,
-} from "@rakazo/db";
+import { createDb, createRoleCampaign, createThreadMessageInTransaction, roleCampaignKey } from "@rakazo/db"
+import { acquireSessionLease, answerRunInput, markSessionInputDelivered, pauseRunForInput, pendingSessionInputs, releaseSessionLease, submitConversationInput } from "@rakazo/domain/conversations"
+import { buildRecruitingContactPeople } from "@rakazo/domain/candidates"
+import { prepareNativeRecruitingCandidateDecision, readRoleDecisionPeople, recruitingGlobalGroupId, setRecruitingCandidateShortlist } from "@rakazo/domain/roles"
+import { projectRecruitingInboxMessages, readRoleActivity, readRoleMailContactAliases, readRoleMailWork } from "@rakazo/domain/mail"
+import { roleRequestFacts, setRoleSearchTarget } from "@rakazo/domain/search";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {

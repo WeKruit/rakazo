@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import { boundDirectApprovalRequest } from "@rakazo/core";
-import { createDb, createThreadEvents, createThreadMessage } from "@rakazo/db";
+import { createDb, createThreadMessage } from "@rakazo/db"
+import { createThreadEvents } from "@rakazo/domain/conversations";
 import { expect, it, vi } from "vitest";
 import type { BuiltinServices } from "@rakazo/agent/tools/builtin/services";
 import type {

@@ -1,5 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
-import { createDb, findRecruitingRoleIds, Prisma } from "@rakazo/db";
+import { createDb, Prisma } from "@rakazo/db"
+import { findRecruitingRoleIds } from "@rakazo/domain/roles";
 import { describe, expect, it, vi } from "vitest";
 import { queryRecruitingSearchTargets } from "./search.js";
 

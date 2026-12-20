@@ -5,8 +5,10 @@ import {
   nextRoutineWakeAt,
   scheduleConditionVariables,
 } from "@rakazo/core";
-import type { PrismaClient, Routine, ThreadEvents } from "@rakazo/db";
-import { accountSpend, createThreadMessage } from "@rakazo/db";
+import type { PrismaClient, Routine } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { createThreadMessage } from "@rakazo/db"
+import { accountSpend } from "@rakazo/domain/billing";
 import { getLogger } from "@rakazo/logging";
 
 /**

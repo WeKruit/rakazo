@@ -33,19 +33,13 @@ import {
   recruitingBotKey,
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
-import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  bindRecruitingSchedulingOperation,
-  getRecruitingWorkspaceCrmTarget,
-  googleEventMatches,
-  IsolationError,
-  loadVerifiedRecruitingSchedulingPlan,
-  RecruitingDiscoveryDeferred,
-  RecruitingSearchProviderRefusal,
-  recruitingGlobalGroupId,
-  releaseRefusedRecruitingSearch,
-  rememberRecruitingSequenceObservation,
-} from "@rakazo/db";
+import type { McpServer, PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { IsolationError } from "@rakazo/db"
+import { bindRecruitingSchedulingOperation, googleEventMatches, loadVerifiedRecruitingSchedulingPlan } from "@rakazo/domain/interviews"
+import { getRecruitingWorkspaceCrmTarget, recruitingGlobalGroupId } from "@rakazo/domain/roles"
+import { RecruitingDiscoveryDeferred, RecruitingSearchProviderRefusal, releaseRefusedRecruitingSearch } from "@rakazo/domain/search"
+import { rememberRecruitingSequenceObservation } from "@rakazo/domain/outreach";
 import { getLogger, noteProviderCall } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";

@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import type { AdapterContext, ArtifactStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
-import type { PrismaClient, RecruiterSeen } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { RecruiterSeen } from "@rakazo/domain/search";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {

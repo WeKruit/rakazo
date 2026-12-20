@@ -1,4 +1,4 @@
-import { projectRecruitingInboxMessages } from "@rakazo/db";
+import { projectRecruitingInboxMessages } from "@rakazo/domain/mail";
 import { describe, expect, it, vi } from "vitest";
 import {
   ownMailboxSendRecord,

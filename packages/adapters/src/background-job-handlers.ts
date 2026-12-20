@@ -12,8 +12,10 @@ import type {
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import { mailboxOrderJob, messagingDeliverJob } from "@rakazo/adapter-kit";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { buildRecruitingContactPeople, pendingSessionInputs } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { buildRecruitingContactPeople } from "@rakazo/domain/candidates"
+import { pendingSessionInputs } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { sendRunNotification } from "@rakazo/agent/runtime/run-projection";
 import { cutoverToSessions } from "@rakazo/agent/runtime/session-cutover";

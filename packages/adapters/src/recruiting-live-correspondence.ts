@@ -11,16 +11,9 @@ import { googleEventMeetLink, isGoogleMeetUrl, RecruitingCorrespondenceSchema, r
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  confirmedSendRecipients,
-  googleEventArguments,
-  interviewBookingOwners,
-  IsolationError,
-  listRecruitingSchedulingPlans,
-  listRoleCampaigns,
-  otherCampaignsThatEmailed,
-  roleCampaignKey,
-} from "@rakazo/db";
+import { IsolationError, listRoleCampaigns, roleCampaignKey } from "@rakazo/db"
+import { confirmedSendRecipients, otherCampaignsThatEmailed } from "@rakazo/domain/mail"
+import { googleEventArguments, interviewBookingOwners, listRecruitingSchedulingPlans } from "@rakazo/domain/interviews";
 import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { roleMayReadCandidateMail } from "./candidate-mail-arrival.js";

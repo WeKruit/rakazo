@@ -1,6 +1,6 @@
 import { RecruitingSchedulingPlanSchema, SchedulingTimeZoneSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { googleEventMatches } from "@rakazo/db";
+import { googleEventMatches } from "@rakazo/domain/interviews";
 import {
   assertSchedulingCall,
   schedulingBookingArguments,

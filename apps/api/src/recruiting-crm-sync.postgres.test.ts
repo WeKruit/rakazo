@@ -1,14 +1,9 @@
 import { ORPCError } from "@orpc/server";
 import type { Actor, RecruitingCrmDataInput, RecruitingCrmDataOutput } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  archiveRecruitingCrmOutsideOrganizations,
-  createDb,
-  listSyncedRecruitingCrmRoleContacts,
-  listSyncedRecruitingSequenceStats,
-  listSyncedRecruitingUnassignedSequences,
-  recruitingGlobalGroupId,
-} from "@rakazo/db";
+import { createDb } from "@rakazo/db"
+import { archiveRecruitingCrmOutsideOrganizations, listSyncedRecruitingCrmRoleContacts, listSyncedRecruitingSequenceStats, listSyncedRecruitingUnassignedSequences } from "@rakazo/domain/crm"
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as recruitingReads from "./recruiting.js";
 import {

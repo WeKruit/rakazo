@@ -4,7 +4,8 @@ import { serve } from "@hono/node-server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { createDb, createRecruitingRole } from "@rakazo/db";
+import { createDb } from "@rakazo/db"
+import { createRecruitingRole } from "@rakazo/domain/roles";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RouterDeps } from "./router.js";
 import { createRouter } from "./router.js";

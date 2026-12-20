@@ -1,12 +1,10 @@
 import type { ConnectorRegistry } from "@rakazo/adapters";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { featuredConnectorProvidersMatch } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  appendEventInTransaction,
-  createThreadMessageInTransaction,
-  IsolationError,
-} from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { createThreadMessageInTransaction, IsolationError } from "@rakazo/db"
+import { appendEventInTransaction } from "@rakazo/domain/conversations";
 import { requireBotThread, updateBlocks } from "./bot-thread.js";
 
 /**

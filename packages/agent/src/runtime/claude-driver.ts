@@ -29,18 +29,8 @@ import {
   redactSecrets,
   type ReplyLanguage,
 } from "@rakazo/core";
-import {
-  acquireSessionLease,
-  type ConversationSessionKey,
-  markSessionInputDelivered,
-  type Prisma,
-  pendingSessionInputs,
-  answerHeldOpenQuestions,
-  recordTypedCardAnswers,
-  releaseSessionLease,
-  renewSessionLease,
-  sessionTopic,
-} from "@rakazo/db";
+import { type Prisma } from "@rakazo/db"
+import { acquireSessionLease, type ConversationSessionKey, markSessionInputDelivered, pendingSessionInputs, answerHeldOpenQuestions, recordTypedCardAnswers, releaseSessionLease, renewSessionLease, sessionTopic } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { recruiterScreenLanguage } from "@rakazo/adapters/modules/recruiter-language";
 import { roleMailDispositionProgress } from "@rakazo/adapters/modules/candidate-mail-disposition";

@@ -75,20 +75,9 @@ import {
   oidcConfigFromEnv,
 } from "@rakazo/auth";
 import { resolveAuthSecret, resolveEncryptionKey, resolveSupervisorToken } from "@rakazo/core";
-import {
-  backfillRecruitingCrews,
-  closePoolSessions,
-  createActorDb,
-  createBoardEvents,
-  createDb,
-  createPool,
-  createThreadEvents,
-  embedRecentMessages,
-  isDatabaseUnreachable,
-  parsePositiveInteger,
-  pooledActorUrl,
-  pushSessionExpiresAt,
-} from "@rakazo/db";
+import { closePoolSessions, createActorDb, createBoardEvents, createDb, createPool, isDatabaseUnreachable, parsePositiveInteger, pooledActorUrl, pushSessionExpiresAt } from "@rakazo/db"
+import { backfillRecruitingCrews } from "@rakazo/domain/roles"
+import { createThreadEvents, embedRecentMessages } from "@rakazo/domain/conversations";
 import { SERVICE_NAMES } from "@rakazo/logging";
 import { createRootLogger } from "@rakazo/logging/axiom";
 import { MarkdownMemoryStore } from "@rakazo/memory";

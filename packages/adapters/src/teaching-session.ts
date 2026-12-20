@@ -15,14 +15,8 @@ import {
   type TeachRecordingEvent,
   type TeachSnapshot,
 } from "@rakazo/core";
-import {
-  appendEventInTransaction,
-  createThreadMessageInTransaction,
-  IsolationError,
-  type Prisma,
-  type PrismaClient,
-  type ThreadEvents,
-} from "@rakazo/db";
+import { createThreadMessageInTransaction, IsolationError, type Prisma, type PrismaClient } from "@rakazo/db"
+import { appendEventInTransaction, type ThreadEvents } from "@rakazo/domain/conversations";
 import { revokeScreenControl } from "./computer-control.js";
 import { scheduleComputerSleep } from "./computer-idle.js";
 import { toComputerRef } from "./computer-support.js";

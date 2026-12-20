@@ -1,13 +1,7 @@
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
-import {
-  cancelRunningSearchesInTransaction,
-  endThreadWorkInTransaction,
-  type Prisma,
-  type PrismaClient,
-  stopRunsInTransaction,
-  type ThreadEvents,
-  threadStopRunWhere,
-} from "@rakazo/db";
+import { type Prisma, type PrismaClient } from "@rakazo/db"
+import { cancelRunningSearchesInTransaction, endThreadWorkInTransaction, stopRunsInTransaction, threadStopRunWhere } from "@rakazo/domain/jobs"
+import { type ThreadEvents } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { SESSION_HOST_TIMING } from "@rakazo/agent/runtime/session-host";
 import {

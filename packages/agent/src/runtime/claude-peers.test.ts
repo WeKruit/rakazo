@@ -4,12 +4,9 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  type Prisma,
-  type PrismaClient,
-  recruitingGlobalGroupId,
-  submitConversationInput,
-} from "@rakazo/db";
+import { type Prisma, type PrismaClient } from "@rakazo/db"
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles"
+import { submitConversationInput } from "@rakazo/domain/conversations";
 import { afterEach, expect, it, vi } from "vitest";
 import { recordSupervisorInput } from "./claude-peer-inbox.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";

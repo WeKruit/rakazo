@@ -17,7 +17,8 @@ import {
   validateAttachmentMimeType,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, Prisma, seesOperatorSpend, withResolvedArtifactVersion } from "@rakazo/db";
+import { IsolationError, Prisma, withResolvedArtifactVersion } from "@rakazo/db"
+import { seesOperatorSpend } from "@rakazo/domain/billing";
 
 function adapterContext(actor: Actor, botId: string, operationId: string) {
   return {

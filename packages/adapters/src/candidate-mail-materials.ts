@@ -9,13 +9,9 @@ import type {
 } from "@rakazo/contracts";
 import { ArchivedMailMaterialSchema, hasReadableResumeSource, inboxMessagePath, RecruitingCorrespondenceSchema } from "@rakazo/contracts";
 import { extractLinksFromText } from "@rakazo/core";
-import {
-  IsolationError,
-  type Prisma,
-  type PrismaClient,
-  readRoleMailContactAliases,
-  roleMaterialCandidateIdentities,
-} from "@rakazo/db";
+import { IsolationError, type Prisma, type PrismaClient } from "@rakazo/db"
+import { readRoleMailContactAliases } from "@rakazo/domain/mail"
+import { roleMaterialCandidateIdentities } from "@rakazo/domain/candidates";
 import addressparser from "nodemailer/lib/addressparser";
 import { readableCandidateMail } from "./candidate-mail-role-matches.js";
 import { readCandidateRecords } from "./recruiting/candidates/candidate-record.js";

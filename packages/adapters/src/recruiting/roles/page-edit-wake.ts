@@ -1,8 +1,10 @@
 import type { Actor, RecruitingRole, RecruitingRoleRevision } from "@rakazo/contracts";
 import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
 import { recruitingBotKey } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { shownPeopleNeedingRecheck, submitConversationWakeOnce } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { shownPeopleNeedingRecheck } from "@rakazo/domain/search"
+import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 
 /** Each side of a change the recruiter made on the role page, as the role's agent reads it. */

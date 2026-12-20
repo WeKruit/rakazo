@@ -23,7 +23,9 @@ import {
 import { RECRUITING_DEFAULT_BOTS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
 import { RECRUITING_SEARCH_TARGET_MAX } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { readSentPeople, recruitingSendReceipts, reserveSessionSeqs } from "@rakazo/db";
+import { readSentPeople } from "@rakazo/domain/outreach"
+import { recruitingSendReceipts } from "@rakazo/domain/mail"
+import { reserveSessionSeqs } from "@rakazo/domain/conversations";
 import { formatAgentSkillsListing, skillNameAtLocation, skillsForAgent } from "@rakazo/adapters/modules/agent-skills";
 import { pausedApprovalEffectId } from "@rakazo/adapters/modules/approval-effect";
 import { parseConnectorToolArgs } from "@rakazo/adapters/modules/lazy-tool-catalog";

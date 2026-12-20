@@ -4,13 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MessageBlock } from "@rakazo/contracts";
 import { exaAssessments, parseCsv } from "@rakazo/core";
-import {
-  approveRecruitingCalibrationRound,
-  createDb,
-  createRecruitingRole,
-  createThreadMessageInTransaction,
-  saveExaAssessment,
-} from "@rakazo/db";
+import { createDb, createThreadMessageInTransaction } from "@rakazo/db"
+import { approveRecruitingCalibrationRound, createRecruitingRole } from "@rakazo/domain/roles"
+import { saveExaAssessment } from "@rakazo/domain/search";
 import { expect, it } from "vitest";
 import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
 import type { ToolCall } from "@rakazo/agent/tools/contract";

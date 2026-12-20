@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-agent-core";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
-import { answerRunInput, createDb, createThreadMessageInTransaction } from "@rakazo/db";
+import { createDb, createThreadMessageInTransaction } from "@rakazo/db"
+import { answerRunInput } from "@rakazo/domain/conversations";
 import { expect, it } from "vitest";
 import { fileTools } from "@rakazo/agent/tools/builtin/files";
 import { memoryTools } from "@rakazo/agent/tools/builtin/memory";

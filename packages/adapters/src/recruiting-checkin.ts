@@ -9,13 +9,12 @@ import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence, RunTrigger } from "@rakazo/contracts";
 import { needsInboxAttachmentRead } from "@rakazo/contracts";
 import { recruitingBotKey } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  projectRecruitingInboxMessages,
-  recruitingGlobalGroupId,
-  recruitingRoleContactScope,
-  submitConversationWakeOnce,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { projectRecruitingInboxMessages } from "@rakazo/domain/mail"
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles"
+import { recruitingRoleContactScope } from "@rakazo/domain/candidates"
+import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { admitCandidateArrival } from "./candidate-mail-arrival.js";
 import { CHECKIN_ACTIVE_WITHIN_MS, scanCandidateMailboxes } from "./candidate-mail-scan.js";

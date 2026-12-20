@@ -1,7 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { LITERAL_EMAIL_NOTE, literalEmailReady } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { roleInterviewGuest } from "@rakazo/db";
+import { roleInterviewGuest } from "@rakazo/domain/interviews";
 import { z } from "zod";
 // instantly-native-writes lists this tool and runs it, so nothing here imports its values.
 import type { InstantlyRest } from "./instantly-native-writes.js";

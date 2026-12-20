@@ -22,16 +22,12 @@ import {
   workActivityForTool,
   workStepDetail,
 } from "@rakazo/core";
-import type { AppendEventInput, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  appendEventInTransaction,
-  appendEventsInTransaction,
-  cancelRunsInTransaction,
-  completedRunSummary,
-  createThreadMessageInTransaction,
-  recordUsage,
-  withTransactionRetry,
-} from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db"
+import type { AppendEventInput, ThreadEvents } from "@rakazo/domain/conversations";
+import { createThreadMessageInTransaction, withTransactionRetry } from "@rakazo/db"
+import { appendEventInTransaction, appendEventsInTransaction, completedRunSummary } from "@rakazo/domain/conversations"
+import { cancelRunsInTransaction } from "@rakazo/domain/jobs"
+import { recordUsage } from "@rakazo/domain/billing";
 import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "@rakazo/adapters/modules/approval-effect";
 import { sanitizeConnectorError } from "@rakazo/adapters/modules/connector-safety";

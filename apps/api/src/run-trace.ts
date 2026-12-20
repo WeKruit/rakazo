@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { Actor, RunTrace, UsageRecordedPayload } from "@rakazo/contracts";
 import { UsageRecordedPayloadSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { seesOperatorSpend } from "@rakazo/db";
+import { seesOperatorSpend } from "@rakazo/domain/billing";
 
 /** Read the same account-owned history the runtime writes; never another account's trace. */
 export async function readRunTrace(

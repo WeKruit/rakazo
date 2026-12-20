@@ -1,5 +1,7 @@
 import { randomInt } from "node:crypto";
-import { createDb, createGroupRepos, createThreadMessage, provisionMessagingIdentity, recordTypedCardAnswers, setRecruitingRoleArchived } from "@rakazo/db";
+import { createDb, createThreadMessage } from "@rakazo/db"
+import { createGroupRepos, provisionMessagingIdentity, recordTypedCardAnswers } from "@rakazo/domain/conversations"
+import { setRecruitingRoleArchived } from "@rakazo/domain/roles";
 import { expect, it } from "vitest";
 import { selectRecruiterSource } from "./claude-peers.js";
 import { typedRoleQuestion } from "./claude-role-opening.js";

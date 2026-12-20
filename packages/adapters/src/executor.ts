@@ -21,7 +21,8 @@ import {
   legacyScopedToolEffectIdempotencyKey,
   stableJsonValue,
 } from "@rakazo/core/node/approval-effect-key";
-import type { PrismaClient, TextEmbedder, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { TextEmbedder, ThreadEvents } from "@rakazo/domain/conversations";
 import { submitRoutineInput } from "@rakazo/agent/input/routine-input";
 import { resolveBotModel, resolveConnectedModelFor } from "@rakazo/agent/runtime/session-models";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";

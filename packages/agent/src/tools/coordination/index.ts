@@ -1,7 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { agentRequestProgress } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
-import { roleRequestProgress } from "@rakazo/db";
+import { roleRequestProgress } from "@rakazo/domain/search";
 import { waitForBackgroundWork } from "@rakazo/adapters/modules/background-wait";
 import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
 import { delegateWork } from "@rakazo/adapters/modules/delegate-work";

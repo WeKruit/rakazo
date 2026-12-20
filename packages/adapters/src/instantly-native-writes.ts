@@ -14,22 +14,33 @@ import {
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
-  accountPlan,
-  alreadyContacted,
-  campaignSendCardHash,
   createRoleCampaign,
   findRoleCampaign,
   IsolationError,
-  planLimitFacts,
   roleCampaignKey,
   roleHistoryKey,
   roleSequenceKey,
   Prisma as Sql,
   saveRoleCampaign,
-  shortlistRolePeopleForEmail,
-  splitByPlanRoom,
 } from "@rakazo/db";
+import {
+  accountPlan,
+  alreadyContacted,
+  planLimitFacts,
+  splitByPlanRoom,
+} from "@rakazo/domain/accounts";
+import { campaignSendCardHash, shortlistRolePeopleForEmail } from "@rakazo/domain/mail";
 import { getLogger } from "@rakazo/logging";
+import {
+  describeSchedule,
+  nextSendWindow,
+  PACIFIC,
+  PACIFIC_ANY_TIME,
+  PACIFIC_CUSTOM,
+  PACIFIC_WEEKDAYS,
+  providerTimezone,
+  wallClock,
+} from "@rakazo/providers/instantly";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
 import { OWN_EMAIL_STEP, ownEmailSequences, ownFirstEmails } from "./campaign-own-emails.js";
@@ -44,6 +55,7 @@ import {
 } from "./campaign-own-follow-ups.js";
 import { confirmedRecipients, confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
 import { readBoundedText } from "./connector-http.js";
+import { InterviewGuestEmailInput, sendInterviewGuestEmail } from "./instantly-guest-email.js";
 import { instantlyThreadCorrespondent, receivedInstantlyAnchor } from "./instantly-reply.js";
 import { addSendersForToday, spreadOverAccountSenders } from "./instantly-sender-rotation.js";
 import type { SendingToday } from "./instantly-senders.js";
@@ -62,6 +74,8 @@ import {
   sendingMailboxState,
   sendingToday,
 } from "./instantly-senders.js";
+import { daysBeforeSteps, providerDelays } from "./instantly-step-delays.js";
+import { rolePreviewPerson, savedRoleEmails, sendTestEmails } from "./instantly-test-email.js";
 import { recipientParts, untypedAddressRefusal } from "./named-address.js";
 import { oneAtATime } from "./one-at-a-time.js";
 import { outreachStopRefusal, outreachStops, stopContact } from "./outreach-stops.js";
@@ -70,14 +84,15 @@ import type { EmailNotice, FoundEmail } from "./recruiting/candidates/contact-lo
 import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
 import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/research.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
-import { RefusedBeforeSending } from "./send-outcome.js";
-import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
-import { InterviewGuestEmailInput, sendInterviewGuestEmail } from "./instantly-guest-email.js";
-import { rolePreviewPerson, savedRoleEmails, sendTestEmails } from "./instantly-test-email.js";
-import { htmlToPlainText } from "./web/keyless-http-web.js";
 import type { HeldHours } from "./send-now-hours.js";
 import { stillWaiting, withSentNow } from "./send-now-hours.js";
-import { daysBeforeSteps, providerDelays } from "./instantly-step-delays.js";
+import { RefusedBeforeSending } from "./send-outcome.js";
+import {
+  checkDeliveryCopies,
+  requireInternalRecipients,
+  stageDeliveryRestricted,
+} from "./stage-delivery.js";
+import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 /**
  * Local REST-backed Instantly campaign/lead tools (official v2 API, https://developer.instantly.ai).
@@ -195,7 +210,12 @@ const PauseCampaignInput = z
     campaign_id: Uuid.optional().describe(
       "The campaign to pause; with email, the campaign that emailed that person, when known.",
     ),
-    scope: z.enum(["role", "account"]).optional().describe("With email, choose role for a pause limited to this role or account for a general do-not-contact request."),
+    scope: z
+      .enum(["role", "account"])
+      .optional()
+      .describe(
+        "With email, choose role for a pause limited to this role or account for a general do-not-contact request.",
+      ),
     email: Email.optional().describe(
       "The address whose follow-ups and future sends should stop within the requested scope.",
     ),
@@ -206,12 +226,23 @@ const PauseCampaignInput = z
     follow_ups_only: z
       .boolean()
       .optional()
-      .describe("With email and scope=role: the recruiter stops only the follow-ups; a first email still queued goes out first."),
+      .describe(
+        "With email and scope=role: the recruiter stops only the follow-ups; a first email still queued goes out first.",
+      ),
     role_id: RoleId,
   })
-  .refine((input) => input.email ? Boolean(input.scope) : Boolean(input.campaign_id && !input.allow_again && !input.scope && !input.follow_ups_only), {
-    message: "Pass campaign_id to pause a campaign, or email with explicit role/account scope to change contact for one person.",
-  });
+  .refine(
+    (input) =>
+      input.email
+        ? Boolean(input.scope)
+        : Boolean(
+            input.campaign_id && !input.allow_again && !input.scope && !input.follow_ups_only,
+          ),
+    {
+      message:
+        "Pass campaign_id to pause a campaign, or email with explicit role/account scope to change contact for one person.",
+    },
+  );
 const Recipients = z.array(z.string().trim().min(1).max(254)).min(1).max(1000).optional();
 const ActivateCampaignInput = z.strictObject({
   campaign_id: Uuid.optional().describe(
@@ -251,18 +282,29 @@ export const SendTestEmailInput = z.strictObject({
     .min(1)
     .max(10)
     .optional()
-    .describe("Which emails to send, in order: 1 is the first email, 2 the first follow-up. Default: every email in drafts, or [1] for the saved emails."),
+    .describe(
+      "Which emails to send, in order: 1 is the first email, 2 the first follow-up. Default: every email in drafts, or [1] for the saved emails.",
+    ),
   drafts: z
     .array(
       z.strictObject({
-        subject: z.string().max(500).describe("Empty for a follow-up that goes in the first email's thread."),
-        body: z.string().min(1).max(20_000).describe('Plain text: a blank line between paragraphs, "• " to start a bullet.'),
+        subject: z
+          .string()
+          .max(500)
+          .describe("Empty for a follow-up that goes in the first email's thread."),
+        body: z
+          .string()
+          .min(1)
+          .max(20_000)
+          .describe('Plain text: a blank line between paragraphs, "• " to start a bullet.'),
       }),
     )
     .min(1)
     .max(10)
     .optional()
-    .describe("Emails not saved on the role yet, tested as written; first item is email 1. Omit to test the role's saved emails. Testing them saves nothing."),
+    .describe(
+      "Emails not saved on the role yet, tested as written; first item is email 1. Omit to test the role's saved emails. Testing them saves nothing.",
+    ),
   as_person: Email.optional().describe(
     "Email of a person in this role's sending list: the test reads as they would get it, with their name and details filled in. Omitted, the fields are filled in for the first person in the list with a first name, else for the recruiter.",
   ),
@@ -270,9 +312,15 @@ export const SendTestEmailInput = z.strictObject({
 const StepNumber = z.number().int().min(2).max(20).optional();
 export const ChangeRoleEmailsInput = z.strictObject({
   role_id: RoleId,
-  steps: Steps.describe("All of the role's emails as they should be from now on; first item is email 1. Copy every email you are not changing exactly as it is. With recipients and step_number: one step, their own email of that number."),
-  recipients: Recipients.describe("Only these people's own email step_number changes (each one's email, full name or 'Full Name <email>'); everyone else keeps the role's."),
-  step_number: StepNumber.describe("With recipients: which of the role's emails (2 is the first follow-up) becomes theirs."),
+  steps: Steps.describe(
+    "All of the role's emails as they should be from now on; first item is email 1. Copy every email you are not changing exactly as it is. With recipients and step_number: one step, their own email of that number.",
+  ),
+  recipients: Recipients.describe(
+    "Only these people's own email step_number changes (each one's email, full name or 'Full Name <email>'); everyone else keeps the role's.",
+  ),
+  step_number: StepNumber.describe(
+    "With recipients: which of the role's emails (2 is the first follow-up) becomes theirs.",
+  ),
 });
 const EnsureRoleCampaignInput = z.strictObject({
   role_id: RoleId,
@@ -321,7 +369,9 @@ const AddShortlistLeadsInput = z.strictObject({
   dry_run: z
     .boolean()
     .optional()
-    .describe("Only report who would be added (wouldAdd) and who would be skipped; nothing changes."),
+    .describe(
+      "Only report who would be added (wouldAdd) and who would be skipped; nothing changes.",
+    ),
 });
 
 const EmailIdInput = z.strictObject({
@@ -478,11 +528,7 @@ const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName))
  * that used these instead left the role with no record of whom it emailed.
  */
 export const SERVICE_ONLY_INSTANTLY_WRITES = new Set(
-  [
-    "get_role_draft",
-    "create_campaign",
-    "add_leads",
-  ].map((name) => `native_instantly_${name}`),
+  ["get_role_draft", "create_campaign", "add_leads"].map((name) => `native_instantly_${name}`),
 );
 export const isNativeInstantlyWrite = (toolName: string) => TOOL_NAMES.has(toolName);
 
@@ -507,30 +553,15 @@ function providerError(status: number, text: string) {
   return answer ? `HTTP ${status}: ${answer}` : `HTTP ${status}`;
 }
 
-// The provider accepts only its own zone list; these common zones map to a listed zone with the
-// same offsets and daylight-saving rules.
-const PROVIDER_ZONE: Record<string, string> = {
-  "America/New_York": "America/Detroit",
-  "America/Toronto": "America/Detroit",
-  "America/Indiana/Indianapolis": "America/Detroit",
-  "US/Eastern": "America/Detroit",
-  "America/Denver": "America/Boise",
-  "US/Mountain": "America/Boise",
-  "America/Phoenix": "America/Creston",
-  "US/Central": "America/Chicago",
+export {
+  describeSchedule,
+  nextSendWindow,
+  PACIFIC,
+  PACIFIC_ANY_TIME,
+  PACIFIC_CUSTOM,
+  PACIFIC_WEEKDAYS,
+  providerTimezone,
 };
-export const providerTimezone = (zone: string) => PROVIDER_ZONE[zone] ?? zone;
-// The provider lists no Pacific zone that keeps daylight saving (its America/Dawson is fixed
-// UTC-7), so Pacific hours are scheduled in Mountain time, always exactly one hour ahead.
-const PACIFIC_WEEKDAYS = "Weekdays (Pacific)";
-const PACIFIC_ANY_TIME = "Any time (Pacific)";
-const PACIFIC_CUSTOM = "Custom (Pacific)";
-const PACIFIC = new Set([
-  "America/Los_Angeles",
-  "America/Vancouver",
-  "America/Tijuana",
-  "US/Pacific",
-]);
 
 /**
  * A rate-limited read (HTTP 429) is read again, as pi-ai retries a provider's 429: it waits as
@@ -561,11 +592,11 @@ export function instantlyRest(
           `Cannot verify the sending settings. Its answer: ${providerAnswer(settings)}`,
         );
       checkDeliveryCopies(settings);
-      await readCampaignPeople(async paging => {
+      await readCampaignPeople(async (paging) => {
         const page = await dispatch("POST", "/leads/list", { campaign: campaign[1], ...paging });
         if (!Array.isArray(page.items))
           throw new Error(`Cannot verify the recipients. Its answer: ${providerAnswer(page)}`);
-        requireInternalRecipients(page.items.map(row => row?.email));
+        requireInternalRecipients(page.items.map((row) => row?.email));
         return page;
       });
     } else if (path === "/leads/add") {
@@ -583,7 +614,7 @@ export function instantlyRest(
       // People added to a draft or paused campaign are not emailed until it is activated, and
       // activation checks every recipient above: the send card can name anyone, the send cannot.
       if (!ENROLLABLE.has(Number(settings.status)))
-        requireInternalRecipients(leads.map(row => row?.email));
+        requireInternalRecipients(leads.map((row) => row?.email));
     } else if (path === "/dfy-email-account-orders") {
       // The shared stage shares production's workspace and its card: it only asks for quotes.
       if ((body as { simulation?: unknown } | undefined)?.simulation !== true)
@@ -593,7 +624,9 @@ export function instantlyRest(
       checkDeliveryCopies(payload as Record<string, unknown>);
       if (typeof payload.to_address_email_list !== "string")
         throw new Error("Cannot verify forward recipients.");
-      requireInternalRecipients(payload.to_address_email_list.split(",").map((value) => value.trim()));
+      requireInternalRecipients(
+        payload.to_address_email_list.split(",").map((value) => value.trim()),
+      );
     } else if (path === "/emails/reply") {
       const payload = body as { reply_to_uuid: string; cc_address_email_list?: string };
       const original = await readEmail(dispatch, payload.reply_to_uuid);
@@ -604,9 +637,10 @@ export function instantlyRest(
   };
   const dispatch: InstantlyRest = async (method, path, body) => {
     // The shared-stage checks run before the request leaves: a failure there sent nothing.
-    if (stageDeliveryRestricted() && method === "POST") await stageChecks(path, body).catch((error: unknown) => {
-      throw error instanceof RefusedBeforeSending ? error : new RefusedBeforeSending(error);
-    });
+    if (stageDeliveryRestricted() && method === "POST")
+      await stageChecks(path, body).catch((error: unknown) => {
+        throw error instanceof RefusedBeforeSending ? error : new RefusedBeforeSending(error);
+      });
     const deadline = Date.now() + RATE_LIMIT_BUDGET_MS;
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
@@ -769,7 +803,11 @@ type FollowUp = { after: string; subject: string; body: string };
 function followUps(campaign: Record<string, unknown> | undefined): FollowUp[] {
   const list = Array.isArray(campaign?.sequences) ? campaign.sequences : [];
   const steps = (list[0] as { steps?: unknown } | undefined)?.steps;
-  const all = (Array.isArray(steps) ? steps : []) as { delay?: unknown; delay_unit?: unknown; variants?: unknown }[];
+  const all = (Array.isArray(steps) ? steps : []) as {
+    delay?: unknown;
+    delay_unit?: unknown;
+    variants?: unknown;
+  }[];
   const waits = daysBeforeSteps(all);
   return all.slice(1).flatMap((step, index) => {
     const delay = waits[index + 1]!;
@@ -812,10 +850,7 @@ const emailVariables = (email: FirstEmail) => ({
   [OWN_SUBJECT]: email.subject.replace(/&/g, "＆"),
   [OWN_BODY]: inlineHtml(email.body),
 });
-const LEAD_VARIABLES: Record<
-  string,
-  "first_name" | "last_name" | "company_name"
-> = {
+const LEAD_VARIABLES: Record<string, "first_name" | "last_name" | "company_name"> = {
   firstName: "first_name",
   first_name: "first_name",
   lastName: "last_name",
@@ -850,7 +885,10 @@ export const missingFields = (email: FirstEmail, person: Person) =>
       const field = LEAD_VARIABLES[name];
       return !field || !text(person[field]);
     });
-export type Copy = Pick<RoleBinding, "roleEmail" | "drafts" | "roleSteps" | "ownSteps"> | null | undefined;
+export type Copy =
+  | Pick<RoleBinding, "roleEmail" | "drafts" | "roleSteps" | "ownSteps">
+  | null
+  | undefined;
 /** The first email a person in a templated campaign gets: their own, else the role's. */
 export function emailFor(binding: Copy, person: Person): FirstEmail | undefined {
   const own = binding?.drafts?.[person.email.toLowerCase()];
@@ -869,7 +907,9 @@ const savedVariables = (binding: Copy, person: Person) => {
 export const variablesOf = (binding: Copy, person: Person) => {
   const email = emailFor(binding, person);
   const later = followUpVariables(binding, person);
-  return email || Object.keys(later).length ? { ...(email && emailVariables(email)), ...later } : undefined;
+  return email || Object.keys(later).length
+    ? { ...(email && emailVariables(email)), ...later }
+    : undefined;
 };
 const variablesFor = (binding: Copy, person: Person) => {
   const variables = variablesOf(binding, person);
@@ -1129,120 +1169,6 @@ export const EMPTY_ACTIVATION_DISPLAY: InstantlyActivationDisplay = {
   stopOnReply: null,
   schedule: null,
 };
-function providerWindows(campaign: Record<string, unknown> | undefined): Record<string, unknown>[] {
-  const windows = (campaign?.campaign_schedule as { schedules?: unknown } | undefined)?.schedules;
-  return Array.isArray(windows)
-    ? windows.filter((window) => window && typeof window === "object")
-    : [];
-}
-
-function describeSchedule(campaign: Record<string, unknown> | undefined) {
-  return providerWindows(campaign).map(describeWindow).filter(Boolean).join(" / ") || null;
-}
-
-function describeWindow(first: Record<string, unknown>) {
-  const timing = first.timing as { from?: unknown; to?: unknown } | undefined;
-  if (
-    (first.name === PACIFIC_WEEKDAYS || first.name === PACIFIC_CUSTOM) &&
-    typeof timing?.from === "string" &&
-    typeof timing.to === "string"
-  ) {
-    const local = (value: string) =>
-      `${String((Number(value.slice(0, 2)) + 23) % 24).padStart(2, "0")}${value.slice(2)}`;
-    const days = first.days as Record<string, boolean> | undefined;
-    const selected = WEEKDAYS.filter((_, index) => days?.[String(index)]);
-    return `${selected.join(",") === "Mon,Tue,Wed,Thu,Fri" ? "Weekdays" : selected.join(", ")} ${local(timing.from)}-${local(timing.to)} Pacific time`;
-  }
-  return (
-    [
-      typeof first.name === "string" ? first.name : null,
-      typeof timing?.from === "string" && typeof timing.to === "string"
-        ? `${timing.from}-${timing.to}`
-        : null,
-      typeof first.timezone === "string" ? first.timezone : null,
-    ]
-      .filter(Boolean)
-      .join(" ") || null
-  );
-}
-
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const clockMinutes = (value: unknown) => {
-  const hit = typeof value === "string" ? /^(\d{1,2}):(\d{2})$/.exec(value) : null;
-  return hit ? Number(hit[1]) * 60 + Number(hit[2]) : null;
-};
-/** Weekday (0 = Sunday) and minutes past midnight of `at` on the wall clock of `zone`. */
-function wallClock(at: Date, zone: string) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    })
-      .formatToParts(at)
-      .map((part) => [part.type, part.value]),
-  );
-  return {
-    day: WEEKDAYS.indexOf(String(parts.weekday)),
-    minutes: Number(parts.hour) * 60 + Number(parts.minute),
-  };
-}
-
-type SendWindow = { now: true } | { now: false; at: string; local: string };
-/** The first time any of the campaign's provider windows allows a queued email. */
-export function nextSendWindow(
-  campaign: Record<string, unknown> | undefined,
-  now = new Date(),
-): SendWindow | null {
-  let next: Extract<SendWindow, { now: false }> | null = null;
-  for (const window of providerWindows(campaign)) {
-    const opening = nextOpening(window, now);
-    if (opening?.now) return opening;
-    if (opening && (!next || opening.at < next.at)) next = opening;
-  }
-  return next;
-}
-
-function nextOpening(first: Record<string, unknown>, now: Date): SendWindow | null {
-  const zone = typeof first?.timezone === "string" ? first.timezone : null;
-  const timing = first?.timing as { from?: unknown; to?: unknown } | undefined;
-  const from = clockMinutes(timing?.from);
-  const to = clockMinutes(timing?.to);
-  const days = first?.days as Record<string, unknown> | undefined;
-  if (!zone || from === null || to === null || !days) return null;
-  let clock: ReturnType<typeof wallClock>;
-  try {
-    clock = wallClock(now, zone);
-  } catch {
-    return null;
-  }
-  const open = (day: number) => days[String(day)] === true;
-  if (open(clock.day) && clock.minutes >= from && clock.minutes < to) return { now: true };
-  for (let ahead = 0; ahead <= 7; ahead++) {
-    // The window's start on that day, corrected once for a daylight-saving change in between.
-    let start = new Date(now.getTime() + ((from - clock.minutes) * 60 + ahead * 86_400) * 1000);
-    const drift = wallClock(start, zone).minutes - from;
-    if (drift) start = new Date(start.getTime() - drift * 60_000);
-    start = new Date(Math.floor(start.getTime() / 60_000) * 60_000);
-    const day = wallClock(start, zone).day;
-    if (start > now && open(day)) {
-      // Pacific hours are stored one hour ahead in Mountain time (see PACIFIC_WEEKDAYS).
-      const pacific = first?.name === PACIFIC_WEEKDAYS || first?.name === PACIFIC_CUSTOM;
-      const shownFrom = pacific ? from - 60 : from;
-      const time = `${String(Math.floor(shownFrom / 60)).padStart(2, "0")}:${String(shownFrom % 60).padStart(2, "0")}`;
-      // The date as well as the weekday: "Sun" alone left a recruiter unsure it meant tomorrow.
-      const date = start.toLocaleDateString("en-US", { timeZone: zone, month: "short", day: "numeric" });
-      return {
-        now: false,
-        at: start.toISOString(),
-        local: `${WEEKDAYS[day]} ${date} ${time} ${pacific ? "Pacific time" : zone}`,
-      };
-    }
-  }
-  return null;
-}
 /** The card and dispatch both follow the saved schedule unless the recruiter chose Send now. */
 function sendTime(campaign: Record<string, unknown> | undefined, sendNow = false) {
   if (!campaign) return null;
@@ -1427,8 +1353,7 @@ export function ownedInstantlyRest(rest: InstantlyRest, owned: OwnedInstantly): 
     if (!mine.has(id)) refuse();
   };
   const mailboxes = new Set(owned.mailboxes);
-  const sender = (email: unknown) =>
-    typeof email === "string" && mailboxes.has(mailboxKey(email));
+  const sender = (email: unknown) => typeof email === "string" && mailboxes.has(mailboxKey(email));
   const senders = (list: unknown) => {
     if (list !== undefined && (!Array.isArray(list) || !list.every(sender))) refuse("mailbox");
   };
@@ -1438,7 +1363,9 @@ export function ownedInstantlyRest(rest: InstantlyRest, owned: OwnedInstantly): 
     const named = [
       ...(Array.isArray(fields.email_list) ? fields.email_list : []),
       fields.eaccount,
-      route!.startsWith("/accounts/") ? decodeURIComponent(route!.slice("/accounts/".length)) : undefined,
+      route!.startsWith("/accounts/")
+        ? decodeURIComponent(route!.slice("/accounts/".length))
+        : undefined,
     ].filter((email) => typeof email === "string" && email.includes("@"));
     if (!named.every(sender) && owned.mailboxesNow)
       for (const email of await owned.mailboxesNow()) mailboxes.add(mailboxKey(email));
@@ -1900,14 +1827,25 @@ export async function describeCampaignActivation(
       read("native_instantly_list_leads", { campaign_id: campaignId, ...paging }),
     ).catch(() => undefined),
   ]);
-  return activationDisplay(campaign, leads?.people, fallbackMailbox, binding, wanted, sendNow, adding);
+  return activationDisplay(
+    campaign,
+    leads?.people,
+    fallbackMailbox,
+    binding,
+    wanted,
+    sendNow,
+    adding,
+  );
 }
 
 function activationDisplay(
   campaign: Record<string, unknown> | undefined,
   leads: Person[] | undefined,
   fallbackMailbox: string | null,
-  binding: Pick<RoleBinding, "leads" | "staged" | "roleEmail" | "drafts" | "sendHours" | "roleSteps" | "ownSteps"> | null,
+  binding: Pick<
+    RoleBinding,
+    "leads" | "staged" | "roleEmail" | "drafts" | "sendHours" | "roleSteps" | "ownSteps"
+  > | null,
   wanted: string[] | undefined,
   sendNow: boolean,
   adding: Person[],
@@ -1941,7 +1879,16 @@ function activationDisplay(
   const people = leads ?? [];
   const plan =
     campaign && leads
-      ? planSend(campaign, people, stagedPeople(binding), wanted, templated, binding, sendNow, adding)
+      ? planSend(
+          campaign,
+          people,
+          stagedPeople(binding),
+          wanted,
+          templated,
+          binding,
+          sendNow,
+          adding,
+        )
       : {
           refusal:
             "This campaign's complete recipient list could not be read, so nothing was sent.",
@@ -2295,9 +2242,13 @@ async function saveCampaignHours(
   if (!zone) throw new Error("Specify the timezone for the sending hours.");
   const requested = { campaign_schedule: campaignSchedule(hours, zone) };
   // First emails the recruiter sent now keep the open schedule until they have gone out.
-  const waiting = stillWaiting(sentNow, sentNow?.length ? await allLeads(rest, String(campaign.id)) : []);
+  const waiting = stillWaiting(
+    sentNow,
+    sentNow?.length ? await allLeads(rest, String(campaign.id)) : [],
+  );
   if (waiting.length) {
-    if (Object.keys(changes).length) await rest("PATCH", `/campaigns/${String(campaign.id)}`, changes);
+    if (Object.keys(changes).length)
+      await rest("PATCH", `/campaigns/${String(campaign.id)}`, changes);
     return {
       sendHours: hours,
       schedule: describeSchedule(requested),
@@ -2346,22 +2297,37 @@ async function stopAfterFirstEmail(
     (lead) => lead.email.trim().toLowerCase() === target,
   );
   if (person ? person.contacted : !staged) return undefined;
-  bound.binding = { ...bound.binding, stopAfterFirst: withSentNow(bound.binding.stopAfterFirst ?? [], [target]) };
+  bound.binding = {
+    ...bound.binding,
+    stopAfterFirst: withSentNow(bound.binding.stopAfterFirst ?? [], [target]),
+  };
   await saveBinding(prisma, bound.row.id, bound.binding);
   return {
     email: target,
     roleId,
     firstEmailStillQueued: true,
-    state: "This person's first email has not gone out yet. It goes out as already planned, and their follow-ups in this role stop as soon as it has gone out.",
+    state:
+      "This person's first email has not gone out yet. It goes out as already planned, and their follow-ups in this role stop as soon as it has gone out.",
   };
 }
 
-async function forgetStopAfterFirst(prisma: PrismaClient, context: AdapterContext, key: string, email: string) {
+async function forgetStopAfterFirst(
+  prisma: PrismaClient,
+  context: AdapterContext,
+  key: string,
+  email: string,
+) {
   const bound = await readBinding(prisma, context, key);
-  const left = bound?.binding.stopAfterFirst?.filter((entry) => entry !== email.trim().toLowerCase());
+  const left = bound?.binding.stopAfterFirst?.filter(
+    (entry) => entry !== email.trim().toLowerCase(),
+  );
   if (!bound || !bound.binding.stopAfterFirst) return;
   const { stopAfterFirst: _all, ...rest_ } = bound.binding;
-  await saveBinding(prisma, bound.row.id, left?.length ? { ...rest_, stopAfterFirst: left } : rest_);
+  await saveBinding(
+    prisma,
+    bound.row.id,
+    left?.length ? { ...rest_, stopAfterFirst: left } : rest_,
+  );
 }
 
 /** Hours held behind a send-now, applied once its first emails have gone out. True if applied. */
@@ -2373,7 +2339,14 @@ async function applyHeldHours(
 ) {
   const held = bound.binding.heldHours;
   if (!held) return false;
-  const saved = await saveCampaignHours(rest, campaign, held.hours, held.timezone, {}, bound.binding.sentNow);
+  const saved = await saveCampaignHours(
+    rest,
+    campaign,
+    held.hours,
+    held.timezone,
+    {},
+    bound.binding.sentNow,
+  );
   if ("held" in saved) return false;
   const { heldHours: _held, sentNow: _sentNow, ...rest_ } = bound.binding;
   bound.binding = rest_;
@@ -2425,7 +2398,14 @@ async function ensureRoleCampaign(
       // pair was refused, only Noah's was saved and the card left Ada out).
       const steps = input.steps ?? [];
       if (input.recipients && input.step_number) {
-        const saved = await saveOwnFollowUp(prisma, rest, existing, campaign, { ...input, recipients: input.recipients, step_number: input.step_number }, live);
+        const saved = await saveOwnFollowUp(
+          prisma,
+          rest,
+          existing,
+          campaign,
+          { ...input, recipients: input.recipients, step_number: input.step_number },
+          live,
+        );
         return saved.unmatched ? addThenSave(saved.unmatched) : saved;
       }
       if (input.recipients) {
@@ -2455,7 +2435,14 @@ async function ensureRoleCampaign(
           : each[0]!;
         const hours =
           input.send_hours &&
-          (await saveCampaignHours(rest, campaign, input.send_hours, input.timezone, {}, existing.binding.sentNow));
+          (await saveCampaignHours(
+            rest,
+            campaign,
+            input.send_hours,
+            input.timezone,
+            {},
+            existing.binding.sentNow,
+          ));
         if (hours) {
           // saveOwnEmail has just updated these people's drafts. Preserve that saved binding.
           const current = await readBinding(prisma, context, key);
@@ -2489,13 +2476,18 @@ async function ensureRoleCampaign(
       // Follow-ups some people have their own of keep reading their lead variables.
       const ownLater = writeSteps && followUpPositions(existing.binding).length > 0;
       if (ownLater)
-        existing.binding = { ...existing.binding, roleSteps: roleStepsFrom(existing.binding, input.steps!) };
+        existing.binding = {
+          ...existing.binding,
+          roleSteps: roleStepsFrom(existing.binding, input.steps!),
+        };
       const changes = {
         ...(patched ? { stop_on_reply: true } : {}),
         ...(writeSteps
           ? {
               sequences: withFollowUpTemplates(
-                templated ? withTemplate(sequences(input.steps!)[0]!.steps) : sequences(input.steps!),
+                templated
+                  ? withTemplate(sequences(input.steps!)[0]!.steps)
+                  : sequences(input.steps!),
                 existing.binding,
               ),
             }
@@ -2503,7 +2495,14 @@ async function ensureRoleCampaign(
       };
       const hours =
         input.send_hours &&
-        (await saveCampaignHours(rest, campaign, input.send_hours, input.timezone, changes, existing.binding.sentNow));
+        (await saveCampaignHours(
+          rest,
+          campaign,
+          input.send_hours,
+          input.timezone,
+          changes,
+          existing.binding.sentNow,
+        ));
       if (!hours && (patched || writeSteps)) await rest("PATCH", `/campaigns/${mappedId}`, changes);
       if (writeSteps) await requireSavedEmail(rest, mappedId);
       if (input.send_hours || (writeSteps && (templated || ownLater))) {
@@ -3052,7 +3051,8 @@ async function addShortlistLeads(
   const role = await requireRole(prisma, context, input.role_id);
   // Out of the box: a role without a campaign gets one here instead of failing.
   if (!(await readBinding(prisma, context, bindingKey(serverId, role.id)))) {
-    if (input.dry_run) return { dryRun: true, wouldAdd: [], noCampaign: true, onHoldOrPassed: [] as string[] };
+    if (input.dry_run)
+      return { dryRun: true, wouldAdd: [], noCampaign: true, onHoldOrPassed: [] as string[] };
     await ensureRoleCampaign(prisma, rest, context, serverId, {
       role_id: role.id,
       timezone: "America/Chicago",
@@ -3230,7 +3230,9 @@ async function addShortlistLeads(
         ...(email_type ? { emailType: email_type } : {}),
       })),
       alreadyInCampaign: already,
-      ...(inOtherCampaign.length ? { alreadyInOtherCampaign: inOtherCampaign.map((c) => c.candidate_key) } : {}),
+      ...(inOtherCampaign.length
+        ? { alreadyInOtherCampaign: inOtherCampaign.map((c) => c.candidate_key) }
+        : {}),
       ...(earlierCampaign.length ? { inImportedCampaign: earlierCampaign } : {}),
       ...(overPlan.length ? { notAddedPlanLimit: overPlan.map((c) => c.candidate_key) } : {}),
       skippedMissingEmail: missingEmail.map((c) => c.candidate_key),
@@ -3260,7 +3262,9 @@ async function addShortlistLeads(
     report = await rest("POST", "/leads/add", {
       campaign_id: binding.campaignId,
       skip_if_in_workspace: false,
-      leads: pending.map((candidate) => newLead(candidate, (templated || followUpPositions(binding).length > 0) && binding)),
+      leads: pending.map((candidate) =>
+        newLead(candidate, (templated || followUpPositions(binding).length > 0) && binding),
+      ),
     });
     for (const created of (report.created_leads ?? []) as { index: number; id: string }[]) {
       const candidate = pending[created.index];
@@ -3461,8 +3465,7 @@ async function sendCampaign(
     throw new Error("This conversation has no linked role and no campaign_id was given.");
   const campaignId =
     input.campaign_id ??
-    (await ensureRoleCampaign(prisma, rest, context, serverId, {}))
-      .campaignId!;
+    (await ensureRoleCampaign(prisma, rest, context, serverId, {})).campaignId!;
   let campaign = await rest("GET", `/campaigns/${campaignId}`);
   const bound = await bindingOfCampaign(prisma, context, serverId, campaignId);
   if (bound && (await applyHeldHours(prisma, rest, bound, campaign)))
@@ -3492,8 +3495,7 @@ async function sendCampaign(
     throw new Error(
       "Nothing was sent: this campaign has no sending mailbox, so the mail service would hold it.",
     );
-  if (!firstEmail(campaign))
-    throw new Error("Nothing was sent: this role has no email saved yet.");
+  if (!firstEmail(campaign)) throw new Error("Nothing was sent: this role has no email saved yet.");
   const leads = await allLeads(rest, campaignId);
   const templated = isTemplated(campaign);
   campaign = { ...campaign, sendingToday: await sendingToday(rest, campaign.email_list) };
@@ -3520,7 +3522,14 @@ async function sendCampaign(
   );
   if ("refusal" in plan) throw new Error(plan.refusal);
   if (confirmedSenderRequired)
-    campaign = await addSendersForToday(prisma, rest, context, serverId, campaign, plan.recipients.length);
+    campaign = await addSendersForToday(
+      prisma,
+      rest,
+      context,
+      serverId,
+      campaign,
+      plan.recipients.length,
+    );
   // Nobody stopped, on hold or passed is emailed, whatever the card said when it was shown.
   const stops = await outreachStops(
     prisma,
@@ -3594,7 +3603,10 @@ async function sendCampaign(
       const hours = bound.binding.sendHours ?? CANDIDATE_WEEKDAYS;
       bound.binding = {
         ...bound.binding,
-        sentNow: withSentNow(bound.binding.sentNow ?? [], plan.recipients.map((person) => person.email)),
+        sentNow: withSentNow(
+          bound.binding.sentNow ?? [],
+          plan.recipients.map((person) => person.email),
+        ),
         ...(!bound.binding.heldHours && hours !== "any_time"
           ? { heldHours: { hours, ...(typeof zone === "string" ? { timezone: zone } : {}) } }
           : {}),
@@ -3663,7 +3675,10 @@ async function sendCampaign(
         campaign_id: campaignId,
         skip_if_in_workspace: false,
         leads: plan.recipients.map((person) =>
-          newLead(person, (templated || followUpPositions(bound?.binding).length > 0) && bound?.binding),
+          newLead(
+            person,
+            (templated || followUpPositions(bound?.binding).length > 0) && bound?.binding,
+          ),
         ),
       });
     } finally {
@@ -3969,7 +3984,9 @@ async function roleDraft(
     existing ? rest("GET", `/campaigns/${existing.binding.campaignId}`) : null,
     rest("GET", "/accounts?limit=100"),
     existing
-      ? rolePreviewPerson(rest, existing.binding.campaignId, existing.binding).catch(() => undefined)
+      ? rolePreviewPerson(rest, existing.binding.campaignId, existing.binding).catch(
+          () => undefined,
+        )
       : undefined,
   ]);
   const mailboxes = (Array.isArray(accounts.items) ? accounts.items : []).flatMap((item) =>
@@ -4010,7 +4027,10 @@ async function roleDraft(
   // step that reads each person's own email shows the role's saved one (stage 12-18: the page was
   // read-only and showed the provider's fields instead).
   const templated = isTemplated(campaign);
-  const rawSteps = (raw[0]?.steps ?? []) as { variants: { subject: string; body: string }[]; delay: number }[];
+  const rawSteps = (raw[0]?.steps ?? []) as {
+    variants: { subject: string; body: string }[];
+    delay: number;
+  }[];
   const waits = daysBeforeSteps(rawSteps);
   const steps = editableDraft(campaign)
     ? rawSteps.map((step, index) => ({
@@ -4037,8 +4057,11 @@ async function roleDraft(
       id: existing!.binding.campaignId,
       ...(existing!.binding.drafts && {
         recipientEmails: Object.entries(existing!.binding.drafts).flatMap(([email, draft]) =>
-          typeof draft?.subject === "string" && typeof draft.body === "string" && z.email().safeParse(email).success
-            ? [{ email, subject: draft.subject, body: draft.body }] : [],
+          typeof draft?.subject === "string" &&
+          typeof draft.body === "string" &&
+          z.email().safeParse(email).success
+            ? [{ email, subject: draft.subject, body: draft.body }]
+            : [],
         ),
       }),
       name: String(campaign.name ?? role.title),
@@ -4143,7 +4166,9 @@ export async function runInstantlyWrite(
           ? await bindingOfCampaign(prisma, context, serverId, String(campaign.id))
           : null;
       const mailbox = typeof senders[0] === "string" ? senders[0] : binding?.binding.eaccount;
-      const copy = (binding ?? (await bindingOfCampaign(prisma, context, serverId, String(campaign.id))))?.binding;
+      const copy = (
+        binding ?? (await bindingOfCampaign(prisma, context, serverId, String(campaign.id)))
+      )?.binding;
       const senderState =
         owned && mailbox ? await sendingMailboxState(accountRest, mailbox) : undefined;
       const approved = owned ? await confirmedRecipients(prisma, context, String(campaign.id)) : [];
@@ -4213,14 +4238,26 @@ export async function runInstantlyWrite(
       const input = PauseCampaignInput.parse(args);
       const { email } = input;
       if (email) {
-        const roleId = input.scope === "role" ? (await requireRole(prisma, context, input.role_id)).id : undefined;
+        const roleId =
+          input.scope === "role"
+            ? (await requireRole(prisma, context, input.role_id)).id
+            : undefined;
         if (roleId && input.follow_ups_only && !input.allow_again) {
           const queued = await stopAfterFirstEmail(prisma, rest, context, serverId, roleId, email);
           if (queued) return queued;
         }
         const { role_id: _role, follow_ups_only: _followUps, ...stop } = input;
-        const stopped = await stopContact(prisma, rest, context, serverId, { ...stop, email }, owned?.campaigns, roleId);
-        if (roleId) await forgetStopAfterFirst(prisma, context, bindingKey(serverId, roleId), email);
+        const stopped = await stopContact(
+          prisma,
+          rest,
+          context,
+          serverId,
+          { ...stop, email },
+          owned?.campaigns,
+          roleId,
+        );
+        if (roleId)
+          await forgetStopAfterFirst(prisma, context, bindingKey(serverId, roleId), email);
         return stopped;
       }
       return {
@@ -4300,7 +4337,9 @@ export async function runInstantlyWrite(
           EnsureRoleCampaignInput.parse({
             role_id: input.role_id,
             steps: input.steps,
-            ...(input.recipients ? { recipients: input.recipients, step_number: input.step_number } : {}),
+            ...(input.recipients
+              ? { recipients: input.recipients, step_number: input.step_number }
+              : {}),
           }),
           undefined,
           true,

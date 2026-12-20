@@ -9,7 +9,8 @@ import type {
   JobPublisher,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import { clearThread, type PrismaClient, type ThreadEvents } from "@rakazo/db";
+import { type PrismaClient } from "@rakazo/db"
+import { clearThread, type ThreadEvents } from "@rakazo/domain/conversations";
 import { describe, expect, it, vi } from "vitest";
 import {
   acquireComputerExecutionLease,

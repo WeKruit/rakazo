@@ -1,5 +1,7 @@
 import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contracts";
-import { IsolationError, readHistory, recordUsage, searchHistory, unitVector } from "@rakazo/db";
+import { IsolationError, readHistory, searchHistory } from "@rakazo/db"
+import { recordUsage } from "@rakazo/domain/billing"
+import { unitVector } from "@rakazo/domain/conversations";
 import { artifactReadFromTool, readActorArtifact, roleArtifactAccess } from "@rakazo/adapters/modules/artifact-read";
 import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
 import { redactConnectorPayload } from "@rakazo/adapters/modules/connector-safety";

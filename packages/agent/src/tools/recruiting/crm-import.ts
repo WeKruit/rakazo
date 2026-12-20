@@ -1,10 +1,6 @@
 import { RecruitingCrmImportInputSchema } from "@rakazo/contracts";
-import {
-  admitRecruitingCrmImport,
-  claimRecruitingCrmImport,
-  IsolationError,
-  resolveRecruitingCrmImport,
-} from "@rakazo/db";
+import { IsolationError } from "@rakazo/db"
+import { admitRecruitingCrmImport, claimRecruitingCrmImport, resolveRecruitingCrmImport } from "@rakazo/domain/roles";
 import { sanitizeConnectorError } from "@rakazo/adapters/modules/connector-safety";
 import type { ActionToolDefinition, ToolOutput } from "../../../tools/_kit/contract.js";
 import { recruitingToolText } from "./definition.js";

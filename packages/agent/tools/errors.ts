@@ -1,6 +1,7 @@
 import { sanitizeConnectorError } from "@rakazo/adapters/modules/connector-safety";
 import { RecruitingPlaybookValidationError } from "@rakazo/core";
-import { IsolationError, RecruitingConflictError, RecruitingSourceCheckError } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db"
+import { RecruitingConflictError, RecruitingSourceCheckError } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 
 // The executor's `roleError` (applyToolNow), moved: the same facts, now a thrown Error as Pi's

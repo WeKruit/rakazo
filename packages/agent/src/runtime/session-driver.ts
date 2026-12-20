@@ -4,21 +4,12 @@ import type { JsonValue, Session } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, StorageBackedSession } from "@earendil-works/pi-agent-core";
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import { boundDirectApprovalDetails, catalogApprovalDetails, recruitingBotKey } from "@rakazo/core";
-import type { Prisma, PrismaClient, SessionLease } from "@rakazo/db";
-import {
-  accountSpend,
-  acquireSessionLease,
-  appendEventInTransaction,
-  cancelRunsInTransaction,
-  markSessionInputDelivered,
-  pendingSessionInputs,
-  recordTypedCardAnswers,
-  releaseSessionLease,
-  renewSessionLease,
-  seesOperatorSpend,
-  sessionTopic,
-  withDatabaseActor,
-} from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db"
+import type { SessionLease } from "@rakazo/domain/conversations";
+import { withDatabaseActor } from "@rakazo/db"
+import { accountSpend, seesOperatorSpend } from "@rakazo/domain/billing"
+import { acquireSessionLease, appendEventInTransaction, markSessionInputDelivered, pendingSessionInputs, recordTypedCardAnswers, releaseSessionLease, renewSessionLease, sessionTopic } from "@rakazo/domain/conversations"
+import { cancelRunsInTransaction } from "@rakazo/domain/jobs";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "@rakazo/adapters/modules/executor";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "@rakazo/adapters/modules/send-confirmation";

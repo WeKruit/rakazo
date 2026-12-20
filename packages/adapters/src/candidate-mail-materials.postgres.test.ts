@@ -3,15 +3,10 @@ import { readFile } from "node:fs/promises";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { ArchiveMailMaterial, RecruitingCorrespondence } from "@rakazo/contracts";
 import { boundDirectApprovalRequest } from "@rakazo/core";
-import {
-  createDb,
-  createRoleCampaign,
-  createThreadMessageInTransaction,
-  type Prisma,
-  pauseRunForInput,
-  projectRecruitingInboxMessages,readRoleCrmDecisionPeople, 
-  submitConversationWakeOnce
-} from "@rakazo/db";
+import { createDb, createRoleCampaign, createThreadMessageInTransaction, type Prisma } from "@rakazo/db"
+import { pauseRunForInput, submitConversationWakeOnce } from "@rakazo/domain/conversations"
+import { projectRecruitingInboxMessages } from "@rakazo/domain/mail"
+import { readRoleCrmDecisionPeople } from "@rakazo/domain/candidates";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { adapterContextFor } from "@rakazo/agent/tools/adapter-context";
 import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";

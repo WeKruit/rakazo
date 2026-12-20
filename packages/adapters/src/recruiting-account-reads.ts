@@ -1,6 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
-import type { PrismaClient, RoleFence } from "@rakazo/db";
-import { listRecruitingSchedulingPlans } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { RoleFence } from "@rakazo/domain/roles";
+import { listRecruitingSchedulingPlans } from "@rakazo/domain/interviews";
 
 export async function accountMcpServers(prisma: PrismaClient, actor: Actor) {
   return await prisma.mcpServer.findMany({

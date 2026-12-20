@@ -1,10 +1,6 @@
 import { USER_CONNECTIONS, userConnectionAt } from "@rakazo/core";
-import {
-  connectAskBlock,
-  findAccountConnectAsk,
-  loadConnectServer,
-  type PrismaClient,
-} from "@rakazo/db";
+import { type PrismaClient } from "@rakazo/db"
+import { connectAskBlock, findAccountConnectAsk, loadConnectServer } from "@rakazo/domain/conversations";
 
 import { hasPlatformMcpCredential } from "./mcp-connector.js";
 

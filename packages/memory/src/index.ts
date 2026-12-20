@@ -13,7 +13,8 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { authorizeRunMemoryCommit, Prisma, withTransactionRetry } from "@rakazo/db";
+import { Prisma, withTransactionRetry } from "@rakazo/db"
+import { authorizeRunMemoryCommit } from "@rakazo/domain/roles";
 
 export class MarkdownMemoryStore implements MemoryStore {
   constructor(private readonly prisma: PrismaClient) {}

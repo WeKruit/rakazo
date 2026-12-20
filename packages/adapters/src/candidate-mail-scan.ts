@@ -3,7 +3,9 @@ import type { AdapterContext, ConnectorProvider, JobPublisher } from "@rakazo/ad
 import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, userConnectionAt } from "@rakazo/core";
-import { type PrismaClient, recruitingGlobalGroupId, type ThreadEvents } from "@rakazo/db";
+import { type PrismaClient } from "@rakazo/db"
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles"
+import { type ThreadEvents } from "@rakazo/domain/conversations";
 import { admitCandidateArrival, matchingCandidateMailRoles, reconcileSavedCandidateReplies } from "./candidate-mail-arrival.js";
 import { GMAIL_MAILBOX_PROFILE } from "./gmail-message.js";
 import { readInstantlyEmail, readInstantlyEmailPage } from "./instantly-reply.js";

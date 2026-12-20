@@ -1,8 +1,9 @@
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import type { ReplyLanguage } from "@rakazo/core";
 import { pendingInputAttention } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { appendEventInTransaction } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { appendEventInTransaction } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { recruiterScreenLanguage } from "./recruiter-language.js";
 

@@ -1,7 +1,8 @@
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT, GMAIL_SEND_TOOLS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { accountSpend, accountSpendPeriodStart, conversationReceivedText } from "@rakazo/db";
+import { accountSpend, accountSpendPeriodStart } from "@rakazo/domain/billing"
+import { conversationReceivedText } from "@rakazo/domain/conversations";
 import {
   desktopProtectionGuardMessage,
   protectedComputerLifecycleRefusal,

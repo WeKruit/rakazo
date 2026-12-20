@@ -2,12 +2,8 @@ import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { Actor } from "@rakazo/contracts";
 import type * as Database from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  executeRecruitingRoleMutation,
-  getRecruitingWorkspace,
-  IsolationError,
-  saveRecruitingCandidateCsvImport,
-} from "@rakazo/db";
+import { IsolationError } from "@rakazo/db"
+import { executeRecruitingRoleMutation, getRecruitingWorkspace, saveRecruitingCandidateCsvImport } from "@rakazo/domain/roles";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { builtinAgentTools } from "./builtin-tools.js";

@@ -1,6 +1,7 @@
 import type { Actor, MessageBlock, RecruitingSearchTarget, SearchHit } from "@rakazo/contracts";
 import { extractLinksFromText, matchesSearchQuery, snippetAroundMatch } from "@rakazo/core";
-import { Prisma, type PrismaClient, recruitingRoleMatches, recruitingRoleSearch } from "@rakazo/db";
+import { Prisma, type PrismaClient } from "@rakazo/db"
+import { recruitingRoleMatches, recruitingRoleSearch } from "@rakazo/domain/roles";
 
 const SEARCH_LIMIT = 25;
 /** Cap name matches so content hits (messages/files/links/routines) keep most of the budget. */

@@ -1,13 +1,6 @@
 import { randomUUID } from "node:crypto";
-import {
-  acquireSessionLease,
-  answerRunInput,
-  releaseSessionLease,
-  createDb,
-  createThreadMessageInTransaction,
-  type PrismaClient,
-  submitConversationInput,
-} from "@rakazo/db";
+import { createDb, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db"
+import { acquireSessionLease, answerRunInput, releaseSessionLease, submitConversationInput } from "@rakazo/domain/conversations";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   adoptCardConfirmation,

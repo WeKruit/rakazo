@@ -1,11 +1,7 @@
 import type { Actor, ThreadMessage } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  nativeRecruiterDeliveryKey,
-  Prisma,
-  recruitingGlobalGroupId,
-  roleSourceNonce,
-} from "@rakazo/db";
+import { nativeRecruiterDeliveryKey, Prisma, roleSourceNonce } from "@rakazo/db"
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles";
 
 /** Public message identities behind this page of replies. Neither prompts nor tool results leave the DB. */
 export async function withReplySources(

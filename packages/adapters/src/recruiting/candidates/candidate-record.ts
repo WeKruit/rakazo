@@ -2,14 +2,11 @@ import type { Actor } from "@rakazo/contracts";
 import { RecruitingCandidateConsiderationSchema } from "@rakazo/contracts";
 import { recruitingLinkedinPersonKey } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  listRecruitingSchedulingPlans,
-  listRoleCampaigns,
-  readRoleDecisionPeople,
-  readRoleMailContacts,
-  recruitingRoleContactScope,
-  roleCampaignLeadAddresses,
-} from "@rakazo/db";
+import { listRoleCampaigns, roleCampaignLeadAddresses } from "@rakazo/db"
+import { listRecruitingSchedulingPlans } from "@rakazo/domain/interviews"
+import { readRoleDecisionPeople } from "@rakazo/domain/roles"
+import { readRoleMailContacts } from "@rakazo/domain/mail"
+import { recruitingRoleContactScope } from "@rakazo/domain/candidates";
 import { roleCandidateMailHistory } from "../../candidate-mail-arrival.js";
 import { readContactLookups } from "../search/research.js";
 import { reviewedCandidateAddresses } from "./candidate-contact-address.js";

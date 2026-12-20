@@ -2,20 +2,11 @@ import type { JobPublisher, MessagingInboundMessage } from "@rakazo/adapter-kit"
 import { messagingDeliverJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { parseMessagingCommand, sanitizeMessagingLabel } from "@rakazo/core";
-import type {
-  MessagingIdentityRequest,
-  Prisma,
-  PrismaClient,
-  ProvisionedMessagingIdentity,
-  SignupPolicyEnv,
-  ThreadEvents,
-} from "@rakazo/db";
-import {
-  appendEventInTransaction,
-  createThreadMessage,
-  normalizeMessagingLinkCode,
-  redeemMessagingLinkCode,
-} from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db"
+import type { MessagingIdentityRequest, ProvisionedMessagingIdentity, ThreadEvents } from "@rakazo/domain/conversations"
+import type { SignupPolicyEnv } from "@rakazo/domain/accounts";
+import { createThreadMessage } from "@rakazo/db"
+import { appendEventInTransaction, normalizeMessagingLinkCode, redeemMessagingLinkCode } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import {
   MESSAGE_ROUTING_REARMED_REASON,

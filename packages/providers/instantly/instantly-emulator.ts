@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { nextSendWindow } from "@rakazo/adapters/modules/instantly-native-writes";
+import { nextSendWindow } from "./send-window.js";
 
 /**
  * A stateful stand-in for the outreach mail service (its v2 REST API and its remote MCP reads),

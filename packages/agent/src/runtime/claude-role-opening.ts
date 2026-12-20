@@ -1,4 +1,5 @@
-import type { ConversationSessionKey, PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ConversationSessionKey } from "@rakazo/domain/conversations";
 
 // Kruit itself decides from the recruiter's words whether a message opens a role and what it is
 // called (its instructions and the new_role tool description). The tool hook checks only the

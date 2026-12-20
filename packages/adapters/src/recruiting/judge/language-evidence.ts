@@ -2,12 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { ExaAssessmentEvidence } from "@rakazo/contracts";
 import { recruitingLinkedinPersonKey } from "@rakazo/core";
-import {
-  assignQualifiedRequestPeople,
-  type Prisma,
-  type PrismaClient,
-  roleHardRequirementsSnapshot,
-} from "@rakazo/db";
+import { type Prisma, type PrismaClient } from "@rakazo/db"
+import { assignQualifiedRequestPeople, roleHardRequirementsSnapshot } from "@rakazo/domain/search";
 import { readActorArtifact } from "../../artifact-read.js";
 import type { TextJudge } from "./judge.js";
 

@@ -3,7 +3,8 @@ import type { JobPublisher, SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { inboundRoutineModelPin } from "@rakazo/adapters";
 import { evaluateRoutineCondition } from "@rakazo/core";
-import type { PrismaClient, SendUserMessageInput } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { SendUserMessageInput } from "@rakazo/domain/conversations";
 import { automationRateLimited, IsolationError } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 

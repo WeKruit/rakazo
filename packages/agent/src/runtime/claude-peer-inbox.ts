@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { submitSessionInput } from "@rakazo/db";
+import { submitSessionInput } from "@rakazo/domain/conversations";
 import { type PeerReturn, sourceCallForReceipt } from "./claude-peer-return.js";
 
 export type NativePeerReceipt = { id: string; sender: string; prompt: string };

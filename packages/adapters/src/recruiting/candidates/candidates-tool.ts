@@ -13,23 +13,11 @@ import {
 import { CONTACTS_CSV_HEADER, clientHandoffCsv, contactsCsv } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  findRecruitingRoleIds,
-  getRecruitingWorkspaceRoleId,
-  IsolationError,
-  listRecruitingCandidateSources,
-  projectRecruitingInboxMessages,
-  readRecruiterSeen,
-  readRecruitingActivity,
-  readRecruitingCalibrationRound,
-  readRecruitingGmailSends,
-  readRecruitingResultsMarks,
-  readRecruitingRoleCriteria,readRoleReport, 
-  readRecruitingToday,
-  recordRecruitingWebMaterial,
-  recruitingClientHandoff,
-  scoped
-} from "@rakazo/db";
+import { IsolationError, readRoleReport, scoped } from "@rakazo/db"
+import { findRecruitingRoleIds, getRecruitingWorkspaceRoleId, listRecruitingCandidateSources, readRecruitingActivity, readRecruitingCalibrationRound, readRecruitingRoleCriteria, readRecruitingToday, recordRecruitingWebMaterial } from "@rakazo/domain/roles"
+import { projectRecruitingInboxMessages, readRecruitingGmailSends } from "@rakazo/domain/mail"
+import { readRecruiterSeen, readRecruitingResultsMarks } from "@rakazo/domain/search"
+import { recruitingClientHandoff } from "@rakazo/domain/crm";
 import { getLogger } from "@rakazo/logging";
 import { roleCandidateMailHistory } from "../../candidate-mail-arrival.js";
 import { readCandidateMailMaterials } from "../../candidate-mail-materials.js";

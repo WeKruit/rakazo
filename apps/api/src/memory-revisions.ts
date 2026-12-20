@@ -3,8 +3,9 @@ import type { MemoryStore } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import { wakeRoleOnPageEdit } from "@rakazo/adapters";
 import type { Actor, MemoryDocument } from "@rakazo/contracts";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { ACCOUNT_PREFERENCES_FILE, ROLE_PREFERENCES_FILE } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { ACCOUNT_PREFERENCES_FILE, ROLE_PREFERENCES_FILE } from "@rakazo/domain/approvals";
 
 export type MemoryDocumentDeps = {
   prisma: PrismaClient;

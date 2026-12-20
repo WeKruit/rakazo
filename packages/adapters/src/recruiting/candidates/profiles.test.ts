@@ -6,9 +6,9 @@ const db = vi.hoisted(() => ({
   listRunToolResults: vi.fn(),
   saveRecruitingSavedProfile: vi.fn(),
 }));
-vi.mock("@rakazo/db", async (original) => ({
+vi.mock("@rakazo/domain/candidates", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/candidates")>()),
   ...db,
-  mergeRecruitingProfileFacts: (await original<typeof import("@rakazo/db")>()).mergeRecruitingProfileFacts,
 }));
 // Posting people beyond the target is covered by quick-search.postgres.test.ts.
 

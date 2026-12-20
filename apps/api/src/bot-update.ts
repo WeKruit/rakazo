@@ -1,4 +1,5 @@
-import { appendEventInTransaction, type Prisma, type PrismaClient } from "@rakazo/db";
+import { type Prisma, type PrismaClient } from "@rakazo/db"
+import { appendEventInTransaction } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 
 type AppendEvent = typeof appendEventInTransaction;

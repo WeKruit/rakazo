@@ -7,8 +7,9 @@ import type {
 } from "@rakazo/adapter-kit";
 import { sendingMailboxWaitJob } from "@rakazo/adapter-kit";
 import type { RunTrigger } from "@rakazo/contracts";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { submitConversationWakeOnce } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { memberOf } from "./recruiting-agent-run-wait.js";
 

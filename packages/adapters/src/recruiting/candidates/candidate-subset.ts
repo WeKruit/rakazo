@@ -4,7 +4,7 @@ import type {
   RecruitingCandidatesToolInput,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { readRecruitingSubsetPopulation } from "@rakazo/db";
+import { readRecruitingSubsetPopulation } from "@rakazo/domain/roles";
 
 export async function readRecruitingCandidateSubset(
   prisma: PrismaClient,

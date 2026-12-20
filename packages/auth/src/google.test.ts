@@ -1,5 +1,5 @@
 import type * as Db from "@rakazo/db";
-import { bootstrapUserSpace } from "@rakazo/db";
+import { bootstrapUserSpace } from "@rakazo/domain/accounts";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import type * as PrismaAdapterModule from "better-auth/adapters/prisma";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

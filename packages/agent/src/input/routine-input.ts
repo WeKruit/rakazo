@@ -1,5 +1,6 @@
-import type { Prisma, SessionInputPayload } from "@rakazo/db";
-import { submitConversationInput, submitConversationWakeOnce } from "@rakazo/db";
+import type { Prisma } from "@rakazo/db"
+import type { SessionInputPayload } from "@rakazo/domain/conversations";
+import { submitConversationInput, submitConversationWakeOnce } from "@rakazo/domain/conversations";
 
 /**
  * A routine that fires is one input into the session of its agent in its conversation, in the

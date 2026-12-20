@@ -1,12 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
-import {
-  answerRunInput,
-  createDb,
-  createThreadMessage,
-  createThreadMessageInTransaction,
-  provisionMessagingIdentity,
-  submitConversationInput,
-} from "@rakazo/db";
+import { createDb, createThreadMessage, createThreadMessageInTransaction } from "@rakazo/db"
+import { answerRunInput, provisionMessagingIdentity, submitConversationInput } from "@rakazo/domain/conversations";
 import { expect, it } from "vitest";
 import { earlierRoleMaterial } from "@rakazo/agent/runtime/claude-role-opening";
 import { roleArtifactAccess } from "../../artifact-read.js";

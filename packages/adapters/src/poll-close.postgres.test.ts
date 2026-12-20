@@ -1,6 +1,8 @@
 import type { MessageBlock, PollBlock } from "@rakazo/contracts";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { canvasOf, changeCanvas, createDb, pollOf, votePoll } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { createDb } from "@rakazo/db"
+import { canvasOf, changeCanvas, pollOf, votePoll } from "@rakazo/domain/conversations";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closePollAndWake } from "./poll-close.js";
 

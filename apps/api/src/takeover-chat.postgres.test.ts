@@ -6,7 +6,8 @@ import type { JobPublisher } from "@rakazo/adapter-kit";
 import { FakeSandboxProvider } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { createDb, createThreadEvents } from "@rakazo/db";
+import { createDb } from "@rakazo/db"
+import { createThreadEvents } from "@rakazo/domain/conversations";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "./router.js";
 import { createRouter } from "./router.js";

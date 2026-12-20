@@ -8,7 +8,7 @@ Web and mobile call the API through `contracts/rpc`. They do not import server p
 
 | Operation | Page | Tool | Shared write | Receipt |
 | --- | --- | --- | --- | --- |
-| Shortlist | `recruiting.setCandidateShortlist` | `recruiting_shortlist` | `setCandidateShortlistInTransaction` in `packages/db/src/recruiting.ts` | the role's candidate row and revision |
+| Shortlist | `recruiting.setCandidateShortlist` | `recruiting_shortlist` | `setCandidateShortlistInTransaction` in `packages/domain/roles/recruiting.ts` | the role's candidate row and revision |
 | First email | the send card | `send_email` in `packages/agent/src/tools/connector/send-email.ts` | prepare saves copy and previews new people with `dry_run`; confirm adds them, then sends | `adoptCardConfirmation` in `packages/adapters/src/send-confirmation.ts` |
 | Count | Results | the search tools | one count read by chat, Results, and the stop condition | the request's saved count |
 
@@ -18,7 +18,7 @@ Provider clients are still constructed in the API and the worker. They are not i
 
 | Input | What happens | Where |
 | --- | --- | --- |
-| Steer ("this round, 20") | the same request continues; the model reads the words; code does not classify them | `submitConversationInput` in `packages/db/src/session-inputs.ts` |
+| Steer ("this round, 20") | the same request continues; the model reads the words; code does not classify them | `submitConversationInput` in `packages/domain/conversations/session-inputs.ts` |
 | Queue | `followUp` and `trigger` stay distinct; a scheduled input is not turned into an immediate steer | `packages/agent/src/runtime/claude-driver.ts` |
 | Stop | stop is recorded against the target run | `packages/adapters/src/thread-stop.ts` |
 | Confirm | the original card, tool call, effect, and revision are checked | `adoptCardConfirmation` |
@@ -37,7 +37,7 @@ A play that supplies context evidence and then records no run, or fails to read 
 | `infra/updater` | restored | `infra/compose/docker-compose.prod.yml` builds `infra/updater/Dockerfile` and the API calls `http://updater:7092` |
 | `apps/sdk-proto` | the prototype is gone; the two acceptance journeys import `infra/acceptance/local-emulators.ts` | `product-card-restart.mjs`, `product-candidate-correspondence.mjs` |
 | Pi | kept | `apps/worker/src/index.ts` constructs `PiCompletionRuntime` unless `AGENT_RUNTIME=scripted`. `packages/agent/src/runtime/claude-tool-server.ts` still imports `BACKGROUND_CONTEXT` from Pi. Production `AGENT_RUNTIME` has not been read from this environment |
-| `adapter-kit` | kept | `packages/db/src/session-inputs.ts` and `packages/db/src/events.ts` import its job publisher and realtime types. Removing the package would point the database at a higher layer |
+| `adapter-kit` | kept | Port types live in `packages/domain/ports` and the kit re-exports them. `packages/db/src/board-live.ts` and `message-thinking.ts`, plus domain operations, still import its job and notification types. Removing the package while those callers remain would not compile |
 | Computer, voice, connectors, board, cloud agents, teaching, owner-only UI | not deleted in this change | callers were still wired. Delete only after those callers compile and the tests that cover them pass |
 
 Database tables and migrations stay. No production row count was read here.

@@ -66,21 +66,23 @@ import {
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
-import type { PrismaClient, RoleFence, ThreadEvents } from "@rakazo/db";
-import * as recruiting from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { RoleFence } from "@rakazo/domain/roles"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import * as recruiting from "@rakazo/domain";
 import {
-  AccountPlanLimitError,
-  createGroupRepos,
-  createRepos,
+  assertSpaceMembership,
+  findRoleCampaign,
   IsolationError,
-  projectRecruitingInboxMessages,
-  RecruitingConflictError,
-  rememberRecruitingCampaignInterest,
-  rememberRecruitingSequenceObservation,
+  requireMembership,
   roleCampaignKey,
-  roleRepliesCampaignMailbox,
   roleSequenceKey,
-} from "@rakazo/db";
+} from "@rakazo/db"
+import { AccountPlanLimitError, createRepos } from "@rakazo/domain/accounts"
+import { createGroupRepos } from "@rakazo/domain/conversations"
+import { projectRecruitingInboxMessages, roleRepliesCampaignMailbox } from "@rakazo/domain/mail"
+import { RecruitingConflictError } from "@rakazo/domain/roles"
+import { rememberRecruitingCampaignInterest, rememberRecruitingSequenceObservation } from "@rakazo/domain/outreach";
 import { getLogger } from "@rakazo/logging";
 import { readActorArtifact } from "./artifact-read.js";
 import { sentCount } from "./campaign-send-record.js";
@@ -471,7 +473,7 @@ async function nativeRecruitingCorrespondence(
     if (!items.length) return;
     await prisma.$transaction(
       async (tx) => {
-        await recruiting.assertSpaceMembership(tx, actor);
+        await assertSpaceMembership(tx, actor);
         // Only current thread/role/binding can publish the captured evidence after pure parsing.
         const current = await tx.thread.findFirst({
           where: {
@@ -571,9 +573,9 @@ export async function getRecruitingRoleCampaign(
     if (!workspace) return none;
     let selectedNative =
       selection.serverId && selection.campaignId
-        ? await recruiting.findRoleCampaign(
+        ? await findRoleCampaign(
             deps.prisma,
-            recruiting.roleCampaignKey(selection.serverId, workspace.role.id),
+            roleCampaignKey(selection.serverId, workspace.role.id),
           )
         : null;
     if (
@@ -581,9 +583,9 @@ export async function getRecruitingRoleCampaign(
       selection.campaignId &&
       selectedNative?.binding.campaignId !== selection.campaignId
     ) {
-      selectedNative = await recruiting.findRoleCampaign(
+      selectedNative = await findRoleCampaign(
         deps.prisma,
-        recruiting.roleSequenceKey(selection.serverId, workspace.role.id, selection.campaignId),
+        roleSequenceKey(selection.serverId, workspace.role.id, selection.campaignId),
       );
     }
     const nativeSelected =
@@ -724,9 +726,9 @@ export async function getRecruitingRoleCampaign(
     } else {
       const effect = nativeSelected
         ? selectedNative
-        : await recruiting.findRoleCampaign(
+        : await findRoleCampaign(
             deps.prisma,
-            recruiting.roleCampaignKey(assignment.server.id, workspace.role.id),
+            roleCampaignKey(assignment.server.id, workspace.role.id),
           );
       const nativeBinding = effect?.binding;
       if (
@@ -2920,7 +2922,7 @@ export async function getRecruitingCrmData(
       signal.throwIfAborted();
       actorChecked ??= (async () => {
         if (deps.stillAuthorized && !(await deps.stillAuthorized())) throw new IsolationError();
-        await recruiting.assertSpaceMembership(deps.prisma, actor);
+        await assertSpaceMembership(deps.prisma, actor);
         if (targetKey(await deps.reauthorize()) !== targetScope) throw new IsolationError();
       })();
       return actorChecked;
@@ -4825,9 +4827,9 @@ export async function projectRecruitingInboxJob(
   )
     return;
   try {
-    const actor = await recruiting.requireMembership(prisma, ownerUserId, ownerSpaceId);
+    const actor = await requireMembership(prisma, ownerUserId, ownerSpaceId);
     const authorize = async (): Promise<RecruitingThreadTarget> => {
-      await recruiting.requireMembership(prisma, ownerUserId, ownerSpaceId);
+      await requireMembership(prisma, ownerUserId, ownerSpaceId);
       let target: RecruitingThreadTarget;
       if (thread.groupId) {
         const group = await createGroupRepos(prisma).getGroupTarget(actor, thread.groupId);

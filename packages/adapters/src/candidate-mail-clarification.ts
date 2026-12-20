@@ -1,5 +1,6 @@
 import { type Actor, type MailDisposition, MessageBlock } from "@rakazo/contracts";
-import { isCandidateReply, type Prisma, projectMailReplyCards } from "@rakazo/db";
+import { type Prisma } from "@rakazo/db"
+import { isCandidateReply, projectMailReplyCards } from "@rakazo/domain/mail";
 import { replyAddresses } from "./mail-reply.js";
 
 /** An explicit reference binds the agent's judgement to an existing question in this role.

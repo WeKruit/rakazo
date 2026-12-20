@@ -1,7 +1,8 @@
 import type { ConnectorProvider, JobPublisher } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, listRecruitingSchedulingPlans } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db"
+import { listRecruitingSchedulingPlans } from "@rakazo/domain/interviews";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CALENDAR_FRESH_MS,

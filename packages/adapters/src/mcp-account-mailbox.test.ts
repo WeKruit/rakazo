@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
-import { recruitingGlobalGroupId } from "@rakazo/db";
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { assembleRunTools } from "@rakazo/agent/runtime/session-tools";
 import { rememberResolvedContactEmails } from "./recruiting-tools.js";

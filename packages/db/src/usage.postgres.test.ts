@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
 import * as db from "./index.js";
+import * as domainOps from "@rakazo/domain";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -89,7 +90,7 @@ describePostgres("usage ledger (PostgreSQL)", () => {
         },
       })
     ).id;
-    const role = await db.createRecruitingRole(
+    const role = await domainOps.createRecruitingRole(
       prisma,
       { ...actor, email: "owner@x.test", isDeploymentOwner: false },
       {
@@ -128,7 +129,7 @@ describePostgres("usage ledger (PostgreSQL)", () => {
 
   it("records model tokens, connector calls and credit increases against the role and round", async () => {
     const before = new Date(Date.now() - 60_000);
-    await db.recordUsage(
+    await domainOps.recordUsage(
       prisma,
       {
         type: "usage",
@@ -176,7 +177,7 @@ describePostgres("usage ledger (PostgreSQL)", () => {
     ]);
     expect(rows.filter((row) => row.unit === "calls")).toHaveLength(8);
 
-    const costs = await db.summarizeUsageCosts(prisma, actor);
+    const costs = await domainOps.summarizeUsageCosts(prisma, actor);
     expect(costs.total).toEqual({ credits: 257.8, pending: true });
     expect(costs.canViewInternalCosts).toBe(false);
     expect(JSON.stringify(costs)).not.toMatch(/costUsd|tokens|services|accounts/);
@@ -193,17 +194,17 @@ describePostgres("usage ledger (PostgreSQL)", () => {
       where: { id: userId },
       data: { email: `${userId}@wekruit.com`, emailVerified: false },
     });
-    expect((await db.summarizeUsageCosts(prisma, actor)).canViewInternalCosts).toBe(false);
+    expect((await domainOps.summarizeUsageCosts(prisma, actor)).canViewInternalCosts).toBe(false);
     await prisma.user.update({
       where: { id: userId },
       data: { email: `${userId}@notwekruit.com`, emailVerified: true },
     });
-    expect((await db.summarizeUsageCosts(prisma, actor)).canViewInternalCosts).toBe(false);
+    expect((await domainOps.summarizeUsageCosts(prisma, actor)).canViewInternalCosts).toBe(false);
     await prisma.user.update({
       where: { id: userId },
       data: { email: `${userId}@WeKruit.com`, emailVerified: true },
     });
-    expect((await db.summarizeUsageCosts(prisma, actor)).canViewInternalCosts).toBe(true);
+    expect((await domainOps.summarizeUsageCosts(prisma, actor)).canViewInternalCosts).toBe(true);
     // An enrichment job reports its credits once finished; reading it again is not new spend.
     const finished = {
       content: [
@@ -300,7 +301,7 @@ describePostgres("usage ledger (PostgreSQL)", () => {
       content: [{ type: "text", text: JSON.stringify({ credits: 5000 }) }],
     });
 
-    const owner = await db.summarizeInternalUsageCosts(prisma, {
+    const owner = await domainOps.summarizeInternalUsageCosts(prisma, {
       priceTokens: (provider, model, tokens) =>
         provider === "openai-codex" && model === "gpt-test" ? tokens.input * 0.005 : null,
     });
@@ -323,7 +324,7 @@ describePostgres("usage ledger (PostgreSQL)", () => {
       costSources: ["catalog-estimate"],
     });
     // A changed catalog cannot reprice finalized token history.
-    const again = await db.summarizeInternalUsageCosts(prisma, { priceTokens: () => 99 });
+    const again = await domainOps.summarizeInternalUsageCosts(prisma, { priceTokens: () => 99 });
     expect(again.accounts.find((value) => value.userId === userId)!.credits).toBe(account.credits);
   });
 
@@ -423,7 +424,7 @@ describePostgres("usage ledger (PostgreSQL)", () => {
         update: { ownerUserId: null, accountMonthlySpendCapUsd: 200 },
       });
       // 50 model + 30 search run + 7/1000 search call + 10 lookups at 29/500.
-      expect(await db.accountSpend(prisma, capUserId, now)).toEqual({
+      expect(await domainOps.accountSpend(prisma, capUserId, now)).toEqual({
         spentUsd: 80.587,
         capUsd: 200,
         reached: false,
@@ -432,12 +433,12 @@ describePostgres("usage ledger (PostgreSQL)", () => {
         where: { id: "default" },
         data: { accountMonthlySpendCapUsd: 80 },
       });
-      expect(await db.accountSpend(prisma, capUserId, now)).toMatchObject({
+      expect(await domainOps.accountSpend(prisma, capUserId, now)).toMatchObject({
         reached: true,
       });
       // Next month starts again from nothing spent.
       const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 2));
-      expect(await db.accountSpend(prisma, capUserId, nextMonth)).toMatchObject({
+      expect(await domainOps.accountSpend(prisma, capUserId, nextMonth)).toMatchObject({
         spentUsd: 0,
         reached: false,
       });
@@ -445,7 +446,7 @@ describePostgres("usage ledger (PostgreSQL)", () => {
         where: { id: "default" },
         data: { ownerUserId: capUserId },
       });
-      expect(await db.accountSpend(prisma, capUserId, now)).toBeNull();
+      expect(await domainOps.accountSpend(prisma, capUserId, now)).toBeNull();
     } finally {
       if (settings)
         await prisma.deploymentSettings.update({
@@ -486,7 +487,7 @@ describePostgres("usage ledger (PostgreSQL)", () => {
     });
     const call = await prisma.usageRecord.findUnique({ where: { callId: `call:${effect.id}` } });
     expect(call).toMatchObject({ costUsd: 0, creditRate: 200 });
-    const summary = await db.summarizeInternalUsageCosts(prisma);
+    const summary = await domainOps.summarizeInternalUsageCosts(prisma);
     const account = summary.accounts.find((item) => item.userId === userId)!;
     const models = account.vendors.find((item) => item.vendor === "people-search")!.models;
     expect(
@@ -516,19 +517,19 @@ describePostgres("usage ledger (PostgreSQL)", () => {
         costSource: "provider-reported",
         callId: `snapshot-old-${suffix}`,
       };
-      await db.recordUsage(prisma, event, actor);
+      await domainOps.recordUsage(prisma, event, actor);
       await prisma.deploymentSettings.update({
         where: { id: "default" },
         data: { usageCreditsPerUsd: 200 },
       });
-      await db.recordUsage(prisma, event, actor);
-      await db.recordUsage(prisma, { ...event, callId: `snapshot-new-${suffix}` }, actor);
+      await domainOps.recordUsage(prisma, event, actor);
+      await domainOps.recordUsage(prisma, { ...event, callId: `snapshot-new-${suffix}` }, actor);
       const rows = await prisma.usageRecord.findMany({
         where: { provider: "snapshot-test", userId },
       });
       expect(rows).toHaveLength(2);
       expect(rows.map((row) => row.creditRate).sort()).toEqual([200, 400]);
-      const internal = await db.summarizeInternalUsageCosts(prisma);
+      const internal = await domainOps.summarizeInternalUsageCosts(prisma);
       const model = internal.accounts
         .find((row) => row.userId === userId)!
         .vendors.find((row) => row.vendor === "snapshot-test")!.models[0]!;

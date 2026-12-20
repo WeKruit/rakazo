@@ -18,17 +18,9 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MessageBlock } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
-import {
-  answerRunInput,
-  createDb,
-  conversationWork,
-  ACCOUNT_PREFERENCES_FILE,
-  listStandingChoices,
-  removeStandingChoice,
-  ROLE_PREFERENCES_FILE,
-  createThreadMessageInTransaction,
-  type PrismaClient,
-} from "@rakazo/db";
+import { createDb, conversationWork, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db"
+import { answerRunInput } from "@rakazo/domain/conversations"
+import { ACCOUNT_PREFERENCES_FILE, listStandingChoices, removeStandingChoice, ROLE_PREFERENCES_FILE } from "@rakazo/domain/approvals";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { REVIEWED_EMAIL_BODIES } from "@rakazo/adapters/modules/approval-ask";
 import { calendarEvidenceHash } from "@rakazo/adapters/modules/calendar-approval";

@@ -7,6 +7,31 @@ import type {
   ConnectorTool,
   JobPublisher,
 } from "@rakazo/adapter-kit";
+import { deferApprovalVerification } from "@rakazo/adapters/modules/approval-verification";
+import { calendarEvidenceHash } from "@rakazo/adapters/modules/calendar-approval";
+import { connectorRead } from "@rakazo/adapters/modules/campaign-send-card";
+import { collectLogIds } from "@rakazo/adapters/modules/composio-connector";
+import { sanitizeConnectorError } from "@rakazo/adapters/modules/connector-safety";
+import { GMAIL_SENT_RECEIPT } from "@rakazo/adapters/modules/gmail-reply-approval";
+import { isOwnGmailSend } from "@rakazo/adapters/modules/gmail-send";
+import { reviewedMaterialDrafts } from "@rakazo/adapters/modules/material-sharing";
+import { oneAtATime } from "@rakazo/adapters/modules/one-at-a-time";
+import {
+  beginOwnMailboxDelivery,
+  ownMailboxSendRecord,
+} from "@rakazo/adapters/modules/own-mailbox-sends";
+import { retryWhileOutOfCredits } from "@rakazo/adapters/modules/provider-credits";
+import { isPeopleSearchEndpoint } from "@rakazo/adapters/modules/recruiting/candidates/profiles";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/adapters/modules/recruiting/search/people-search-runs";
+import type { SendCardInput } from "@rakazo/adapters/modules/send-cards";
+import {
+  ApprovalSourceUnavailable,
+  activationCardChanged,
+  candidateMailCardRefusal,
+  prepareSendCard,
+  requireStandaloneCorrespondence,
+  reviewInterviewCalendar,
+} from "@rakazo/adapters/modules/send-cards";
 import {
   boundDirectApprovalDetails,
   boundDirectApprovalRequest,
@@ -24,30 +49,7 @@ import {
   approvedMailRecipients,
   candidateMailDispatchLock,
   publishMailReplyCard,
-} from "@rakazo/db";
-import { deferApprovalVerification } from "@rakazo/adapters/modules/approval-verification";
-import { calendarEvidenceHash } from "@rakazo/adapters/modules/calendar-approval";
-import { connectorRead } from "@rakazo/adapters/modules/campaign-send-card";
-import { collectLogIds } from "@rakazo/adapters/modules/composio-connector";
-import { sanitizeConnectorError } from "@rakazo/adapters/modules/connector-safety";
-import { GMAIL_SENT_RECEIPT } from "@rakazo/adapters/modules/gmail-reply-approval";
-import { isOwnGmailSend } from "@rakazo/adapters/modules/gmail-send";
-import { reviewedMaterialDrafts } from "@rakazo/adapters/modules/material-sharing";
-import { oneAtATime } from "@rakazo/adapters/modules/one-at-a-time";
-import { beginOwnMailboxDelivery, ownMailboxSendRecord } from "@rakazo/adapters/modules/own-mailbox-sends";
-import { retryWhileOutOfCredits } from "@rakazo/adapters/modules/provider-credits";
-import { isPeopleSearchEndpoint } from "@rakazo/adapters/modules/recruiting/candidates/profiles";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/adapters/modules/recruiting/search/people-search-runs";
-import type { SendCardInput } from "@rakazo/adapters/modules/send-cards";
-import {
-  ApprovalSourceUnavailable,
-  activationCardChanged,
-  candidateMailCardRefusal,
-  prepareSendCard,
-  requireStandaloneCorrespondence,
-  reviewInterviewCalendar,
-} from "@rakazo/adapters/modules/send-cards";
-import type { ReplySteps } from "../connector-reply.js";
+} from "@rakazo/domain/mail";
 import type {
   ActionToolDefinition,
   SendOutcome,
@@ -62,11 +64,12 @@ import type {
 import type { Ledger } from "../../../tools/_kit/effects.js";
 import { effectKey, failureText, storedOutcome } from "../../../tools/_kit/effects.js";
 import { normalizeAgentToolNames, parametersFor } from "../../../tools/_kit/parameters.js";
+import type { ReplySteps } from "../connector-reply.js";
 import { standingSendKind } from "../standing-send-approval.js";
 import { gmailBatchDefinition } from "./gmail-batch.js";
 import { instantlyReplyBatchDefinition } from "./instantly-reply-batch.js";
-import { sendEmailDefinition } from "./send-email.js";
 import { reviewRoleMaterialShare } from "./material-review.js";
+import { sendEmailDefinition } from "./send-email.js";
 
 // The connector family (plan step 5, workstream C): every `ConnectorTool` discovery returns (MCP,
 // Gmail, Google Calendar, Composio, Pipedream, Instantly) becomes one definition through this one
@@ -77,7 +80,7 @@ import { reviewRoleMaterialShare } from "./material-review.js";
 export interface ConnectorCatalogDeps {
   artifacts?: ArtifactStore;
   jobs?: Pick<JobPublisher, "enqueue">;
-  events?: Pick<import("@rakazo/db").ThreadEvents, "notify">;
+  events?: Pick<import("@rakazo/domain/conversations").ThreadEvents, "notify">;
   /** The privileged client: send cards and own-mailbox checks read the role, its campaigns, the account's sends and outreach stops. */
   prisma: PrismaClient;
   connector: ConnectorProvider;
@@ -282,7 +285,8 @@ export function readDefinition(
               effectId: claimed.effectId,
               result,
               ...(gmailOriginal && show === true && typeof args.messageId === "string"
-                ? { showMessageId: args.messageId } : {}),
+                ? { showMessageId: args.messageId }
+                : {}),
               ...(note ? { note } : {}),
             })
           : (result as JsonValue);
@@ -381,7 +385,9 @@ async function runInternal(
     const stored = storedOutcome(claimed.duplicate, tool.name);
     if ("result" in stored) return after(stored.result);
   }
-  return after((await dispatchOnce(deps, tool, args, call, claimed.effectId, key, "intended")).result);
+  return after(
+    (await dispatchOnce(deps, tool, args, call, claimed.effectId, key, "intended")).result,
+  );
 }
 
 function sendDefinition(
@@ -417,10 +423,21 @@ function sendDefinition(
       // A calendar invitation's text is reviewed for the candidate's sharing limits before its
       // card; a change to an existing event goes to that event's guests.
       if (call.scope.roleId) {
-        const guests = (prepared?.display as { calendar?: { originalEvent?: { attendees?: unknown } | null } } | undefined)
-          ?.calendar?.originalEvent?.attendees;
-        const reviewed = Array.isArray(args.attendees) || !Array.isArray(guests) ? args : { ...args, attendees: guests };
-        const refusal = await reviewRoleMaterialShare(deps, call, reviewedMaterialDrafts(null, [], reviewed), "prepare");
+        const guests = (
+          prepared?.display as
+            | { calendar?: { originalEvent?: { attendees?: unknown } | null } }
+            | undefined
+        )?.calendar?.originalEvent?.attendees;
+        const reviewed =
+          Array.isArray(args.attendees) || !Array.isArray(guests)
+            ? args
+            : { ...args, attendees: guests };
+        const refusal = await reviewRoleMaterialShare(
+          deps,
+          call,
+          reviewedMaterialDrafts(null, [], reviewed),
+          "prepare",
+        );
         if (refusal) throw new Error(refusal);
       }
       return {
@@ -522,13 +539,29 @@ export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
     // A row the caller did not actually take reads its stored outcome instead of sending.
     const from = options.begun && effect.status === "executing" ? "begun" : "approved";
     if (from !== "begun" && effect.status !== "approved")
-      return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, undefined, ownGmail);
+      return dispatchOnce(
+        deps,
+        tool,
+        args,
+        call,
+        effectId,
+        effect.idempotencyKey,
+        from,
+        extra,
+        undefined,
+        ownGmail,
+      );
     // A send approved for a time the recruiter named waits for it; the approval stays, and the
     // same verified dispatch runs then (approval-verification.ts).
     const sendAt = typeof args.send_at === "string" ? Date.parse(args.send_at) : Number.NaN;
     if (from === "approved" && sendAt > Date.now() && tool.route && !binding)
       return deferApprovalVerification(
-        deps, call.scope, effectId, tool.route, call.operationId, new Date(sendAt),
+        deps,
+        call.scope,
+        effectId,
+        tool.route,
+        call.operationId,
+        new Date(sendAt),
       );
     return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, {
       result: effect.result,
@@ -563,13 +596,26 @@ async function dispatchOnce(
     (approval?.ownGmail
       ? await beginOwnMailboxDelivery(deps.prisma, call.scope, effectId, from)
       : await deps.effects.begin(effectId, from));
-  const dispatch = async (): Promise<{ result: unknown } | { unknown: unknown } | { previous: true }> => {
+  const dispatch = async (): Promise<
+    { result: unknown } | { unknown: unknown } | { previous: true }
+  > => {
     let refusal: string | undefined;
     if (approval) {
       try {
-        if (tool.route?.toolName === "create_event" && !call.scope.roleId &&
-            Array.isArray((approval.result as { standaloneCalendarGuests?: unknown } | null)?.standaloneCalendarGuests)) {
-          await requireStandaloneCorrespondence(deps.prisma, call.scope, call.scope.threadId, approval.recipients);
+        if (
+          tool.route?.toolName === "create_event" &&
+          !call.scope.roleId &&
+          Array.isArray(
+            (approval.result as { standaloneCalendarGuests?: unknown } | null)
+              ?.standaloneCalendarGuests,
+          )
+        ) {
+          await requireStandaloneCorrespondence(
+            deps.prisma,
+            call.scope,
+            call.scope.threadId,
+            approval.recipients,
+          );
         }
         const drafts = reviewedMaterialDrafts(approval.result, approval.recipients, args);
         refusal =
@@ -589,13 +635,16 @@ async function dispatchOnce(
                 approval.result,
               )
             : undefined);
-        const original = (approval.result as { calendarOriginalHash?: string } | null)?.calendarOriginalHash;
+        const original = (approval.result as { calendarOriginalHash?: string } | null)
+          ?.calendarOriginalHash;
         if (!refusal && original && tool.route) {
           const calendar = await reviewInterviewCalendar({
-            ...(await cardInput(deps, tool, args, call, key)), route: tool.route,
+            ...(await cardInput(deps, tool, args, call, key)),
+            route: tool.route,
           });
           if (calendarEvidenceHash(calendar.originalEvent ?? null) !== original)
-            refusal = "The calendar event changed after this card was reviewed; nothing was changed.";
+            refusal =
+              "The calendar event changed after this card was reviewed; nothing was changed.";
         }
       } catch (cause) {
         if (cause instanceof ApprovalSourceUnavailable) throw cause;
@@ -633,8 +682,12 @@ async function dispatchOnce(
   if ("previous" in executed) {
     // Another call took this effect: its stored outcome is this call's, and nothing is resent.
     const current = await deps.effects.outcome(effectId, tool.name);
-    if (current.status === "uncertain" && tool.route?.toolName === "send_message" &&
-        tool.route.connectorId === "mcp" && (approval?.ownGmail || gmailRecovery)) {
+    if (
+      current.status === "uncertain" &&
+      tool.route?.toolName === "send_message" &&
+      tool.route.connectorId === "mcp" &&
+      (approval?.ownGmail || gmailRecovery)
+    ) {
       const verifier = { ...tool, route: { ...tool.route, toolName: GMAIL_SENT_RECEIPT } };
       const receipt = await execute(deps, verifier, args, call, key).catch(() => undefined);
       if (receipt && "result" in receipt && ownMailboxSendRecord(receipt.result)?.messageId) {
@@ -741,7 +794,17 @@ export function connectorDefinitions(
           tool,
           sendDefinition(deps, tool, exposed, endpoint),
           (call, request, effectId, key, approval) =>
-            dispatchOnce(deps, tool, storedArgs(request), call, effectId, key, "intended", {}, approval),
+            dispatchOnce(
+              deps,
+              tool,
+              storedArgs(request),
+              call,
+              effectId,
+              key,
+              "intended",
+              {},
+              approval,
+            ),
         ),
       );
     if (
@@ -751,7 +814,8 @@ export function connectorDefinitions(
     ) {
       const sibling = (name: string) =>
         tools.find(
-          (other) => other.route?.resourceId === tool.route?.resourceId && other.route?.toolName === name,
+          (other) =>
+            other.route?.resourceId === tool.route?.resourceId && other.route?.toolName === name,
         );
       return named(
         sendEmailDefinition(

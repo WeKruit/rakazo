@@ -26,7 +26,8 @@ import {
 } from "@earendil-works/pi-agent-core/harness/session";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma, reserveSessionSeqs, SessionFenceLost } from "@rakazo/db";
+import { Prisma } from "@rakazo/db"
+import { reserveSessionSeqs, SessionFenceLost } from "@rakazo/domain/conversations";
 
 type Tx = Prisma.TransactionClient;
 type ListAppend = Extract<Write, { kind: "list"; op: "append" }>;

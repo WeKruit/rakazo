@@ -10,14 +10,10 @@ import {
   RECRUITING_SHARED_INSTRUCTIONS,
   recruitingBotKey,
 } from "@rakazo/core";
-import {
-  type accountSpend,
-  currentRecruitingBotInstructions,
-  parseComputerMode,
-  readOtherOpenRoles,
-  readRoleActivity,
-  seesOperatorSpend,
-} from "@rakazo/db";
+import { parseComputerMode } from "@rakazo/db"
+import { type accountSpend, seesOperatorSpend } from "@rakazo/domain/billing"
+import { currentRecruitingBotInstructions } from "@rakazo/domain/roles"
+import { readOtherOpenRoles, readRoleActivity } from "@rakazo/domain/mail";
 import { getLogger } from "@rakazo/logging";
 import {
   decryptAgentEnvironment,

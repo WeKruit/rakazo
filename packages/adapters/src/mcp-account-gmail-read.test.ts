@@ -1,7 +1,8 @@
 import type { AdapterContext, ConnectorEvent } from "@rakazo/adapter-kit";
 import { inboxThreadKey, inboxMessagePath } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
-import { IsolationError, type PrismaClient, recruitingGlobalGroupId } from "@rakazo/db";
+import { IsolationError, type PrismaClient } from "@rakazo/db"
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles";
 import { afterEach, expect, it, vi } from "vitest";
 import { connectorToolEffect } from "@rakazo/agent/tools/connector/catalog";
 import { gmailReadScope } from "./gmail-role-mail.js";

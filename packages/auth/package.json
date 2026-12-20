@@ -20,6 +20,7 @@
     "@rakazo/adapter-kit": "workspace:*",
     "@rakazo/core": "workspace:*",
     "@rakazo/db": "workspace:*",
+    "@rakazo/domain": "workspace:*",
     "better-auth": "1.7.7"
   },
   "devDependencies": {

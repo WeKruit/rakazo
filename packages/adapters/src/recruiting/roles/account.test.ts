@@ -1,20 +1,37 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import * as db from "@rakazo/db";
+import { IsolationError } from "@rakazo/db";
+import * as accounts from "@rakazo/domain/accounts";
+import * as conversations from "@rakazo/domain/conversations";
+import * as interviews from "@rakazo/domain/interviews";
+import * as roles from "@rakazo/domain/roles";
+import * as search from "@rakazo/domain/search";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as reads from "../../recruiting-reads.js";
 import { readRecruitingAccountView } from "./account.js";
 
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/accounts", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/accounts")>()),
   createRepos: vi.fn(),
+}));
+vi.mock("@rakazo/domain/conversations", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/conversations")>()),
   createGroupRepos: vi.fn(),
+}));
+vi.mock("@rakazo/domain/roles", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/roles")>()),
   getRecruitingWorkspace: vi.fn(),
   getRecruitingWorkspaces: vi.fn(),
   listRecruitingFeedback: vi.fn(),
+  listRecruitingReminders: vi.fn(),
+}));
+vi.mock("@rakazo/domain/search", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/search")>()),
   readRecruitingSearchQuality: vi.fn(),
   readRecruitingVerdictPatterns: vi.fn(),
-  listRecruitingReminders: vi.fn(),
+}));
+vi.mock("@rakazo/domain/interviews", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/interviews")>()),
   listRecruitingSchedulingPlans: vi.fn(),
 }));
 vi.mock("../../recruiting-reads.js", async (original) => ({
@@ -168,15 +185,15 @@ function fixture() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(db.createRepos).mockReturnValue({
+  vi.mocked(accounts.createRepos).mockReturnValue({
     getBot: async (_actor: Actor, id: string) => ({ id, thread: { id: `thread-${id.slice(4)}` } }),
   } as never);
-  vi.mocked(db.createGroupRepos).mockReturnValue({
+  vi.mocked(conversations.createGroupRepos).mockReturnValue({
     getGroupTargets: async () => new Map(),
   } as never);
   // No up-front answers: each role takes the one-conversation read, as before the batch.
-  vi.mocked(db.getRecruitingWorkspaces).mockResolvedValue(new Map());
-  vi.mocked(db.getRecruitingWorkspace).mockImplementation(
+  vi.mocked(roles.getRecruitingWorkspaces).mockResolvedValue(new Map());
+  vi.mocked(roles.getRecruitingWorkspace).mockImplementation(
     async (_prisma, _actor, { threadId }) =>
       ({
         role: {
@@ -201,15 +218,15 @@ beforeEach(() => {
         crmTarget: null,
       }) as never,
   );
-  vi.mocked(db.listRecruitingFeedback).mockResolvedValue({ feedback: [], nextCursor: null });
-  vi.mocked(db.readRecruitingSearchQuality).mockResolvedValue({
+  vi.mocked(roles.listRecruitingFeedback).mockResolvedValue({ feedback: [], nextCursor: null });
+  vi.mocked(search.readRecruitingSearchQuality).mockResolvedValue({
     rounds: [],
     goodExample: 0,
     notFit: 0,
   });
-  vi.mocked(db.readRecruitingVerdictPatterns).mockResolvedValue({ role: [], allRoles: [] });
-  vi.mocked(db.listRecruitingReminders).mockResolvedValue({ items: [], overdueCount: 0 });
-  vi.mocked(db.listRecruitingSchedulingPlans).mockResolvedValue({
+  vi.mocked(search.readRecruitingVerdictPatterns).mockResolvedValue({ role: [], allRoles: [] });
+  vi.mocked(roles.listRecruitingReminders).mockResolvedValue({ items: [], overdueCount: 0 });
+  vi.mocked(interviews.listRecruitingSchedulingPlans).mockResolvedValue({
     plans: [],
     slots: [],
     partial: false,
@@ -244,12 +261,14 @@ describe("account recruiting reads", () => {
   it("lists authorized role IDs for interview pagination without reading candidate or status details", async () => {
     const { deps, prisma } = fixture();
     const result = await readRecruitingAccountView(deps, actor, {
-      view: "roles", roleDirectoryOnly: true, limit: 2,
+      view: "roles",
+      roleDirectoryOnly: true,
+      limit: 2,
     });
     expect(result.items).toEqual([{ roleId: "c" }, { roleId: "b" }]);
     expect(result.nextCursor).toBe("b");
-    expect(db.createRepos).toHaveBeenCalled();
-    expect(db.getRecruitingWorkspace).not.toHaveBeenCalled();
+    expect(accounts.createRepos).toHaveBeenCalled();
+    expect(roles.getRecruitingWorkspace).not.toHaveBeenCalled();
     expect(prisma.recruitingCandidate.groupBy).not.toHaveBeenCalled();
     expect(reads.getRecruitingRoleCandidates).not.toHaveBeenCalled();
   });
@@ -285,7 +304,7 @@ describe("account recruiting reads", () => {
     });
     expect(second.routines?.map((item) => item.id)).toEqual(["routine-global"]);
     expect(second.nextCursor).toBeNull();
-    expect(db.getRecruitingWorkspace).not.toHaveBeenCalled();
+    expect(roles.getRecruitingWorkspace).not.toHaveBeenCalled();
   });
   it("filters routine reads by canonical role identity and refuses foreign roles before listing routines", async () => {
     const { deps, prisma } = fixture();
@@ -453,7 +472,7 @@ describe("account recruiting reads", () => {
       const result = await readRecruitingAccountView(deps, actor, { view, roleId: "a", limit: 20 });
       expect(result.items).toHaveLength(1);
       expect(result.items[0]?.roleId).toBe("a");
-      expect(db.getRecruitingWorkspace).toHaveBeenCalledWith(deps.prisma, actor, {
+      expect(roles.getRecruitingWorkspace).toHaveBeenCalledWith(deps.prisma, actor, {
         threadId: "thread-a",
       });
       const key = {
@@ -504,7 +523,7 @@ describe("account recruiting reads", () => {
       revision: { id: "revision-a" },
     });
     expect(result.items[0]?.candidates).toBeDefined();
-    expect(db.getRecruitingWorkspace).toHaveBeenCalledTimes(1);
+    expect(roles.getRecruitingWorkspace).toHaveBeenCalledTimes(1);
     expect(reads.getRecruitingRoleCandidates).toHaveBeenCalledWith(
       expect.anything(),
       actor,
@@ -553,7 +572,7 @@ describe("account recruiting reads", () => {
       itemCursor: "feedback-next",
       limit: 20,
     });
-    expect(db.listRecruitingFeedback).toHaveBeenCalledExactlyOnceWith(deps.prisma, actor, {
+    expect(roles.listRecruitingFeedback).toHaveBeenCalledExactlyOnceWith(deps.prisma, actor, {
       roleId: "a",
       limit: 50,
       before: "feedback-next",
@@ -561,8 +580,8 @@ describe("account recruiting reads", () => {
   });
   it("skips one role whose conversation now holds another role instead of failing every role", async () => {
     const { deps } = fixture();
-    const workspace = vi.mocked(db.getRecruitingWorkspace).getMockImplementation()!;
-    vi.mocked(db.getRecruitingWorkspace).mockImplementation(async (prisma, owner, input) =>
+    const workspace = vi.mocked(roles.getRecruitingWorkspace).getMockImplementation()!;
+    vi.mocked(roles.getRecruitingWorkspace).mockImplementation(async (prisma, owner, input) =>
       input.threadId === "thread-b"
         ? workspace(prisma, owner, { threadId: "thread-c" })
         : workspace(prisma, owner, input),
@@ -575,14 +594,14 @@ describe("account recruiting reads", () => {
   });
   it("still skips a moved conversation when its workspace read, started alongside, also fails", async () => {
     const { deps } = fixture();
-    vi.mocked(db.createRepos).mockReturnValue({
+    vi.mocked(accounts.createRepos).mockReturnValue({
       getBot: async (_actor: Actor, id: string) => ({
         id,
         thread: { id: id === "bot-b" ? "thread-moved" : `thread-${id.slice(4)}` },
       }),
     } as never);
-    const workspace = vi.mocked(db.getRecruitingWorkspace).getMockImplementation()!;
-    vi.mocked(db.getRecruitingWorkspace).mockImplementation(async (prisma, owner, input) => {
+    const workspace = vi.mocked(roles.getRecruitingWorkspace).getMockImplementation()!;
+    vi.mocked(roles.getRecruitingWorkspace).mockImplementation(async (prisma, owner, input) => {
       if (input.threadId === "thread-b") throw new Error("isolation");
       return workspace(prisma, owner, input);
     });
@@ -591,9 +610,9 @@ describe("account recruiting reads", () => {
   });
   it("skips one role whose agent was removed instead of failing every role", async () => {
     const { deps } = fixture();
-    vi.mocked(db.createRepos).mockReturnValue({
+    vi.mocked(accounts.createRepos).mockReturnValue({
       getBot: async (_actor: Actor, id: string) => {
-        if (id === "bot-b") throw new db.IsolationError();
+        if (id === "bot-b") throw new IsolationError();
         return { id, thread: { id: `thread-${id.slice(4)}` } };
       },
     } as never);
@@ -621,7 +640,7 @@ describe("account recruiting reads", () => {
   });
   it("includes roleless reminders in global Tasks without leaking them into a filtered role", async () => {
     const { deps } = fixture();
-    vi.mocked(db.listRecruitingReminders).mockImplementation(async (_prisma, _actor, input) => ({
+    vi.mocked(roles.listRecruitingReminders).mockImplementation(async (_prisma, _actor, input) => ({
       items: input.roleId
         ? []
         : [
@@ -656,8 +675,10 @@ describe("account recruiting reads", () => {
     async (bound) => {
       const { deps, prisma } = fixture();
       if (bound) {
-        const workspace = await db.getRecruitingWorkspace(prisma, actor, { threadId: "thread-a" });
-        vi.mocked(db.getRecruitingWorkspace).mockResolvedValue({
+        const workspace = await roles.getRecruitingWorkspace(prisma, actor, {
+          threadId: "thread-a",
+        });
+        vi.mocked(roles.getRecruitingWorkspace).mockResolvedValue({
           ...workspace,
           crmTarget: {
             bindingEffectId: null,

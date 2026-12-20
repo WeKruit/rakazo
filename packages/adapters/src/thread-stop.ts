@@ -7,23 +7,11 @@ import {
   screenLanguage,
 } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
-import {
-  appendEventInTransaction,
-  closeRunAsksInTransaction,
-  conversationWork,
-  createThreadMessageInTransaction,
-  endThreadWorkInTransaction,
-  expireComputerExecutionLeases,
-  IsolationError,
-  type Prisma,
-  type PrismaClient,
-  RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
-  STOPPED_TURN,
-  stopRoleDiscovery,
-  stopRunsInTransaction,
-  type ThreadEvents,
-  threadStopRunWhere,
-} from "@rakazo/db";
+import { conversationWork, createThreadMessageInTransaction, expireComputerExecutionLeases, IsolationError, type Prisma, type PrismaClient } from "@rakazo/db"
+import { appendEventInTransaction, closeRunAsksInTransaction, type ThreadEvents } from "@rakazo/domain/conversations"
+import { endThreadWorkInTransaction, STOPPED_TURN, stopRunsInTransaction, threadStopRunWhere } from "@rakazo/domain/jobs"
+import { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX } from "@rakazo/domain/roles"
+import { stopRoleDiscovery } from "@rakazo/domain/search";
 import { getLogger } from "@rakazo/logging";
 import { stopApprovalVerifications } from "./approval-verification.js";
 import { cancelComputerRunWork } from "./computer-idle.js";

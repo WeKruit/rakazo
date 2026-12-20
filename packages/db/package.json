@@ -25,6 +25,7 @@
   "dependencies": {
     "@js-temporal/polyfill": "0.5.1",
     "@rakazo/adapter-kit": "workspace:*",
+    "@rakazo/domain": "workspace:*",
     "@prisma/adapter-pg": "7.10.0",
     "@prisma/client": "7.10.0",
     "@rakazo/contracts": "workspace:*",

@@ -22,7 +22,8 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
-import type { createRepos, PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import type { createRepos } from "@rakazo/domain/accounts";
 import { describe, expect, it, vi } from "vitest";
 import {
   archiveBot,
@@ -83,9 +84,11 @@ describe("spawned bot creation", () => {
       title: "",
       threadId: "thread-2",
     });
-    const createReposSpy = vi.spyOn(await import("@rakazo/db"), "createRepos").mockReturnValue({
-      createBot,
-    } as unknown as ReturnType<typeof createRepos>);
+    const createReposSpy = vi
+      .spyOn(await import("@rakazo/domain/accounts"), "createRepos")
+      .mockReturnValue({
+        createBot,
+      } as unknown as ReturnType<typeof createRepos>);
 
     const result = await spawnBot(
       {
@@ -428,7 +431,7 @@ describe("destroyBot", () => {
   });
 
   it("stops the bot's runs through their sessions before deleting the sessions", async () => {
-    const db = await import("@rakazo/db");
+    const db = await import("@rakazo/domain/jobs");
     const stops: unknown[] = [];
     const stop = vi.spyOn(db, "stopRunsInTransaction").mockImplementation(async (...args) => {
       stops.push(args);
@@ -1634,7 +1637,7 @@ describe("destroyBot", () => {
 
 describe("archiveBot", () => {
   it("stops work and routines while preserving the bot", async () => {
-    const db = await import("@rakazo/db");
+    const db = await import("@rakazo/domain/jobs");
     const stops: unknown[] = [];
     const stop = vi.spyOn(db, "stopRunsInTransaction").mockImplementation(async (...args) => {
       stops.push(args);

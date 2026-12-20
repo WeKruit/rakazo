@@ -10,25 +10,16 @@ import {
   RecruitingAccountViewOutputSchema,
 } from "@rakazo/contracts";
 import { pendingInputAttention } from "@rakazo/core";
-import type { PrismaClient, RoleFence, SavedRoleInterviews } from "@rakazo/db";
-import {
-  countRoleResults,
-  countSavedPeopleByExaGrade,
-  createGroupRepos,
-  createRepos,
-  failedRoleFences,
-  getRecruitingWorkspace,
-  getRecruitingWorkspaces,
-  IsolationError,
-  listRecruitingContacts,
-  listRecruitingFeedback,
-  listRecruitingReminders,
-  listRoutinesDto,
-  Prisma,
-  readSavedInterviews,
-  readSnapshot,
-  roleRequestFacts,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { RoleFence } from "@rakazo/domain/roles"
+import type { SavedRoleInterviews } from "@rakazo/domain/interviews";
+import { IsolationError, listRoutinesDto, Prisma, readSnapshot } from "@rakazo/db"
+import { countRoleResults, failedRoleFences, getRecruitingWorkspace, getRecruitingWorkspaces, listRecruitingFeedback, listRecruitingReminders } from "@rakazo/domain/roles"
+import { countSavedPeopleByExaGrade, roleRequestFacts } from "@rakazo/domain/search"
+import { createGroupRepos } from "@rakazo/domain/conversations"
+import { createRepos } from "@rakazo/domain/accounts"
+import { listRecruitingContacts } from "@rakazo/domain/candidates"
+import { readSavedInterviews } from "@rakazo/domain/interviews";
 import { getLogger } from "@rakazo/logging";
 import type { McpOAuthBroker } from "../../mcp-oauth.js";
 import type {

@@ -5,7 +5,7 @@ import {
   BOT_TITLE_MAX_LENGTH,
   isAttachmentImageMimeType,
 } from "@rakazo/contracts";
-import { createSpaceForMember, InvalidSpaceNameError, SpaceLimitError } from "@rakazo/db";
+import { createSpaceForMember, InvalidSpaceNameError, SpaceLimitError } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "@rakazo/adapters/modules/bot-avatar";
 import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";

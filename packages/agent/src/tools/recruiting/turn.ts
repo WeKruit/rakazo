@@ -7,7 +7,9 @@ import type {
 import type { MessageBlock } from "@rakazo/contracts";
 import type { ReplyLanguage } from "@rakazo/core";
 import { screenLanguage } from "@rakazo/core";
-import type { accountSpend, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { accountSpend } from "@rakazo/domain/billing"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
 import { recruiterScreenLanguage } from "@rakazo/adapters/modules/recruiter-language";
 import type { RunProjectionDeps } from "../../runtime/run-projection.js";
 import type { ToolCall } from "../../../tools/_kit/contract.js";

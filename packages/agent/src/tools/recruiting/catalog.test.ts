@@ -1,16 +1,9 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { boundDirectApprovalRequest, GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  admitRecruitingCrmImport,
-  bindRecruitingSchedulingOperation,
-  claimRecruitingCrmImport,
-  IsolationError,
-  loadVerifiedRecruitingSchedulingPlan,
-  prepareRecruitingSchedulingPlan,
-  recordRecruitingInterviewOutcome,
-  resolveRecruitingCrmImport,
-} from "@rakazo/db";
+import { IsolationError } from "@rakazo/db"
+import { admitRecruitingCrmImport, claimRecruitingCrmImport, resolveRecruitingCrmImport } from "@rakazo/domain/roles"
+import { bindRecruitingSchedulingOperation, loadVerifiedRecruitingSchedulingPlan, prepareRecruitingSchedulingPlan, recordRecruitingInterviewOutcome } from "@rakazo/domain/interviews";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "@rakazo/adapters/modules/calendar-approval";
 import { executeRecruitingRoleTool } from "@rakazo/adapters/modules/recruiting-tools";

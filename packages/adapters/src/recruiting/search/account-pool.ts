@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@rakazo/db";
-import { poolOrganizationFacts, poolPersonKeys } from "@rakazo/db";
+import { poolOrganizationFacts, poolPersonKeys } from "@rakazo/domain/search";
 import { readProfileRows } from "../candidates/profile-contents.js";
 import { linkedinPersonKey } from "../candidates/profiles.js";
 import type { CriterionVerdict, TextJudge } from "../judge/judge.js";

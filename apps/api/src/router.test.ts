@@ -21,7 +21,7 @@ import type { Actor, Bot, ProductEvent } from "@rakazo/contracts";
 import { AI_DISCLOSURE_VERSION, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { openScreenCapability } from "@rakazo/core/node/screen-capability";
 import type { PrismaClient } from "@rakazo/db";
-import { recruitingPresetId } from "@rakazo/db";
+import { recruitingPresetId } from "@rakazo/domain/roles";
 import { withLatestThreadRows } from "@rakazo/db/test-support";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";

@@ -1,5 +1,8 @@
 import type { Actor } from "@rakazo/contracts";
 import * as db from "@rakazo/db";
+import * as mail from "@rakazo/domain/mail";
+import * as roles from "@rakazo/domain/roles";
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { classifyInstantlyReplyReceipt } from "./instantly-reply.js";
 import {
@@ -10,14 +13,26 @@ import {
 
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof import("@rakazo/db")>()),
+  requireMembership: vi.fn(),
+}));
+vi.mock("@rakazo/domain/roles", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/roles")>()),
   getRecruitingWorkspace: vi.fn(),
   readRecruitingNativeCorrespondence: vi.fn(),
   readRecruitingImportedCorrespondence: vi.fn(),
+}));
+vi.mock("@rakazo/domain/mail", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/mail")>()),
   projectRecruitingInboxMessages: vi.fn(),
-  requireMembership: vi.fn(),
+}));
+vi.mock("@rakazo/domain/accounts", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/accounts")>()),
   createRepos: vi.fn(() => ({
     getBot: vi.fn(async () => ({ id: "main", thread: { id: "thread" } })),
   })),
+}));
+vi.mock("@rakazo/domain/conversations", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/conversations")>()),
   createGroupRepos: vi.fn(() => ({
     getGroupTarget: vi.fn(async () => ({
       id: "group",
@@ -110,10 +125,10 @@ beforeEach(() => {
       throw new Error("Offline indexing must not call a provider");
     }),
   );
-  vi.mocked(db.getRecruitingWorkspace).mockResolvedValue({ role: { id: "role" } } as never);
-  vi.mocked(db.readRecruitingNativeCorrespondence).mockResolvedValue(null);
+  vi.mocked(roles.getRecruitingWorkspace).mockResolvedValue({ role: { id: "role" } } as never);
+  vi.mocked(roles.readRecruitingNativeCorrespondence).mockResolvedValue(null);
   vi.mocked(db.requireMembership).mockResolvedValue(actor as never);
-  vi.mocked(db.projectRecruitingInboxMessages).mockImplementation(
+  vi.mocked(mail.projectRecruitingInboxMessages).mockImplementation(
     async (_p, _actor, _input, authorize) => {
       await authorize?.({} as never);
     },
@@ -145,17 +160,17 @@ it("normalizes a retained batch with more than 200 emails once and projects boun
   await f.run();
   expect(f.prisma.externalEffect.findMany).toHaveBeenCalledTimes(2);
   const chunks = vi
-    .mocked(db.projectRecruitingInboxMessages)
+    .mocked(mail.projectRecruitingInboxMessages)
     .mock.calls.map(([, , input]) => input.emails);
   expect(chunks.map((chunk) => chunk.length)).toEqual([125, 125]);
   expect(
     vi
-      .mocked(db.projectRecruitingInboxMessages)
+      .mocked(mail.projectRecruitingInboxMessages)
       .mock.calls.map(([, , input]) => input.observedAt.toISOString()),
   ).toEqual(["2026-10-23T00:00:00.000Z", "2026-10-22T00:00:00.000Z"]);
   expect(new Set(chunks.flat().map((item) => item.id)).size).toBe(250);
-  expect(db.readRecruitingNativeCorrespondence).toHaveBeenCalledOnce();
-  expect(db.readRecruitingImportedCorrespondence).not.toHaveBeenCalled();
+  expect(roles.readRecruitingNativeCorrespondence).toHaveBeenCalledOnce();
+  expect(roles.readRecruitingImportedCorrespondence).not.toHaveBeenCalled();
   expect(f.updates).toHaveBeenLastCalledWith(
     expect.objectContaining({ data: { nativeCursor: { roleId: "role", done: true } } }),
   );
@@ -192,7 +207,7 @@ it.each(["sent_recorded", "scheduled"] as const)(
       updatedAt: new Date("2026-10-23T00:00:00Z"),
       run: { id: "run", sourceMessageId: null },
     };
-    vi.mocked(db.readRecruitingNativeCorrespondence).mockResolvedValue({
+    vi.mocked(roles.readRecruitingNativeCorrespondence).mockResolvedValue({
       roleId: "role",
       bindingEffectId: "binding",
       target: { crmRoleId: uuid(903) },
@@ -224,9 +239,9 @@ it.each(["sent_recorded", "scheduled"] as const)(
       ],
     } as never);
     await f.run();
-    expect(db.readRecruitingNativeCorrespondence).toHaveBeenCalledOnce();
+    expect(roles.readRecruitingNativeCorrespondence).toHaveBeenCalledOnce();
     const projected = vi
-      .mocked(db.projectRecruitingInboxMessages)
+      .mocked(mail.projectRecruitingInboxMessages)
       .mock.calls.map(([, , input]) => input)
       .flatMap((input) =>
         input.emails.map((item) => ({ ...item, checkedAt: input.observedAt.toISOString() })),
@@ -311,7 +326,7 @@ it("checkpoints the receipt keyset after bounded projection and resumes without 
     before: { at: "2026-10-23T00:00:00.000Z", id: "receipt-19" },
   });
   expect(f.prisma.externalEffect.findMany).toHaveBeenCalledTimes(2);
-  const firstDate = vi.mocked(db.projectRecruitingInboxMessages).mock.calls[0]![2].observedAt;
+  const firstDate = vi.mocked(mail.projectRecruitingInboxMessages).mock.calls[0]![2].observedAt;
   expect(firstDate.toISOString()).toBe("2026-10-23T00:00:00.000Z");
   await f.run();
   expect(f.prisma.externalEffect.findMany).toHaveBeenCalledTimes(4);
@@ -321,7 +336,7 @@ it("checkpoints the receipt keyset after bounded projection and resumes without 
     expect.objectContaining({ data: { nativeCursor: { roleId: "role", done: true } } }),
   );
   expect(
-    vi.mocked(db.projectRecruitingInboxMessages).mock.calls[1]![2].observedAt.toISOString(),
+    vi.mocked(mail.projectRecruitingInboxMessages).mock.calls[1]![2].observedAt.toISOString(),
   ).toBe("2026-10-22T00:00:00.000Z");
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -456,7 +471,7 @@ it("projects one canonical receipt within its owner/Space/current role without t
     spaceId: "space",
     run: { userId: "owner", spaceId: "space", threadId: "thread" },
   });
-  expect(db.projectRecruitingInboxMessages).toHaveBeenCalledWith(
+  expect(mail.projectRecruitingInboxMessages).toHaveBeenCalledWith(
     f.prisma,
     actor,
     expect.objectContaining({
@@ -482,16 +497,16 @@ it.each(["owner", "space", "role", "status", "source"])(
     if (kind === "status") f.effect.status = "executing";
     if (kind === "source") f.effect.request = request("get_campaign", {});
     await f.project();
-    expect(db.projectRecruitingInboxMessages).not.toHaveBeenCalled();
+    expect(mail.projectRecruitingInboxMessages).not.toHaveBeenCalled();
   },
 );
 
 it("lets projection failures reach Graphile retry and succeeds when the same canonical receipt is replayed", async () => {
   const f = receiptFixture();
-  vi.mocked(db.projectRecruitingInboxMessages).mockRejectedValueOnce(new Error("database busy"));
+  vi.mocked(mail.projectRecruitingInboxMessages).mockRejectedValueOnce(new Error("database busy"));
   await expect(f.project()).rejects.toThrow("database busy");
   await f.project();
-  expect(db.projectRecruitingInboxMessages).toHaveBeenCalledTimes(2);
+  expect(mail.projectRecruitingInboxMessages).toHaveBeenCalledTimes(2);
 });
 
 it("does not make the tool fail when asynchronous queue publication fails", async () => {
@@ -516,14 +531,14 @@ it("revalidates membership and exact current source before committing the projec
   );
   await f.project();
   expect(reads).toBe(3);
-  expect(db.projectRecruitingInboxMessages).toHaveBeenCalledOnce();
+  expect(mail.projectRecruitingInboxMessages).toHaveBeenCalledOnce();
   expect(f.updates).not.toHaveBeenCalled();
 });
 
 it("wakes only the current role and that owner's existing global workspace after commit", async () => {
   const f = receiptFixture();
   let committed = false;
-  vi.mocked(db.projectRecruitingInboxMessages).mockImplementation(
+  vi.mocked(mail.projectRecruitingInboxMessages).mockImplementation(
     async (_prisma, _actor, _input, authorize) => {
       await authorize?.({} as never);
       committed = true;
@@ -535,7 +550,7 @@ it("wakes only the current role and that owner's existing global workspace after
       expect(where).toMatchObject({
         userId: "owner",
         spaceId: "space",
-        groupId: db.recruitingGlobalGroupId(actor),
+        groupId: recruitingGlobalGroupId(actor),
         group: { userId: "owner", spaceId: "space", archivedAt: null },
       });
       return { id: "global-thread", group: { members: [{ botId: "global-main" }] } };
@@ -578,9 +593,11 @@ it("retries a missed post-commit signal using the same receipt without replacing
     );
   await expect(project()).rejects.toThrow("notify busy");
   await project();
-  expect(db.projectRecruitingInboxMessages).toHaveBeenCalledTimes(2);
+  expect(mail.projectRecruitingInboxMessages).toHaveBeenCalledTimes(2);
   expect(
-    vi.mocked(db.projectRecruitingInboxMessages).mock.calls.map(([, , input]) => input.observedAt),
+    vi
+      .mocked(mail.projectRecruitingInboxMessages)
+      .mock.calls.map(([, , input]) => input.observedAt),
   ).toEqual([f.effect.updatedAt, f.effect.updatedAt]);
 });
 
@@ -597,7 +614,7 @@ it.each(["endpoint", "revision", "grant", "transport", "disabled"])(
     if (kind === "disabled") changed.enabled = false;
     f.prisma.mcpServer.findMany.mockResolvedValue([changed]);
     await f.project();
-    expect(db.projectRecruitingInboxMessages).not.toHaveBeenCalled();
+    expect(mail.projectRecruitingInboxMessages).not.toHaveBeenCalled();
   },
 );
 
@@ -654,7 +671,7 @@ function liveFixture() {
 it("projects a server-verified live observation at its GET start without re-reading providers or replaying receipt history", async () => {
   const f = liveFixture();
   await f.projectLive();
-  expect(db.projectRecruitingInboxMessages).toHaveBeenCalledWith(
+  expect(mail.projectRecruitingInboxMessages).toHaveBeenCalledWith(
     f.prisma,
     actor,
     expect.objectContaining({
@@ -678,7 +695,7 @@ it.each(["campaign", "mailbox", "owner", "role", "source"])(
     if (kind === "role") f.effect.run.thread.activeRecruitingRoleId = "other-role";
     if (kind === "source") f.binding.mcpServerId = "other-source";
     await f.projectLive();
-    expect(db.projectRecruitingInboxMessages).not.toHaveBeenCalled();
+    expect(mail.projectRecruitingInboxMessages).not.toHaveBeenCalled();
   },
 );
 
@@ -690,7 +707,7 @@ it("projects mail from a campaign cloned for the role", async () => {
     where: { key: string };
   }) => (query.where.key.endsWith(`:campaign:${uuid(1000)}`) ? f.binding : bound)) as never);
   await f.projectLive();
-  expect(db.projectRecruitingInboxMessages).toHaveBeenCalled();
+  expect(mail.projectRecruitingInboxMessages).toHaveBeenCalled();
 });
 it.each(["stored", "not created by this user", "sender not emailed by the role", "sent row"])(
   "a role's reply filed under another campaign of this user: %s",
@@ -720,13 +737,13 @@ it.each(["stored", "not created by this user", "sender not emailed by the role",
     });
     await f.projectLive();
     if (kind === "stored")
-      expect(db.projectRecruitingInboxMessages).toHaveBeenCalledWith(
+      expect(mail.projectRecruitingInboxMessages).toHaveBeenCalledWith(
         f.prisma,
         actor,
         expect.objectContaining({ roleId: "role" }),
         expect.any(Function),
       );
-    else expect(db.projectRecruitingInboxMessages).not.toHaveBeenCalled();
+    else expect(mail.projectRecruitingInboxMessages).not.toHaveBeenCalled();
   },
 );
 it("keeps source observation order when newer and then older live reads finish out of order", async () => {
@@ -737,7 +754,7 @@ it("keeps source observation order when newer and then older live reads finish o
   await f.projectLive();
   expect(
     vi
-      .mocked(db.projectRecruitingInboxMessages)
+      .mocked(mail.projectRecruitingInboxMessages)
       .mock.calls.map(([, , input]) => input.observedAt.toISOString()),
   ).toEqual(["2026-10-24T00:00:00.000Z", "2026-10-23T00:00:00.000Z"]);
 });
@@ -750,7 +767,7 @@ it("rolls back a live projection when its mailbox binding changes before commit"
       : ({ ...f.binding, eaccount: "other@example.test" } as never),
   );
   let committed = false;
-  vi.mocked(db.projectRecruitingInboxMessages).mockImplementation(
+  vi.mocked(mail.projectRecruitingInboxMessages).mockImplementation(
     async (_prisma, _actor, _input, authorize) => {
       await authorize?.({} as never);
       committed = true;
@@ -807,7 +824,7 @@ it("replays a slow native read with its persisted dispatch clock after a newer l
   await f.project();
   expect(
     vi
-      .mocked(db.projectRecruitingInboxMessages)
+      .mocked(mail.projectRecruitingInboxMessages)
       .mock.calls.map(([, , input]) => input.observedAt.toISOString()),
   ).toEqual([f.observation.observedAt, startedAt, startedAt]);
 });

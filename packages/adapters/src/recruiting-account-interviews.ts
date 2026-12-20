@@ -1,7 +1,9 @@
 import { ORPCError } from "@orpc/server";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
-import type { PrismaClient, SavedRoleInterviews } from "@rakazo/db";
-import { IsolationError, saveRoleInterviews } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { SavedRoleInterviews } from "@rakazo/domain/interviews";
+import { IsolationError } from "@rakazo/db"
+import { saveRoleInterviews } from "@rakazo/domain/interviews";
 import { getLogger } from "@rakazo/logging";
 
 /** A role's saved Interview read is read again from the calendar at most this often. */

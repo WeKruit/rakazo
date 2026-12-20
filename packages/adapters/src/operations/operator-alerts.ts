@@ -1,6 +1,6 @@
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import type { Pool, PrismaClient } from "@rakazo/db";
-import { accountSpend } from "@rakazo/db";
+import { accountSpend } from "@rakazo/domain/billing";
 import { getLogger } from "@rakazo/logging";
 import { readJobQueue } from "../wakeup.js";
 

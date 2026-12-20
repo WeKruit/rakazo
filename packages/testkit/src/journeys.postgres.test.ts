@@ -10,12 +10,8 @@ import {
   toComputerRef,
 } from "@rakazo/adapters";
 import { ACTIVE_RUN_STATUSES, ONCE_ROUTINE_CRON } from "@rakazo/core";
-import {
-  appendEvent,
-  createThreadEvents,
-  createThreadMessage,
-  RunHistoryWriteError,
-} from "@rakazo/db";
+import { createThreadMessage, RunHistoryWriteError } from "@rakazo/db"
+import { appendEvent, createThreadEvents } from "@rakazo/domain/conversations";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { createApp } from "../../../apps/api/src/app.ts";
 import type { BotIntroHarness } from "./bot-intro.js";

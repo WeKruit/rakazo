@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ComposioEmulator } from "@rakazo/adapters";
 import type { InternalUsageCosts, UsageCosts } from "@rakazo/contracts";
-import { recordUsage } from "@rakazo/db";
+import { recordUsage } from "@rakazo/domain/billing";
 import { describe, expect, it } from "vitest";
 import { waitForBotIntro } from "./bot-intro.js";
 import { makeDeploymentOwner } from "./deployment-owner.js";

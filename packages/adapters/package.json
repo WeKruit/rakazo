@@ -42,6 +42,7 @@
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
     "@rakazo/db": "workspace:*",
+    "@rakazo/domain": "workspace:*",
     "@rakazo/logging": "workspace:*",
     "chat": "4.40.0",
     "chat-adapter-lark": "0.3.1",

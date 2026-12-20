@@ -15,6 +15,7 @@
     "test": "vitest run --root ../.. packages/adapter-kit/src"
   },
   "dependencies": {
+    "@rakazo/domain": "workspace:*",
     "@rakazo/contracts": "workspace:*",
     "zod": "4.6.2"
   },

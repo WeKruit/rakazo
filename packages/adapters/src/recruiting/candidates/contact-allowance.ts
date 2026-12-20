@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@rakazo/db";
-import { accountPlan, splitByPlanRoom } from "@rakazo/db";
+import { accountPlan, splitByPlanRoom } from "@rakazo/domain/accounts";
 import type { SavedContactLookups } from "../search/research.js";
 import type { FindEmailsInput } from "./contact-lookup.js";
 import { linkedinPersonKey } from "./profiles.js";

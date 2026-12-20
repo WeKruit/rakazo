@@ -1,11 +1,7 @@
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import type { AdminFlagRecord, PrismaClient } from "@rakazo/db";
-import {
-  markAdminFlagNotified,
-  operatorEmails,
-  RECRUITING_OPERATOR_EMAIL_DOMAIN,
-  recordAdminFlag,
-} from "@rakazo/db";
+import { markAdminFlagNotified, operatorEmails, recordAdminFlag } from "@rakazo/db"
+import { RECRUITING_OPERATOR_EMAIL_DOMAIN } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import { requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
 

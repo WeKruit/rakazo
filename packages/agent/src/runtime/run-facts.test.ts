@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { RoleActivity } from "@rakazo/db";
+import type { RoleActivity } from "@rakazo/domain/mail";
 import { describe, expect, it, vi } from "vitest";
 import type { RunFactsDeps, RunFactsScope } from "./run-facts.js";
 import { loadRunFacts, runFactsFor, runFactsText } from "./run-facts.js";

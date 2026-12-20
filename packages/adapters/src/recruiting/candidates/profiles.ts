@@ -16,21 +16,12 @@ import {
 } from "@rakazo/contracts";
 import { publicCitation, recruitingLinkedinPersonKey } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  appendEventInTransaction,
-  continueChangedRoleDiscovery,
-  listRecruitingRolePoolRuns,
-  listRecruitingSavedProfiles,
-  listRunToolResults,
-  mergeRecruitingProfileFacts,
-  outstandingDiscoveryPlaces,
-  roleRequestFacts,
-  saveRecruitingSavedProfile,
-  saveRecruitingSavedProfiles,
-  submitConversationWakeOnce,
-  withTransactionRetry,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { withTransactionRetry } from "@rakazo/db"
+import { appendEventInTransaction, submitConversationWakeOnce } from "@rakazo/domain/conversations"
+import { continueChangedRoleDiscovery, outstandingDiscoveryPlaces, roleRequestFacts } from "@rakazo/domain/search"
+import { listRecruitingRolePoolRuns, listRecruitingSavedProfiles, listRunToolResults, mergeRecruitingProfileFacts, saveRecruitingSavedProfile, saveRecruitingSavedProfiles } from "@rakazo/domain/candidates";
 import { getLogger } from "@rakazo/logging";
 import {
   checkPageLanguages,

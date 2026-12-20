@@ -9,8 +9,10 @@ import {
   userConnectionAt,
   waitingApprovalCards,
 } from "@rakazo/core";
-import type { PrismaClient, RoleActivity } from "@rakazo/db";
-import { accountSpend, heldOpenQuestions, waitingCardBlocks } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { RoleActivity } from "@rakazo/domain/mail";
+import { accountSpend } from "@rakazo/domain/billing"
+import { heldOpenQuestions, waitingCardBlocks } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { formatCurrentTimeInstruction } from "@rakazo/adapters/modules/current-time";
 import { accountSendRoute } from "@rakazo/adapters/modules/instantly-senders";

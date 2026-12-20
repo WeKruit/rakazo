@@ -4,7 +4,8 @@ import type { AdapterContext, ConnectorProvider } from "@rakazo/adapter-kit";
 import type { Actor, CandidateContactInput, CandidateContactOutput } from "@rakazo/contracts";
 import { CandidateContactInputSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { getRecruitingWorkspaceRoleId, IsolationError, readRoleDecisionPeople } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db"
+import { getRecruitingWorkspaceRoleId, readRoleDecisionPeople } from "@rakazo/domain/roles";
 import {
   liftContactStop,
   outreachStops,

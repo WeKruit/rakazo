@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { inboxMessagePath, type MessageBlock } from "@rakazo/contracts";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
 import { roleMaterialSharingRefusal } from "@rakazo/adapters/modules/material-sharing";
 import { recruiterScreenLanguage } from "@rakazo/adapters/modules/recruiter-language";
 import { persistMessageInTransaction } from "../../runtime/run-projection.js";

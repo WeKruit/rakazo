@@ -1,5 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
-import { recruitingRoleSearch } from "@rakazo/db";
+import { recruitingRoleSearch } from "@rakazo/domain/roles";
 import { expect, it, vi } from "vitest";
 import { queryRecruitingSearchTargets } from "./search.js";
 

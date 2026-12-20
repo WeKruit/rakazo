@@ -91,25 +91,9 @@ import {
   signupPolicyFromEnv,
 } from "@rakazo/core";
 import type { Pool, PrismaClient } from "@rakazo/db";
-import {
-  closePoolSessions,
-  createActorDb,
-  createBoardEvents,
-  createDb,
-  createPool,
-  createSpaceForMember,
-  createThreadEvents,
-  deleteRecruitingRoles,
-  ensureRecruitingWorkspace,
-  IsolationError,
-  parsePositiveInteger,
-  provisionMessagingIdentity,
-  pushSessionExpiresAt,
-  RECRUITING_PRESET_SOURCE,
-  recruitingPresetId,
-  requireMembership,
-  SESSION_RELEASE_MS,
-} from "@rakazo/db";
+import { closePoolSessions, createActorDb, createBoardEvents, createDb, createPool, IsolationError, parsePositiveInteger, pushSessionExpiresAt, requireMembership, SESSION_RELEASE_MS } from "@rakazo/db"
+import { createSpaceForMember, createThreadEvents, provisionMessagingIdentity } from "@rakazo/domain/conversations"
+import { deleteRecruitingRoles, ensureRecruitingWorkspace, RECRUITING_PRESET_SOURCE, recruitingPresetId } from "@rakazo/domain/roles";
 import type { Logger } from "@rakazo/logging";
 import {
   ANSWERING,

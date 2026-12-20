@@ -1,5 +1,7 @@
-import type { EndedInterview, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { interviewsStartingBetween } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { EndedInterview } from "@rakazo/domain/interviews"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { interviewsStartingBetween } from "@rakazo/domain/interviews";
 import { getLogger } from "@rakazo/logging";
 import { wakeRoleLead } from "../roles/page-edit-wake.js";
 

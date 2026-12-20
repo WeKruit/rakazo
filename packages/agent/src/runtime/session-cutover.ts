@@ -1,11 +1,8 @@
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
-import type { PrismaClient, SessionInputKind, SessionInputPayload, ThreadEvents } from "@rakazo/db";
-import {
-  appendEventInTransaction,
-  cancelRunsInTransaction,
-  ensureConversationSession,
-  submitSessionInput,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { SessionInputKind, SessionInputPayload, ThreadEvents } from "@rakazo/domain/conversations";
+import { appendEventInTransaction, ensureConversationSession, submitSessionInput } from "@rakazo/domain/conversations"
+import { cancelRunsInTransaction } from "@rakazo/domain/jobs";
 import { getLogger } from "@rakazo/logging";
 
 /** Error recorded on a run the upgrade ended; its unanswered input went to the agent's session. */

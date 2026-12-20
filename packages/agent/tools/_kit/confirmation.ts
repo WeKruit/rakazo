@@ -11,7 +11,8 @@ import {
 import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, isApprovalAskBlock } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { appendEventInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
+import { createThreadMessageInTransaction } from "@rakazo/db"
+import { appendEventInTransaction } from "@rakazo/domain/conversations";
 import { showSenderNames } from "../../src/tools/card-sender-names.js";
 import { standingSendRule } from "../../src/tools/standing-send-approval.js";
 import type { ConfirmationDecision, SendConfirmation, ToolCall } from "./contract.js";

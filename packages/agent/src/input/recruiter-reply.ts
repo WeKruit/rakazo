@@ -1,6 +1,6 @@
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import { latestDraftExchange } from "@rakazo/core";
-import type { ConversationSessionKey } from "@rakazo/db";
+import type { ConversationSessionKey } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { recruitingDraftModel } from "@rakazo/adapters/modules/ai-consent";

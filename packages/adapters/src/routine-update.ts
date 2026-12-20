@@ -9,8 +9,10 @@ import {
   routineConditionError,
   routineIntervalError,
 } from "@rakazo/core";
-import type { PrismaClient, Routine, ThreadEvents } from "@rakazo/db";
-import { IsolationError, lockOwnedGroup } from "@rakazo/db";
+import type { PrismaClient, Routine } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { IsolationError } from "@rakazo/db"
+import { lockOwnedGroup } from "@rakazo/domain/conversations";
 import type { z } from "zod";
 import { submitRoutineInput } from "@rakazo/agent/input/routine-input";
 

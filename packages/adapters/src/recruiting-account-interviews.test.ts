@@ -2,8 +2,8 @@ import { ORPCError } from "@orpc/server";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/interviews", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/interviews")>()),
   saveRoleInterviews: vi.fn(async () => true),
 }));
 const { INTERVIEW_REFRESH_MS, roleInterviews } = await import("./recruiting-account-interviews.js");
@@ -41,7 +41,7 @@ describe("roleInterviews", () => {
   });
 
   it("answers a narrower first read and saves the full one from the background", async () => {
-    const { saveRoleInterviews } = await import("@rakazo/db");
+    const { saveRoleInterviews } = await import("@rakazo/domain/interviews");
     const role = { roleId: "home-role", threadId: "thread" };
     const narrow = { correspondence: { events: [], narrow: true }, scheduling: undefined } as never;
     const read = vi.fn(async () => narrow);

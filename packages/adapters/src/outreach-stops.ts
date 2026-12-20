@@ -1,15 +1,8 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient, RoleCampaignBinding } from "@rakazo/db";
-import {
-  cancelStoppedMailApprovals,
-  candidateMailDispatchLock,
-  IsolationError,
-  isRoleCrmDecisionKey,
-  listRoleCampaigns,
-  Prisma,
-  readRoleCrmDecisionPeople,
-  saveRoleCampaign,
-} from "@rakazo/db";
+import { IsolationError, listRoleCampaigns, Prisma, saveRoleCampaign } from "@rakazo/db"
+import { cancelStoppedMailApprovals, candidateMailDispatchLock } from "@rakazo/domain/mail"
+import { isRoleCrmDecisionKey, readRoleCrmDecisionPeople } from "@rakazo/domain/candidates";
 import { z } from "zod";
 import { oneAtATime } from "./one-at-a-time.js";
 import { roleContactAddressRows } from "./recruiting/candidates/candidate-contact-address.js";

@@ -70,6 +70,9 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@rakazo/logging':
         specifier: workspace:*
         version: link:../../packages/logging
@@ -385,6 +388,9 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@rakazo/logging':
         specifier: workspace:*
         version: link:../../packages/logging
@@ -484,6 +490,9 @@ importers:
       '@rakazo/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
       zod:
         specifier: 4.6.2
         version: 4.6.2
@@ -563,6 +572,9 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@rakazo/logging':
         specifier: workspace:*
         version: link:../logging
@@ -678,6 +690,9 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@rakazo/logging':
         specifier: workspace:*
         version: link:../logging
@@ -730,6 +745,9 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
       better-auth:
         specifier: 1.7.7
         version: 1.7.7(@opentelemetry/api@1.9.1)(@prisma/client@7.10.0(prisma@7.10.0(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(magicast@0.5.4)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.15.3)(pg@8.23.0)(prisma@7.10.0(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(magicast@0.5.4)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@7.0.2))(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(vitest@4.1.11(@opentelemetry/api@1.9.1)(@types/node@26.5.0)(jsdom@30.0.1(@noble/hashes@2.3.0))(vite@8.3.0(@types/node@26.5.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.0)))
@@ -872,6 +890,9 @@ importers:
       '@rakazo/adapter-kit':
         specifier: workspace:*
         version: link:../adapter-kit
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@rakazo/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -894,6 +915,34 @@ importers:
       prisma:
         specifier: 7.10.0
         version: 7.10.0(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(magicast@0.5.4)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@7.0.2)
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@26.5.0)(jsdom@30.0.1(@noble/hashes@2.3.0))(vite@8.3.0(@types/node@26.5.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.0))
+
+  packages/domain:
+    dependencies:
+      '@rakazo/adapter-kit':
+        specifier: workspace:*
+        version: link:../adapter-kit
+      '@rakazo/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@rakazo/core':
+        specifier: workspace:*
+        version: link:../core
+      '@rakazo/db':
+        specifier: workspace:*
+        version: link:../db
+      '@rakazo/logging':
+        specifier: workspace:*
+        version: link:../logging
+      zod:
+        specifier: 4.6.2
+        version: 4.6.2
+    devDependencies:
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -925,6 +974,9 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
     devDependencies:
       typescript:
         specifier: 7.0.2
@@ -944,9 +996,6 @@ importers:
       '@rakazo/adapter-kit':
         specifier: workspace:*
         version: link:../adapter-kit
-      '@rakazo/adapters':
-        specifier: workspace:*
-        version: link:../adapters
       '@rakazo/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -987,6 +1036,9 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@testcontainers/postgresql':
         specifier: 12.1.0
         version: 12.1.0

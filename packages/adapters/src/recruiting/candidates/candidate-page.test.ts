@@ -1,5 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
-import type { PrismaClient, SavedContactLookups } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { SavedContactLookups } from "@rakazo/domain/candidates";
 import { beforeEach, expect, it, vi } from "vitest";
 import { readRecruitingCandidatePage, readRoleState } from "./candidate-page.js";
 

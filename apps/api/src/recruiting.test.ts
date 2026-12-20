@@ -10,7 +10,8 @@ import { extractPdfText } from "@rakazo/core/node/pdf-text";
 import type * as DbExports from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
 import * as db from "@rakazo/db";
-import { IsolationError, RecruitingConflictError } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db"
+import { RecruitingConflictError } from "@rakazo/domain/roles";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   candidateId,

@@ -1,6 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { getRecruitingWorkspace } from "@rakazo/db";
+import { getRecruitingWorkspace } from "@rakazo/domain/roles";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getRecruitingCorrespondence } from "./recruiting.js";
 

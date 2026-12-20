@@ -9,12 +9,8 @@ import type {
 import { computerControlExpireJobKey } from "@rakazo/adapter-kit";
 import type { ComputerUpdate } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, parseScreenLeaseId, screenLeaseId } from "@rakazo/core";
-import {
-  expireComputerExecutionLeases,
-  type PrismaClient,
-  parseComputerMode,
-  type ThreadEvents,
-} from "@rakazo/db";
+import { expireComputerExecutionLeases, type PrismaClient, parseComputerMode } from "@rakazo/db"
+import { type ThreadEvents } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import {
   clearInactiveUserComputerControl,

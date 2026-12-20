@@ -1,5 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
-import { rolePreferredCriteria, shownPeopleMissingPreferences, shownPeopleToRecheck } from "@rakazo/db";
+import { rolePreferredCriteria, shownPeopleMissingPreferences, shownPeopleToRecheck } from "@rakazo/domain/search";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 

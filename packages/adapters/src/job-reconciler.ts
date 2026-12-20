@@ -9,8 +9,10 @@ import {
   routineWakeupJob,
   sessionDriveJob,
 } from "@rakazo/adapter-kit";
-import type { Pool, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { archiveIdleTestRoles, Prisma } from "@rakazo/db";
+import type { Pool, PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { Prisma } from "@rakazo/db"
+import { archiveIdleTestRoles } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import type { PoolClient } from "pg";
 import { reconcileApprovalVerifications } from "./approval-verification.js";

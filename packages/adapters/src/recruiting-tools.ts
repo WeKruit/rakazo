@@ -24,40 +24,15 @@ import {
 import type { AutomaticReplyKind } from "@rakazo/core";
 import { matchRoleCandidateIdentities, parseCsv } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
-import type {
-  ExaAssessmentEvidence,
-  PrismaClient,
-  RecruitingRoleMutationContext,
-  RecruitingRoleToolResult,
-} from "@rakazo/db";
-import {
-  confirmedSendRecipients,
-  countRolePeople,
-  editRecruitingClientCompany,
-  executeRecruitingRoleMutation,
-  fileRecruitingRoleUnderClient,
-  getRecruitingWorkspace,
-  IsolationError,
-  isRoleCrmDecisionKey,
-  listRecruitingCandidates,
-  listRoleCampaigns,
-  listRunToolResults,
-  readRecruitingClientCompany,
-  readRoleCrmDecisionPeople,
-  readRolePeople,
-  recruitingRoleClientSection,
-  recruitingCsvImportReceipt,
-  recruitingPeopleSearchReceipt,
-  recruitingRoleContactScope,
-  rememberRoleCrmDecisionPerson,
-  roleCampaignLeadAddresses,
-  roleRequestProgress,
-  shownPeopleNeedingRecheck,
-  saveRecruitingCandidateCsvImport,
-  saveRecruitingCandidatePeopleSearch,
-  scoped,
-  withTransactionRetry,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ExaAssessmentEvidence } from "@rakazo/domain/search"
+import type { RecruitingRoleMutationContext, RecruitingRoleToolResult } from "@rakazo/domain/roles";
+import { IsolationError, listRoleCampaigns, roleCampaignLeadAddresses, scoped, withTransactionRetry } from "@rakazo/db"
+import { confirmedSendRecipients } from "@rakazo/domain/mail"
+import { countRolePeople, executeRecruitingRoleMutation, getRecruitingWorkspace, listRecruitingCandidates, readRolePeople, recruitingCsvImportReceipt, recruitingPeopleSearchReceipt, saveRecruitingCandidateCsvImport, saveRecruitingCandidatePeopleSearch } from "@rakazo/domain/roles"
+import { editRecruitingClientCompany, fileRecruitingRoleUnderClient, readRecruitingClientCompany, recruitingRoleClientSection } from "@rakazo/domain/crm"
+import { isRoleCrmDecisionKey, listRunToolResults, readRoleCrmDecisionPeople, recruitingRoleContactScope, rememberRoleCrmDecisionPerson } from "@rakazo/domain/candidates"
+import { roleRequestProgress, shownPeopleNeedingRecheck } from "@rakazo/domain/search";
 import { getLogger } from "@rakazo/logging";
 import { completeExternalEffect } from "./approval-effect.js";
 import { readActorArtifact } from "./artifact-read.js";
