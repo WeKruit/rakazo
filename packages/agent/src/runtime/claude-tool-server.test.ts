@@ -501,6 +501,8 @@ describe("product tools on the Claude SDK", () => {
       const role = (await f.client.listTools()).tools.find((tool) => tool.name === "new_role")!;
       expect(Object.keys(role.inputSchema.properties ?? {})).not.toContain("emptyRoleQuote");
       expect(Object.keys(role.inputSchema.properties ?? {})).not.toContain("notYetQuote");
+      expect(role.inputSchema.required).not.toContain("peopleWanted");
+      expect(JSON.stringify(role.inputSchema.properties?.peopleWanted)).not.toContain("10 if unspecified");
       const call = async (id: string, args: Record<string, unknown>) => {
         const name = "new_role";
         expect(await f.before(id, { tool_name: "mcp__recruiting__new_role", tool_input: args }))
@@ -512,7 +514,7 @@ describe("product tools on the Claude SDK", () => {
       // 12-20 liveAM: two roles opened to keep an internal note, no search; neither got its note.
       const note = { quote: "don't search", roleOnly: false };
       for (const id of ["first", "second"]) {
-        const result = await call(id, { title: "Designer", client: null, peopleWanted: 10, notYet: note });
+        const result = await call(id, { title: "Designer", client: null, notYet: note });
         expect(result.content).toMatchObject([{ text: expect.stringContaining('"assignmentDispatched":true') }]);
       }
       expect(f.openRole).toHaveBeenLastCalledWith("Designer", { messageId: "human" }, f.run.showRole, undefined,
@@ -539,7 +541,7 @@ describe("product tools on the Claude SDK", () => {
     const f = await fixture(undefined, undefined, "kruit");
     try {
       const role = (await f.client.listTools()).tools.find((tool) => tool.name === "new_role")!;
-      expect(role.inputSchema.required).toEqual(expect.arrayContaining(["client", "peopleWanted"]));
+      expect(role.inputSchema.required).toEqual(expect.arrayContaining(["client", "title"]));
       expect(role.inputSchema.properties?.client).toMatchObject({ anyOf: [{ type: "string" }, { type: "null" }] });
       const input = (tool_input: Record<string, unknown>) => ({ tool_name: "mcp__recruiting__new_role", tool_input });
       expect(await f.before("untitled", input({ title: " " }))).toMatchObject({ permissionDecision: "deny" });
@@ -557,7 +559,7 @@ describe("product tools on the Claude SDK", () => {
       }
       // Opening a role records how many people the recruiter asked for (12-16: "open it and save
       // the requirements" opened roles that never searched); only their quoted words hold it back.
-      for (const bad of [{}, { peopleWanted: null }, { peopleWanted: 0 }, { peopleWanted: 2.5 }, { peopleWanted: "ten" }]) {
+      for (const bad of [{ peopleWanted: null }, { peopleWanted: 0 }, { peopleWanted: 2.5 }, { peopleWanted: "ten" }]) {
         expect(await f.before("bad-wanted", input({ title: "Seattle", client: null, ...bad }))).toMatchObject({
           permissionDecision: "deny",
           permissionDecisionReason: expect.stringContaining("peopleWanted"),
@@ -573,14 +575,14 @@ describe("product tools on the Claude SDK", () => {
       expect(await f.before("unknown", input(notYet))).toMatchObject({ permissionDecision: "allow" });
       await f.client.callTool({ name: "new_role", arguments: notYet, _meta: { "claudecode/toolUseId": "unknown" } });
       expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, undefined, { peopleWanted: 10, notYetQuote: "don't search yet" });
-      const args = { title: "Seattle", client: " Creatify ", peopleWanted: 10 };
+      const args = { title: "Seattle", client: " Creatify ", peopleWanted: 8 };
       expect(await f.before("self-contained", input(args))).toMatchObject({ permissionDecision: "allow" });
       f.selected.mockReturnValue({ messageId: "other" });
       const opened = await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "self-contained" } });
       expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({
         title: "Seattle", groupId: "new", address: "role-new", assignmentDispatched: true,
       }) }]);
-      expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, "Creatify", { peopleWanted: 10 });
+      expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, "Creatify", { peopleWanted: 8 });
 
       f.selected.mockReturnValue({ messageId: "human" });
       f.run.earlierMaterial.mockResolvedValueOnce("brief-file");

@@ -1,4 +1,4 @@
-import { RECRUITING_SEARCH_TARGET_MAX } from "@rakazo/contracts";
+import { RECRUITING_CALIBRATION_ROUND_SIZE, RECRUITING_SEARCH_TARGET_MAX } from "@rakazo/contracts";
 import { z } from "zod";
 
 const nonblank = z.string().min(1).regex(/\S/);
@@ -11,7 +11,7 @@ const input = z.strictObject({
   client: z.string().trim().min(1).max(60).nullable().describe("The hiring company named by the recruiter or brief, used to file the role under its client. Use null if unknown or ambiguous."),
   clientUrl: z.httpUrl().describe("Exact website or LinkedIn company page the recruiter supplied for this hiring client. Omit when absent or uncertain. Job links and reference employers do not identify the client.").optional(),
   recruiterMessageId: nonblank.describe("The recruiter message requesting this role when multiple requests are active.").optional(),
-  peopleWanted: z.int().min(1).max(RECRUITING_SEARCH_TARGET_MAX).describe("Requested headcount, or 10 if unspecified. Opening starts that search unless the recruiter's words hold it back."),
+  peopleWanted: z.int().min(1).max(RECRUITING_SEARCH_TARGET_MAX).describe("Number of people the recruiter explicitly wants found. Omit when unstated or search is on hold.").optional(),
   notYet: z.strictObject({
     quote: nonblank.describe("The recruiter's exact words holding back the search, copied from their message. Opening or saving the role's requirements is not that."),
     roleOnly: z.boolean().describe("true when the opened role is the whole request: the role gets no assignment. false when the role has anything else to save, note or do: it gets the request, without a search."),
@@ -64,7 +64,7 @@ export const newRole = {
         search: { peopleWanted: number; notYetQuote?: string }) => Promise<unknown>) {
         run.signal.throwIfAborted();
         return open(args.title, request, args.client ?? undefined, {
-          peopleWanted: args.peopleWanted,
+          peopleWanted: args.peopleWanted ?? RECRUITING_CALIBRATION_ROUND_SIZE,
           ...(args.notYet ? { notYetQuote: args.notYet.quote } : {}),
         });
       },
