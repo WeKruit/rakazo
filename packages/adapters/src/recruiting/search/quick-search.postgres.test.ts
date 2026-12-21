@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocalArtifactStore } from "../../artifacts.js";
 import type { CriterionVerdict } from "../judge/judge.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
+import * as terminal from "./terminal-collection.js";
 import { runQuickPeopleSearch } from "./quick-search.js";
 import { gradeSuppliedPeople } from "../candidates/supplied-people.js";
 import { rejudgeSavedPeople, savedProfileTexts } from "../candidates/rejudge-saved.js";
@@ -600,6 +601,66 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     const afterFailure = await recruiting.shownPeopleRecheck(prisma, scope);
     expect(afterFailure.notStarted).not.toContain("linkedin:/in/bo");
     expect(afterFailure.finishedWithoutResult).toContain("linkedin:/in/bo");
+
+    // A named re-check stops after one person's grade is saved and before its end save. The
+    // queue's retry finds the saved rows: it pays for no read and asks the judge nothing again,
+    // and the re-check ends with the grade it saved, told once.
+    const crashRequest = {
+      ...request, requirementsRevision: newest.revision, candidateKeys: ["linkedin:/in/ada", "linkedin:/in/bo"], invocationId: "crash-between",
+    };
+    const crashKey = `rejudge:${roleId}:${newest.revision}:${createHash("sha256").update(`crash-between|${crashRequest.candidateKeys.join(",")}`).digest("hex").slice(0, 24)}`;
+    // The source effect has committed, but the job exits before Results sees the grade.
+    const persist = terminal.saveReturnedPeopleReceipt;
+    const save = vi.spyOn(terminal, "saveReturnedPeopleReceipt")
+      .mockImplementationOnce(persist)
+      .mockRejectedValueOnce(new Error("worker shutdown"));
+    try {
+      await expect(rejudgeSavedPeople(
+        { ...deps, judge: { resolve: async () => ({ criteria: partial }) } }, crashRequest,
+      )).rejects.toThrow("worker shutdown");
+    } finally {
+      save.mockRestore();
+    }
+    expect(await prisma.externalEffect.count({ where: { idempotencyKey: `${crashKey}:grades:0` } })).toBe(1);
+    expect(await prisma.externalEffect.count({ where: { idempotencyKey: `${crashKey}:grades:end` } })).toBe(0);
+    const beforeReplay = await noticesNow();
+    fetch.mockClear();
+    const replayed = vi.fn(async (state: Record<string, unknown>, questions: readonly { id: string }[]) => partial(state, questions));
+    await rejudgeSavedPeople({ ...deps, judge: { resolve: async () => ({ criteria: replayed }) } }, crashRequest);
+    await rejudgeSavedPeople({ ...deps, judge: { resolve: async () => ({ criteria: replayed }) } }, crashRequest);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(replayed).not.toHaveBeenCalled();
+    const settled = await recruiting.shownPeopleRecheck(prisma, scope);
+    expect(settled.running).toEqual([]);
+    expect(settled.finishedWithoutResult).toContain("linkedin:/in/bo");
+    expect(await noticesNow()).toBe(beforeReplay + 1);
+    expect(await lastNotice()).toContain("re-read the full profile of 1 of these 2 people");
+    // A provider receipt can be persisted even if shutdown prevented the first rows save.
+    const paid = { ...crashRequest, invocationId: "paid-before-rows" };
+    const closing = new AbortController();
+    await expect(rejudgeSavedPeople({
+      ...deps, signal: closing.signal, judge: { resolve: async () => ({ criteria: replayed }) },
+      fetch: async () => {
+        closing.abort();
+        return Response.json({ results: [], costDollars: { total: 0.007 } });
+      },
+    }, paid)).rejects.toMatchObject({ name: "AbortError" });
+    await rejudgeSavedPeople({ ...deps, judge: { resolve: async () => ({ criteria: replayed }) } }, paid);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(replayed).not.toHaveBeenCalled();
+    expect(await lastNotice()).toContain("re-read the full profile of 0 of these 2 people");
+    // The recruiter changed the conversation's active role while the judge was reading.
+    const beforeSwitch = await noticesNow();
+    const switchRole = vi.fn(async () => {
+      await prisma.thread.update({ where: { id: thread.id }, data: { activeRecruitingRoleId: null } });
+      return undefined;
+    });
+    await rejudgeSavedPeople(
+      { ...deps, judge: { resolve: async () => ({ criteria: switchRole as unknown as typeof rejudge }) } },
+      { ...crashRequest, invocationId: "unbound", candidateKeys: ["linkedin:/in/ada"] },
+    );
+    expect(switchRole).toHaveBeenCalledOnce();
+    expect(await noticesNow()).toBe(beforeSwitch);
   });
 
   it("offers people already in our pool (any account's) to a new role first, reuses only those who really fit, and pays only for the rest", async () => {

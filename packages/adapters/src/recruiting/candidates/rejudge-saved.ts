@@ -14,9 +14,11 @@ import type { JudgedPerson } from "../search/quick-search.js";
 import {
   QUICK_SEARCH_TOOL,
   quickFindings,
+  quickSearchCallId,
   recordSearchCost,
   saveJudgedPeople,
 } from "../search/quick-search.js";
+import { saveReturnedPeopleReceipt } from "../search/terminal-collection.js";
 import { readProfileRows } from "./profile-contents.js";
 import { linkedinPersonKey, peopleFromSearch } from "./profiles.js";
 
@@ -32,6 +34,8 @@ import { linkedinPersonKey, peopleFromSearch } from "./profiles.js";
  * the search had sourced elsewhere), so anyone without it is left to the search's own re-check.
  * When the re-check is saved the role gets the same facts the search's re-check delivers.
  */
+
+const profileUrl = (key: string) => `https://www.linkedin.com${key.slice("linkedin:".length)}`;
 
 type Row = Record<string, unknown>;
 const record = (v: unknown): Row | undefined =>
@@ -144,7 +148,7 @@ function judgedPerson(
   profile: RecruitingSavedProfile | undefined,
   text: string,
 ): JudgedPerson {
-  const url = `https://www.linkedin.com${key.slice("linkedin:".length)}`;
+  const url = profileUrl(key);
   const work = profile?.experience.length
     ? profile.experience.map((job) => ({
         title: job.title,
@@ -192,13 +196,13 @@ export async function rejudgeSavedPeople(
   const log = getLogger();
   deps.signal?.throwIfAborted();
   const run = await deps.prisma.run.findFirst({
-    where: { id: payload.runId, threadId: payload.threadId, botId: payload.botId, status: { not: "cancelled" } },
+    where: { id: payload.runId, threadId: payload.threadId, botId: payload.botId, thread: { activeRecruitingRoleId: payload.roleId }, status: { not: "cancelled" } },
     select: { id: true, spaceId: true, userId: true, botId: true, threadId: true, sourceMessageId: true },
   });
   if (!run?.botId) return log.info("recruiting.rejudge.skipped", { ...payload, reason: "no run" });
   const scope = { roleId: payload.roleId, spaceId: run.spaceId, userId: run.userId };
   const role = await deps.prisma.recruitingRole.findFirst({
-    where: { id: scope.roleId, spaceId: scope.spaceId, userId: scope.userId },
+    where: { id: scope.roleId, spaceId: scope.spaceId, userId: scope.userId, archivedAt: null },
     select: { id: true },
   });
   if (!role) return log.info("recruiting.rejudge.skipped", { ...payload, reason: "no role" });
@@ -214,6 +218,20 @@ export async function rejudgeSavedPeople(
   // full profile; prod 12-15: the judge improved and a re-check of the role's people read none).
   const requested = [...payload.candidateKeys].sort().join(",");
   const creationKey = `rejudge:${scope.roleId}:${revision}:${createHash("sha256").update(`${payload.invocationId ?? payload.runId}|${requested}`).digest("hex").slice(0, 24)}`;
+  // Waves are persisted in order. Only the last can have been interrupted between
+  // recording the grade and filing it in Results. Filing the same source is idempotent.
+  const lastWave = await deps.prisma.externalEffect.findFirst({
+    where: {
+      spaceId: run.spaceId, runId: run.id, status: "completed", recruitingExaSource: true,
+      idempotencyKey: { startsWith: `${creationKey}:grades:` },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, idempotencyKey: true },
+  });
+  if (lastWave && lastWave.idempotencyKey !== `${creationKey}:grades:end`) {
+    deps.signal?.throwIfAborted();
+    await saveReturnedPeopleReceipt(deps, { ...run, botId: run.botId }, scope.roleId, lastWave.id);
+  }
   const done = await deps.prisma.recruitingAssessment.findMany({
     where: {
       roleId: scope.roleId,
@@ -245,6 +263,44 @@ export async function rejudgeSavedPeople(
   });
   if (!server)
     return log.warn("recruiting.rejudge.skipped", { ...payload, reason: "no people-search connection" });
+  // The role's open request, so a finished re-check continues it as the search's re-check does.
+  const requestId =
+    (await roleRequestFacts(deps.prisma, scope, [scope.roleId])).get(scope.roleId)?.progress.requestId ?? null;
+  const saveScope = (candidateKeys: string[]) => ({
+    run: { ...run, botId: run.botId },
+    roleId: scope.roleId,
+    kind: `${server.slug}__${QUICK_SEARCH_TOOL}`,
+    resourceId: server.id,
+    args: { recheck: candidateKeys.map(profileUrl) },
+    binding: {
+      roleId: scope.roleId,
+      requestId,
+      requirementsRevision: revision,
+      hardCriteria,
+      // Named people: the save and the grade read this as a re-check of them (P2).
+      candidateKeys,
+      creationKey,
+      createdAt: new Date().toISOString(),
+      runId: creationKey,
+    } satisfies ExaRunBinding,
+    idempotencyPrefix: creationKey,
+    preferred,
+  });
+  // The usage receipt can precede the rows save. Either proves this invocation already
+  // read profiles. Settle its remaining checks without repeating a billable read.
+  const [rows, paid] = await Promise.all([
+    deps.prisma.externalEffect.count({
+      where: { spaceId: run.spaceId, runId: run.id, idempotencyKey: `${creationKey}:rows`, status: "completed" },
+    }),
+    deps.prisma.usageRecord.count({
+      where: { userId: run.userId, spaceId: run.spaceId, runId: run.id, callId: quickSearchCallId(creationKey) },
+    }),
+  ]);
+  if (rows || paid) {
+    if (!(await saveJudgedPeople(deps, saveScope(keys), [], async () => undefined))) return;
+    const graded = new Set(payload.candidateKeys.filter((key) => !keys.includes(key)));
+    return tellRole(deps, run, scope, creationKey, payload, payload.candidateKeys, graded);
+  }
 
   // A contents read is billable. It is useful only when we can assess the returned text.
   const questions = hardCriteria
@@ -262,7 +318,7 @@ export async function rejudgeSavedPeople(
   // Record receipts from completed batches even when a later batch is cancelled.
   let failure: string | undefined;
   const fresh = await readProfileRows(
-    keys.map((key) => `https://www.linkedin.com${key.slice("linkedin:".length)}`),
+    keys.map(profileUrl),
     { ...deps, cancelled: () => runCancelled(deps.prisma, run.id) },
     (_, reason) => { failure ??= reason; },
   );
@@ -305,20 +361,6 @@ export async function rejudgeSavedPeople(
   if (!people.length)
     return log.info("recruiting.rejudge.skipped", { ...payload, reason: "no saved profile text" });
 
-  // The role's open request, so a finished re-check continues it as the search's re-check does.
-  const requestId =
-    (await roleRequestFacts(deps.prisma, scope, [scope.roleId])).get(scope.roleId)?.progress.requestId ?? null;
-  const binding: ExaRunBinding = {
-    roleId: scope.roleId,
-    requestId,
-    requirementsRevision: revision,
-    hardCriteria,
-    // Named people: the save and the grade read this as a re-check of them (P2).
-    candidateKeys: people.map((person) => person.key),
-    creationKey,
-    createdAt: new Date().toISOString(),
-    runId: creationKey,
-  };
   const startedAt = Date.now();
   // The people whose hard requirements the judge answered; the rest keep their saved grade.
   const reread = new Set<string>();
@@ -326,16 +368,7 @@ export async function rejudgeSavedPeople(
   deps.signal?.throwIfAborted();
   const saved = await saveJudgedPeople(
     deps,
-    {
-      run: { ...run, botId: run.botId },
-      roleId: scope.roleId,
-      kind: `${server.slug}__${QUICK_SEARCH_TOOL}`,
-      resourceId: server.id,
-      args: { recheck: people.map((person) => person.url) },
-      binding,
-      idempotencyPrefix: creationKey,
-      preferred,
-    },
+    saveScope(people.map((person) => person.key)),
     people,
     // A person the judge could not answer for keeps their findings and stays for the next re-check (P11).
     async (person) => {
@@ -390,7 +423,7 @@ async function rejudgePreferences(
   if (await runCancelled(deps.prisma, run.id)) return;
   const findings = await Promise.all(
     [...texts].map(async ([candidateKey, text]) => {
-      const url = `https://www.linkedin.com${candidateKey.slice("linkedin:".length)}`;
+      const url = profileUrl(candidateKey);
       deps.signal?.throwIfAborted();
       const answer = await judge?.criteria?.({ profile: text }, [...preferred], deps.signal).catch(() => undefined);
       deps.signal?.throwIfAborted();
@@ -423,7 +456,7 @@ async function rejudgePreferences(
   if (payload.automatic) return tellRole(deps, run, scope, creationKey, payload, payload.candidateKeys);
   const text = preferenceCheckNotice(payload.candidateKeys, texts, read, unreadable);
   const sessions = await deps.prisma.$transaction(async (tx) => {
-    const notice = await submitConversationWakeOnce(tx, key, {
+    const notice = await submitConversationWakeOnce(tx, { ...key, activeRecruitingRoleId: scope.roleId }, {
       kind: "followUp",
       trigger: "recruiting_research" satisfies RunTrigger,
       payload: { text, internal: true, wakeKey: `recruiting-rejudge:${creationKey}` },
@@ -506,7 +539,7 @@ async function tellRole(
     // The saved facts and any remaining authorized work belong to the same turn.
     const open = requestId ? await openRequestFacts(tx, scope, requestId) : null;
     if (open) text += "\n" + open.text;
-    return submitConversationWakeOnce(tx, key, {
+    return submitConversationWakeOnce(tx, { ...key, activeRecruitingRoleId: scope.roleId }, {
       kind: "followUp",
       trigger: "recruiting_research" satisfies RunTrigger,
       payload: { text, internal: true, wakeKey: `recruiting-rejudge:${receipt}`, ...(requestId ? { recruitingRequestId: requestId } : {}) },

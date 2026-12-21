@@ -446,15 +446,6 @@ export async function saveJudgedPeople(
   answer: (person: JudgedPerson) => Promise<Answer>,
 ): Promise<{ rows: { candidateKey: string; alreadyInPool: boolean }[]; judged: number; waves: number } | undefined> {
   const { run, binding } = scope;
-  const context = {
-    spaceId: run.spaceId,
-    userId: run.userId,
-    botId: run.botId,
-    runId: run.id,
-    operationId: run.id,
-    traceId: run.id,
-    signal: new AbortController().signal,
-  };
   // A recruiter stop on the run ends a re-check's save (a named binding): grades the judge returns
   // afterwards are not written and the caller tells nobody. A paid quick search or supplied people
   // run detached from the chat and keep their result across a chat-only stop.
@@ -492,7 +483,7 @@ export async function saveJudgedPeople(
     if (!created.count) return undefined;
     // A re-check's end save names nobody to show.
     if (!batch.length) return [];
-    const receipt = await saveReturnedPeopleReceipt(deps, run, scope.roleId, effectId, context);
+    const receipt = await saveReturnedPeopleReceipt(deps, run, scope.roleId, effectId);
     return (record(receipt?.output)?.candidateRows ?? []) as {
       candidateKey: string;
       alreadyInPool: boolean;
@@ -562,7 +553,7 @@ export async function saveJudgedPeople(
   await flushing;
   // A re-check that ends with someone the judge did not answer saves that end, with no grade, so
   // they read as finished without a result instead of never started (shownPeopleRecheck).
-  if (binding.candidateKeys.length && findingsByKey.size < people.length)
+  if (findingsByKey.size < binding.candidateKeys.length)
     await save(`${scope.idempotencyPrefix}:grades:end`, [], { binding, assessments: {}, grades: {} });
   return stopped ? undefined : { rows, judged: findingsByKey.size, waves: wave };
 }
@@ -580,6 +571,8 @@ export function quickSearchResult(result: unknown) {
     grades: new Map(Object.entries(record(quick.grades) ?? {}) as [string, QuickGrade][]),
   };
 }
+
+export const quickSearchCallId = (creationId: string) => `credits:people-search:quick:${creationId}`;
 
 /** The search's cost, once per search, in the usage ledger the account limit reads. */
 export async function recordSearchCost(
@@ -604,7 +597,7 @@ export async function recordSearchCost(
           costUsd,
           costSource: "provider-reported",
           usageSource: "provider_receipt",
-          callId: `credits:people-search:quick:${creationId}`,
+          callId: quickSearchCallId(creationId),
           operationKind: "retrieval",
         },
       ],

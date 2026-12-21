@@ -113,7 +113,7 @@ export async function wakeSessions(
  */
 export async function submitConversationWakeOnce(
   tx: Prisma.TransactionClient,
-  key: ConversationSessionKey,
+  { activeRecruitingRoleId, ...key }: ConversationSessionKey & { activeRecruitingRoleId?: string },
   input: {
     kind: SessionInputKind;
     trigger: string;
@@ -122,7 +122,13 @@ export async function submitConversationWakeOnce(
   },
 ): Promise<{ sessionId: string; inputId: string; seq: number } | null> {
   const locked = await tx.thread.updateMany({
-    where: { id: key.threadId, spaceId: key.spaceId },
+    where: {
+      id: key.threadId,
+      spaceId: key.spaceId,
+      ...(activeRecruitingRoleId
+        ? { activeRecruitingRoleId, activeRecruitingRole: { archivedAt: null } }
+        : {}),
+    },
     data: { nextEventSeq: { increment: 0 } },
   });
   if (!locked.count) return null;

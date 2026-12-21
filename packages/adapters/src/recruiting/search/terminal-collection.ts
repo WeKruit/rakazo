@@ -33,7 +33,15 @@ export async function saveReturnedPeopleReceipt(
   run: Owner,
   roleId: string,
   sourceId: string,
-  context: AdapterContext,
+  context: AdapterContext = {
+    spaceId: run.spaceId,
+    userId: run.userId,
+    botId: run.botId,
+    runId: run.id,
+    operationId: run.id,
+    traceId: run.id,
+    signal: new AbortController().signal,
+  },
   binding?: ExaRunBinding,
   excludedCandidateKeys?: ReadonlySet<string>,
 ) {
@@ -232,21 +240,12 @@ export async function observedRecruitingResults(
   );
   if (empty) return { state: "empty" as const, empty };
   const owner = terminal.effect.run;
-  const context = {
-    spaceId: owner.spaceId,
-    userId: owner.userId,
-    botId: owner.botId,
-    runId: owner.id,
-    operationId: owner.id,
-    traceId: owner.id,
-    signal: new AbortController().signal,
-  };
   const saved = await saveReturnedPeopleReceipt(
     deps,
     owner,
     binding.roleId,
     winner,
-    context,
+    undefined,
     binding,
     excludedCandidateKeys,
   );
