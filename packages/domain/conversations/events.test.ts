@@ -11,7 +11,7 @@ import {
   appendEvent,
   appendEventsInTransaction,
   clearThread,
-  completedRunBlocks,
+  createThreadEvents,
   completedRunSummary,
   finalizeComputerControlRelease,
   followSidebar,
@@ -854,24 +854,7 @@ describe("ordinary native Ask answer provenance", () => {
   });
 });
 
-describe("finalizeRun", () => {
-  it("stamps the final steps block with wall-clock run duration", () => {
-    const blocks = [
-      { kind: "steps" as const, steps: [{ label: "Read file", count: 1 }] },
-      { kind: "text" as const, text: "Then I checked it." },
-      { kind: "steps" as const, steps: [{ label: "Run tests", count: 1 }] },
-    ];
-
-    expect(
-      completedRunBlocks(
-        blocks,
-        new Date("2026-09-01T12:00:00.000Z"),
-        new Date("2026-09-01T12:01:43.000Z"),
-      ),
-    ).toEqual([blocks[0], blocks[1], { ...blocks[2], durationMs: 103_000 }]);
-    expect(completedRunBlocks(blocks, null, new Date())).toBe(blocks);
-  });
-
+describe("completedRunSummary", () => {
   it("summarizes active time and finished steps by category for run.completed", () => {
     const blocks = [
       { kind: "steps" as const, steps: [{ label: "Recruiting candidates", count: 2 }] },
@@ -960,6 +943,24 @@ describe("queueTransient", () => {
 });
 
 describe("followThreadEvents", () => {
+  it("replays a stored handoff edit on the original message without a second run finalizer", async () => {
+    const history = ["created", "updated"].map((action, seq) => ({
+      ...event(seq),
+      type: `thread.message.${action}`,
+      runId: seq ? "teammate" : "main",
+      payload: { messageId: "answer", role: "bot", blocks: [{ kind: "text", text: action }] },
+    }));
+    const events = createThreadEvents({
+      event: { findMany: async () => history },
+    } as unknown as PrismaClient);
+    expect(events).not.toHaveProperty("finalizeRun");
+    const stream = events.follow("thread-1", -1, new AbortController().signal);
+    for (const { type, runId, payload } of history) {
+      await expect(stream.next()).resolves.toMatchObject({ value: { type, runId, payload } });
+    }
+    await stream.return(undefined);
+  });
+
   it("does not lose a notification that arrives while querying", async () => {
     const fanout = new TestFanout();
     const findMany = vi

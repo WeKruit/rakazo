@@ -53,9 +53,6 @@ vi.mock("@rakazo/domain/roles", async (original) => ({
   listRecruitingCandidateSources: db.sources,
   readRecruitingCalibrationRound: db.round,
   readRecruitingRoleCriteria: db.roleCriteria,
-}));
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof import("@rakazo/db")>()),
   readRoleReport: db.report,
 }));
 vi.mock("@rakazo/domain/candidates", async (original) => ({

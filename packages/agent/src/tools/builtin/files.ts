@@ -5,7 +5,8 @@ import {
   inferAttachmentMimeType,
   redactSecrets,
 } from "@rakazo/core";
-import { IsolationError, roleMessageTextBlocks } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db";
+import { roleMessageTextBlocks } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import { skillNameAtLocation } from "@rakazo/adapters/modules/agent-skills";
 import { readActorArtifact, roleArtifactAccess } from "@rakazo/adapters/modules/artifact-read";

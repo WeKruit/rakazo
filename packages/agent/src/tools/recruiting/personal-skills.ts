@@ -4,10 +4,10 @@ import {
   humanMessageInclude,
   isNativeHumanMessage,
   originalRecruiterMessageId,
-  readSkillConversation,
   roleSourceNonce,
   type SourceMessage,
 } from "@rakazo/db";
+import { readSkillConversation } from "@rakazo/domain/accounts";
 import { createPersonalSkillsService } from "@rakazo/adapters/modules/personal-skills";
 import type { ActionToolDefinition } from "../../../tools/_kit/contract.js";
 import { recruitingToolText } from "./definition.js";
@@ -44,7 +44,7 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
     async run(args, call) {
       const input = PersonalSkillsToolInput.parse(args);
       const turn = await loadTurn(deps, call);
-      const { roleId, accountWide } = await readSkillConversation(
+      const { roleId, accountWide, management } = await readSkillConversation(
         deps.prisma,
         turn.actor,
         turn.thread.id,
@@ -106,12 +106,7 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
         throw new Error("The role lead manages personal skills.");
       if (input.operation === "list") {
         const rows = await deps.prisma.agentSkill.findMany({
-          where: {
-            spaceId: turn.actor.spaceId,
-            userId: turn.actor.userId,
-            source: "user",
-            ...(roleId ? { OR: [{ roleIds: { isEmpty: true } }, { roleIds: { has: roleId } }] } : {}),
-          },
+          where: management,
           select: {
             id: true,
             name: true,

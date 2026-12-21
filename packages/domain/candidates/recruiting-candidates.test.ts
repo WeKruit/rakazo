@@ -25,8 +25,8 @@ vi.mock("../mail/recruiting-role-mail-contacts.js", async (load) => ({
 }));
 // Projection fixtures have no published chat report. The PostgreSQL history and
 // recruiting suites exercise report visibility and the candidate-list integration.
-vi.mock("../../db/src/history-retrieval.js", async (load) => ({
-  ...(await load<typeof import("../../db/src/history-retrieval.js")>()),
+vi.mock("../roles/role-report.js", async (load) => ({
+  ...(await load<typeof import("../roles/role-report.js")>()),
   readRoleReport: vi.fn(async () => null),
 }));
 vi.mock("../../db/src/messages.js", async (load) => ({
@@ -245,7 +245,7 @@ describe("candidate listing and shortlist boundaries", () => {
         await db.query(`
           CREATE TEMP TABLE recruiting_roles (id text, "currentRevisionId" text);
           CREATE TEMP TABLE recruiting_candidates ("roleId" text, "candidateKey" text, shortlisted boolean DEFAULT false, "shortlistedAt" timestamptz, revision int DEFAULT 0, consideration jsonb, verdict jsonb, grade text, "gradedPageId" text,
-            "contactName" text, "contactEmail" text);
+            "contactName" text, "contactEmail" text, "removedAt" timestamp(3));
           CREATE TEMP TABLE recruiting_candidate_exa_grades (
             "roleId" text, "candidateKey" text, grade text, score double precision, reason text,
             "pageId" text, "roleRevisionId" text, "providerEffectId" text, PRIMARY KEY ("roleId", "candidateKey")
@@ -366,6 +366,11 @@ describe("candidate listing and shortlist boundaries", () => {
             (row) => row.candidateKey,
           ),
         ).toEqual(["promising-b"]);
+        await db.query(`UPDATE recruiting_candidates SET "removedAt" = CURRENT_TIMESTAMP
+          WHERE "roleId" = 'role' AND "candidateKey" = 'promising-a'`);
+        const remaining = await read({ rankingGroup: "worth_talking" });
+        expect(remaining.map((row) => row.candidateKey)).toEqual(["promising-b"]);
+        expect(remaining[0].total).toBe("1");
       } finally {
         await db.end(); // TEMP tables disappear with this connection; no shared schema is changed.
       }

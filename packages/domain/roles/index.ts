@@ -20,3 +20,4 @@ export * from "./recruiting-test-roles.js";
 export * from "./recruiting-today.js";
 export * from "./recruiting-workspaces.js";
 export * from "./recruiting.js";
+export * from "./role-report.js";

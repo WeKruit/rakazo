@@ -5,7 +5,8 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "./client.js";
 import { PrismaClient } from "./client.js";
-import { readHistory, readRoleReport, roleMessageTextBlocks, roleReportEvidence, searchHistory } from "./history-retrieval.js";
+import { readHistory, searchHistory } from "./history-retrieval.js";
+import { readRoleReport, roleMessageTextBlocks, roleReportEvidence } from "@rakazo/domain/roles";
 
 // Temporary synthetic tables shadow product tables. Never inspect existing chat content.
 const enabled = process.env.VERIFY_DATABASE && process.env.DATABASE_URL;

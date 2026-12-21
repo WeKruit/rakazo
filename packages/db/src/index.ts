@@ -1,5 +1,4 @@
 export * from "./actor-db.js";
-export * from "./agent-skill-scope.js";
 export * from "./artifact-versions.js";
 export * from "./automation-rate.js";
 export * from "./background-work.js";
@@ -35,5 +34,4 @@ export {
   latestThreadMessages,
   previewFromBlocks,
 } from "./thread-listing.js";
-export { retriedReplyInTransaction } from "./retried-reply.js";
 export { confirmInterviewClock } from "./scheduling-clock.js";

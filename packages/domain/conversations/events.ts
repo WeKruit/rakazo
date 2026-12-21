@@ -49,7 +49,6 @@ import {
   RunHistoryWriteError,
 } from "@rakazo/db";
 import { authorizeRecruitingFeedbackMessage } from "../roles/recruiting.js";
-import { retriedReplyInTransaction } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
 import { submitConversationInput, wakeSessions } from "./session-inputs.js";
 import { withTransactionRetry } from "@rakazo/db";
@@ -83,7 +82,6 @@ export interface ThreadEvents {
   finalizeComputerControlRelease(
     input: FinalizeComputerControlReleaseInput,
   ): Promise<FinalizeComputerControlReleaseResult | false>;
-  finalizeRun(input: FinalizeRunInput): Promise<FinalizeRunResult | false>;
   notify(threadId: string, seq: number): Promise<void>;
   /** Fan a live-only event (streaming progress) out over realtime without storing it. */
   publishTransient(input: AppendEventInput): Promise<void>;
@@ -133,35 +131,6 @@ export interface RunTiming {
   activeSince: string;
   resumedAt: string | null;
 }
-
-export interface FinalizeRunResult {
-  continuationRunId: string | null;
-}
-
-interface FinalizeRunBase {
-  spaceId: string;
-  threadId: string;
-  botId: string;
-  runId: string;
-}
-
-export type RunStopKind = "loop_guard" | "cost" | "time";
-
-export type FinalizeRunInput = FinalizeRunBase &
-  (
-    | {
-        outcome: "completed";
-        blocks: MessageBlock[];
-        markUnread?: boolean;
-        /** When this attempt began executing, and when it resumed after a restart (else null). */
-        timing?: RunTiming;
-        /** Model calls this attempt retried after a stalled stream, kept on run.completed. */
-        modelRetries?: number;
-        /** Set when a guard ended the run before its work was done. */
-        stopKind?: RunStopKind;
-      }
-    | { outcome: "failed"; error: string }
-  );
 
 export interface PauseRunForInput {
   spaceId: string;
@@ -318,7 +287,6 @@ export function createThreadEvents(
     clearThread: (input) => clearThread(prisma, input, realtime),
     finalizeComputerControlRelease: (input) =>
       finalizeComputerControlRelease(prisma, input, realtime),
-    finalizeRun: (input) => finalizeRun(prisma, input, realtime),
     notify: (threadId, seq) => notifyRealtime(realtime, threadId, seq),
     publishTransient: (input) => publishTransientThreadEvent(prisma, input, realtime),
     pauseRunForInput: (input) => pauseRunForInput(prisma, input, realtime),
@@ -710,7 +678,7 @@ export async function commitAnswerRunInput(
   runSecretWriter?: RunSecretWriter,
   typedApproval?: { messageId: string; text: string },
 ): Promise<AnsweredCard | null> {
-  // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
+  // Thread row first, then run rows — the same order as clearThread, so a
   // concurrent clear cannot deadlock against this transaction.
   await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
   // The card ended its run; the answer is the next input of that agent's session.
@@ -1313,7 +1281,7 @@ export async function pauseRunForInput(
   )
     return false;
   const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
+    // Thread row first, then run rows — the same order as clearThread, so a
     // concurrent clear cannot deadlock against this transaction.
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
     const connect = input.blocks.find((block) => block.kind === "ask" && block.connection);
@@ -1664,35 +1632,6 @@ export async function appendEvent(
   }
 }
 
-export async function finalizeRun(
-  prisma: PrismaClient,
-  input: FinalizeRunInput,
-  realtime?: RealtimeFanout,
-): Promise<FinalizeRunResult | false> {
-  const committed = await withTransactionRetry(() => finalizeRunOnce(prisma, input));
-  if (!committed) return false;
-  await notifyRealtime(realtime, committed.threadId, committed.seq);
-  return { continuationRunId: committed.continuationRunId };
-}
-
-/** Stamps one turn-level wall-clock duration on the final tool block. */
-export function completedRunBlocks(
-  blocks: MessageBlock[],
-  startedAt: Date | null,
-  completedAt: Date,
-): MessageBlock[] {
-  if (!startedAt) return blocks;
-  const durationMs = completedAt.getTime() - startedAt.getTime();
-  if (!Number.isFinite(durationMs) || durationMs < 0) return blocks;
-  const index = blocks.findLastIndex((block) => block.kind === "steps");
-  if (index < 0) return blocks;
-  return blocks.map((block, blockIndex) =>
-    blockIndex === index && block.kind === "steps"
-      ? { ...block, durationMs: Math.round(durationMs) }
-      : block,
-  );
-}
-
 /** run.completed summary: wall time since start and finished steps grouped by category. */
 export function completedRunSummary(
   blocks: MessageBlock[],
@@ -1718,108 +1657,6 @@ export function completedRunSummary(
   // ponytail: wall time since run start; pauses are counted until runs record resumedAt.
   const activeMs = Math.max(0, Math.round(completedAt.getTime() - startedAt.getTime()));
   return { startedAt: startedAt.toISOString(), activeMs, steps, ...timing };
-}
-
-async function finalizeRunOnce(
-  prisma: PrismaClient,
-  input: FinalizeRunInput,
-): Promise<{ threadId: string; seq: number; continuationRunId: string | null } | null> {
-  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
-    let writableRun: { startedAt: Date | null } | undefined;
-    try {
-      writableRun = await assertRunCanWriteHistory(tx, input.runId);
-    } catch (error) {
-      if (error instanceof RunHistoryWriteError) return null;
-      throw error;
-    }
-    const now = new Date();
-    const terminal = await tx.run.updateMany({
-      where: {
-        id: input.runId,
-        spaceId: input.spaceId,
-        threadId: input.threadId,
-        botId: input.botId,
-        status: "running",
-      },
-      data: {
-        status: input.outcome,
-        error: input.outcome === "failed" ? input.error : null,
-        ...(input.outcome === "completed" && input.stopKind ? { stopKind: input.stopKind } : {}),
-        completedAt: now,
-      },
-    });
-    if (terminal.count !== 1) return null;
-
-    const events: AppendEventInput[] = [];
-    if (input.outcome === "completed") {
-      const completedBlocks = completedRunBlocks(input.blocks, writableRun?.startedAt ?? null, now);
-      const retried =
-        completedBlocks.length > 0
-          ? await retriedReplyInTransaction(tx, {
-              threadId: input.threadId,
-              runId: input.runId,
-              blocks: completedBlocks,
-            })
-          : null;
-      if (retried) {
-        // The reply is now this turn's, so a further push of this turn finds it too.
-        await tx.message.update({
-          where: { id: retried },
-          data: { blocks: completedBlocks, runId: input.runId },
-        });
-        events.push({
-          spaceId: input.spaceId,
-          threadId: input.threadId,
-          botId: input.botId,
-          type: "thread.message.updated",
-          runId: input.runId,
-          payload: { messageId: retried, role: "bot", blocks: completedBlocks },
-        });
-      } else if (completedBlocks.length > 0) {
-        const message = await createThreadMessageInTransaction(tx, {
-          threadId: input.threadId,
-          role: "bot",
-          blocks: completedBlocks,
-          botId: input.botId,
-          runId: input.runId,
-          markUnread: input.markUnread,
-        });
-        events.push({
-          spaceId: input.spaceId,
-          threadId: input.threadId,
-          botId: input.botId,
-          type: "thread.message.created",
-          runId: input.runId,
-          payload: { messageId: message.id, role: "bot", blocks: completedBlocks },
-        });
-      }
-    }
-    events.push({
-      spaceId: input.spaceId,
-      threadId: input.threadId,
-      botId: input.botId,
-      type: input.outcome === "completed" ? "run.completed" : "run.failed",
-      runId: input.runId,
-      payload:
-        input.outcome === "completed"
-          ? {
-              ...completedRunSummary(
-                input.blocks,
-                writableRun?.startedAt ?? null,
-                now,
-                input.timing,
-              ),
-              ...(input.modelRetries ? { modelRetries: input.modelRetries } : {}),
-            }
-          : { error: input.error },
-    });
-    // The final message and the terminal event share one sequence reservation and insert.
-    const lastEvent = (await appendEventsInTransaction(tx, events)).at(-1)!;
-    await tx.event.deleteMany({ where: { runId: input.runId, type: "thread.progress" } });
-    await tx.bot.update({ where: { id: input.botId }, data: { updatedAt: now } });
-    return { threadId: lastEvent.threadId, seq: lastEvent.seq, continuationRunId: null };
-  });
 }
 
 export async function appendEventInTransaction(

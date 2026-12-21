@@ -1,6 +1,6 @@
 import { registerStageRoleContacts } from "./recruiting-stage-contacts.js";
 import { roleSearchClause, roleSearches, selectRoleSearch } from "../search/recruiting-role-searches.js";
-import { readRoleReport } from "@rakazo/db";
+import { readRoleReport } from "./role-report.js";
 import {
   type DecisionPerson,
   candidateConsideration,

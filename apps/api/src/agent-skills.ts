@@ -14,7 +14,8 @@ import {
   skillRequirements,
   withoutRecruitingSkillCopies,
 } from "@rakazo/core";
-import { Prisma, type PrismaClient, readSkillConversation } from "@rakazo/db";
+import { Prisma, type PrismaClient } from "@rakazo/db";
+import { readSkillConversation } from "@rakazo/domain/accounts";
 
 /** Saved names are trimmed, so the page query can leave copies of these out by name. */
 const RECRUITING_SKILL_NAMES = [
@@ -72,9 +73,7 @@ export function createAgentSkillsService(prisma: PrismaClient) {
         );
       const builtins = skillsForAgent(builtinAgentSkillCatalog(), scope);
       const where: Prisma.AgentSkillWhereInput = {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        ...conversation?.publication,
+        ...(conversation?.publication ?? { spaceId: actor.spaceId, userId: actor.userId }),
         ...(scope ? { source: "user" } : {}),
       };
       if (offset !== undefined) {

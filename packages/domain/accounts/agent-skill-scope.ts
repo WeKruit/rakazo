@@ -1,5 +1,4 @@
-import type { Prisma, PrismaClient } from "./client.js";
-import { IsolationError } from "./scope.js";
+import { IsolationError, type Prisma, type PrismaClient } from "@rakazo/db";
 
 /** The actual conversation determines personal publication. Role agents can share one bot. */
 export async function readSkillConversation(
@@ -26,11 +25,17 @@ export async function readSkillConversation(
     role.spaceId === owner.spaceId
       ? role.id
       : null;
-  const publication: Prisma.AgentSkillWhereInput = roleId
-    ? {
-        enabled: true,
-        OR: [{ roleIds: { isEmpty: true } }, { roleIds: { has: roleId } }],
-      }
-    : { enabled: true, roleIds: { isEmpty: true } };
-  return { groupId: thread.groupId, bot: thread.bot, roleId, accountWide, publication };
+  const tenant = { spaceId: owner.spaceId, userId: owner.userId };
+  const roles: Prisma.AgentSkillWhereInput = roleId
+    ? { OR: [{ roleIds: { isEmpty: true } }, { roleIds: { has: roleId } }] }
+    : { roleIds: { isEmpty: true } };
+  return {
+    groupId: thread.groupId,
+    bot: thread.bot,
+    roleId,
+    accountWide,
+    publication: { ...tenant, ...roles, enabled: true },
+    // Kruit can manage every personal skill, including disabled ones, without loading them.
+    management: { ...tenant, ...(accountWide ? {} : roles), source: "user" as const },
+  };
 }

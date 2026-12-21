@@ -10,7 +10,8 @@ import {
   type SkillSource,
   withoutRecruitingSkillCopies,
 } from "@rakazo/core";
-import { type PrismaClient, readSkillConversation } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import { readSkillConversation } from "@rakazo/domain/accounts";
 import { skillNameAtLocation } from "./agent-skills.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.js";
 import { parsePlaybook } from "./teaching-session.js";
@@ -122,11 +123,7 @@ export async function listAgentSkillRecords(
   if (conversation?.accountWide) return builtinRecords();
   const [rows, taught] = await Promise.all([
     prisma.agentSkill.findMany({
-      where: {
-        spaceId: owner.spaceId,
-        userId: owner.userId,
-        ...conversation?.publication,
-      },
+      where: conversation?.publication ?? { spaceId: owner.spaceId, userId: owner.userId },
       orderBy: [{ name: "asc" }, { id: "asc" }],
     }),
     owner.botId
