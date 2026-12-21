@@ -533,6 +533,21 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(await noticesNow()).toBe(beforeHard + 2);
     expect(await lastNotice()).toContain("re-read the full profile of 0 of these 1 people");
     expect((await recruiting.readOriginalExaGrades(prisma, roleId)).get("linkedin:/in/bo")).toEqual(boGrade);
+    // The judge answers one of two hard questions for a Strong person: the unanswered one is no
+    // evidence, so the sourced Strong finding and grade stay (P11).
+    const adaGrade = (await recruiting.readOriginalExaGrades(prisma, roleId)).get("linkedin:/in/ada");
+    expect(adaGrade).toMatchObject({ grade: "Strong" });
+    const oneHard = vi.fn(async (_state: Record<string, unknown>, questions: readonly { id: string }[]) =>
+      new Map(questions.filter((q) => q.id !== "rust")
+        .map((q) => [q.id, { level: "strong" as const, confidence: 0.9, against: 0, evidence: "Ran Kubernetes" }])));
+    await hardCheck(oneHard, "one-hard", ["linkedin:/in/ada"]);
+    expect(oneHard).toHaveBeenCalledTimes(1);
+    expect((await recruiting.readOriginalExaGrades(prisma, roleId)).get("linkedin:/in/ada")).toMatchObject({ grade: "Strong" });
+    const adaRust = ((await prisma.recruitingAssessment.findFirstOrThrow({
+      where: { roleId, candidateKey: "linkedin:/in/ada", requirementsRevision: latest.revision },
+    })).exaEvidence as { hardCriteria: { id: string; status: string; evidence: string }[] }).hardCriteria.find((f) => f.id === "rust");
+    expect(adaRust).toMatchObject({ status: "confirmed", evidence: "Ran Kubernetes" });
+    expect(await lastNotice()).toContain("an incomplete check left the saved grade unchanged");
 
     // A late quick result still belongs to the active request, even after criteria changed.
     await prisma.recruitingSearchRequest.updateMany({ where: { roleId }, data: { target: 20 } });

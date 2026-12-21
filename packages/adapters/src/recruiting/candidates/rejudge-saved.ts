@@ -343,7 +343,9 @@ export async function rejudgeSavedPeople(
       const answer = await judge.criteria!({ profile: String(person.item.text) }, [...questions, ...preferred], deps.signal)
         .catch(() => undefined);
       deps.signal?.throwIfAborted();
-      if (questions.some((q) => answer?.has(q.id))) reread.add(person.key);
+      // Replacing a saved grade needs a complete set of answers for its hard requirements.
+      if (!questions.every((q) => answer?.has(q.id))) return;
+      reread.add(person.key);
       return answer;
     },
   );
@@ -494,7 +496,7 @@ async function tellRole(
       text = `The re-check of ${candidateKeys.length} people under the role's current hard requirements finished: the judge re-read the full profile of ${judged} of these ${candidateKeys.length} people. Re-checked people, as saved in Results: ${JSON.stringify(
         candidateKeys.map((candidateKey) => ({
           candidateKey,
-          ...(reread.has(candidateKey) ? {} : { notReRead: "the judge returned no answer; the saved grade is unchanged" }),
+          ...(reread.has(candidateKey) ? {} : { notReRead: "an incomplete check left the saved grade unchanged" }),
           qualification: facts.candidates.get(candidateKey)?.state ?? "unknown",
           unconfirmedRequirements: facts.openRequirements.get(candidateKey) ?? [],
         })),
