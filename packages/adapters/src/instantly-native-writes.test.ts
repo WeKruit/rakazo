@@ -935,6 +935,14 @@ describe("reply sender checks before card creation", () => {
       }),
     );
     expect(rest.mock.calls).toEqual([["GET", "/accounts/team%40example.test"]]);
+    rest.mockResolvedValueOnce({ email: ORIGINAL.eaccount, status: 0, setup_pending: true });
+    await expect(
+      requireReplySendingMailboxReady(
+        prisma as never, rest,
+        { spaceId: "s", userId: "u", botId: "b", runId: "run-proof" } as never,
+        "source-proof", original, ORIGINAL.eaccount,
+      ),
+    ).rejects.toMatchObject({ code: "sender_not_ready", email: ORIGINAL.eaccount });
   });
   it("replies from an older one-off campaign's mailbox, made before every email had a role", async () => {
     // Audit 11-26: replying in the main chat to a one-off campaign's email failed

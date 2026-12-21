@@ -2448,7 +2448,7 @@ export class McpConnector implements ConnectorProvider {
       };
     } catch (error) {
       if (
-        error instanceof SendingMailboxError &&
+        (error instanceof SendingMailboxError || error instanceof MailReplySendingError) &&
         error.code === "sender_not_ready" &&
         error.email &&
         call.route?.resourceId &&

@@ -2058,7 +2058,7 @@ async function readEmail(rest: InstantlyRest, id: string) {
 }
 
 export class MailReplySendingError extends Error {
-  constructor(readonly code: MailReplyErrorCode) {
+  constructor(readonly code: MailReplyErrorCode, readonly email?: string) {
     super(code);
   }
 }
@@ -2139,7 +2139,7 @@ export async function requireReplySendingMailboxReady(
   } catch {
     throw new MailReplySendingError("sender_unavailable");
   }
-  if (!state.usable) throw new MailReplySendingError("sender_not_ready");
+  if (!state.usable) throw new MailReplySendingError("sender_not_ready", email);
   await context.reauthorize?.();
   return state;
 }
