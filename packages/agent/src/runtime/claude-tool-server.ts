@@ -170,13 +170,13 @@ export async function namedNotFound<T>(
   try {
     return await run();
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith("Resource not found")) {
+    if (error instanceof Error && error.message === "Resource not found") {
       const ids = Object.entries(args)
-        .filter(([key, value]) => /(Id|Key|_id|_uuid)s?$/.test(key) && value != null)
+        .filter(([key, value]) => /(Id|_id|_uuid|candidateKey|personKey)s?$/.test(key) && value != null)
         .map(([key, value]) => `${key} ${JSON.stringify(value)}`)
         .join(", ");
       const operation = typeof args.operation === "string" ? ` ${args.operation}` : "";
-      error.message = `Not found: ${name}${operation} named ${ids || "no id"}, and this account has no such record in this conversation's reach (an id that does not exist, was removed, or belongs to another account). Nothing was changed.`;
+      error.message = `Not found: ${name}${operation}${ids ? " named " + ids : ""}. Check the current scope and look up the record again before retrying.`;
     }
     throw error;
   }

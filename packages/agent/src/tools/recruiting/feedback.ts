@@ -5,7 +5,7 @@ import {
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, nativeRecruiterDeliveryKey, roleSourceNonce } from "@rakazo/db"
-import { readRoleDecisionPeople, RecruitingCalibrationRoundError, RecruitingConflictError, RecruitingSourceCheckError } from "@rakazo/domain/roles"
+import { readRoleDecisionPeople, RecruitingCalibrationRoundError, RecruitingConflictError } from "@rakazo/domain/roles";
 import { recordRecruitingInterviewOutcome } from "@rakazo/domain/interviews";
 import type { ZodError } from "zod";
 import { sanitizeConnectorError } from "@rakazo/adapters/modules/connector-safety";
@@ -55,44 +55,41 @@ export function feedbackTool(deps: RecruitingToolDeps): ActionToolDefinition {
       const turn = await loadTurn(deps, call);
       // An interview's outcome: the Interview page's same write (recordRecruitingInterviewOutcome).
       if (given.target === "interview") return recordInterviewFeedback(deps.prisma, turn, given);
-      let args = given;
-      let argsError: string | undefined;
+      const decision =
+        (given.target === "candidate" && CANDIDATE_DECISIONS.has(String(given.operation))) ||
+        (given.target === "round" && given.operation === "reject");
+      // Inference alone cannot authorize a disposition. No private lookup or write is needed.
+      if (decision && (given.intent as { basis?: string } | undefined)?.basis === "inferred")
+        return { status: "needs_clarification" };
       // Add the authorized role's records and verify the agent's selected candidate keys.
       const roleId = await recruitingFeedbackRole(deps.prisma, {
         activeRoleId: turn.thread.activeRecruitingRoleId,
         spaceId: turn.run.spaceId,
         userId: turn.run.userId,
-        args,
+        args: given,
       });
-      if (roleId) {
-        if (
-          args.target === "candidate" &&
-          Array.isArray(args.candidateKeys) &&
-          (!args.roleId || args.roleId === roleId)
-        ) {
-          await verifyRoleCrmDecisionKeys(
-            deps,
-            turn.actor,
-            roleId,
-            args.candidateKeys.filter((key): key is string => typeof key === "string"),
-            turn.context,
-          );
-        }
-        const filled = await filledRecruitingFeedbackArgs(deps.prisma, turn.actor, roleId, args);
-        args = filled.args;
-        argsError = filled.error;
+      if (!roleId)
+        throw new Error("Use recruiting_candidates roles to find the roleId for this feedback.");
+      if (
+        given.target === "candidate" &&
+        Array.isArray(given.candidateKeys) &&
+        (!given.roleId || given.roleId === roleId)
+      ) {
+        await verifyRoleCrmDecisionKeys(
+          deps,
+          turn.actor,
+          roleId,
+          given.candidateKeys.filter((key): key is string => typeof key === "string"),
+          turn.context,
+        );
       }
+      const { args, error: argsError } = await filledRecruitingFeedbackArgs(deps.prisma, turn.actor, roleId, given);
       if (argsError) throw new Error(argsError);
       // A hold, pass or resume is the recruiter's decision on people: its record and receipt
       // commit together (executeNativeRecruitingCandidateDecision).
-      const decision =
-        (args.target === "candidate" && CANDIDATE_DECISIONS.has(String(args.operation))) ||
-        (args.target === "round" && args.operation === "reject");
       if (decision) {
         const parsed = RecruitingFeedbackInputSchema.safeParse(args);
         if (!parsed.success) throw new Error(recruitingFeedbackInputError(parsed.error));
-        // An inferred decision is not the recruiter's; it is not recorded.
-        if (parsed.data.intent.basis === "inferred") return { status: "needs_clarification" };
       }
       const save = async (effect: { effectId: string; request: unknown }): Promise<ToolOutput> => {
         try {
@@ -169,9 +166,9 @@ const FEEDBACK_NOT_SAVED = "Not recorded: nothing was saved.";
  */
 export function feedbackSaveRefused(error: Error): string {
   const fix =
-    error instanceof RecruitingSourceCheckError
+    error.message && error.message !== "Resource not found"
       ? error.message
-      : "A decision is saved by the role's own conversation (Kruit hands it there), for people saved on that role, with sourceRefs only from references this conversation's tools returned (or none).";
+      : "Use recruiting_candidates roles to find the roleId for Kruit, and resolve to check candidate keys on that role. Use only sourceRefs returned in this conversation or omit them.";
   return `${FEEDBACK_NOT_SAVED} ${fix}`;
 }
 
@@ -192,15 +189,10 @@ export async function recruitingFeedbackRole(
 ): Promise<string | undefined> {
   if (input.activeRoleId) return input.activeRoleId;
   if (typeof input.args.roleId !== "string" || !input.args.roleId.trim()) return undefined;
-  // Filling is a convenience: when the role can't be read, the call goes on as written.
-  const role = await Promise.resolve()
-    .then(() =>
-      prisma.recruitingRole.findFirst({
-        where: { id: input.args.roleId as string, spaceId: input.spaceId, userId: input.userId },
-        select: { id: true },
-      }),
-    )
-    .catch(() => null);
+  const role = await prisma.recruitingRole.findFirst({
+    where: { id: input.args.roleId, spaceId: input.spaceId, userId: input.userId },
+    select: { id: true },
+  });
   return role?.id;
 }
 
@@ -218,6 +210,8 @@ export async function filledRecruitingFeedbackArgs(
   args: Record<string, unknown>,
 ): Promise<{ args: Record<string, unknown>; error?: string }> {
   const filled: Record<string, unknown> = { ...args };
+  if (filled.roleId && filled.roleId !== roleId)
+    return { args, error: "The supplied roleId differs from this role. Use Kruit to route feedback to the selected role." };
   // Only a preference has expectedRevision; on role, round or candidate feedback it is the role's
   // revision misnamed. fosp x5 11-20 (1ae3a9c3): three identical calls refused for it, no marks.
   if (filled.target !== "preference" && "expectedRevision" in filled) {
@@ -281,12 +275,19 @@ export async function filledRecruitingFeedbackArgs(
   const given = Array.isArray(filled.candidateKeys) ? filled.candidateKeys : [];
   const keys = given.map((key) => (typeof key === "string" ? savedCandidateKeyForm(key) : key));
   const strings = keys.filter((key): key is string => typeof key === "string");
-  const saved = new Set(
-    (await readRoleDecisionPeople(prisma, actor, roleId, strings)).map((p) => p.requestedKey),
+  const saved = new Map(
+    (await readRoleDecisionPeople(prisma, actor, roleId, strings)).map((p) => [p.requestedKey, p.revision]),
   );
   const unknown = given.filter((_, index) => !saved.has(keys[index] as string));
-  if (keys.length && !unknown.length)
-    return { args: { ...filled, candidateKeys: [...new Set(strings)] } };
+  if (keys.length && !unknown.length) {
+    const candidateKeys = [...new Set(strings)];
+    if (CANDIDATE_DECISIONS.has(String(filled.operation)) && filled.candidateRevisions === undefined)
+      filled.candidateRevisions = candidateKeys.map(candidateKey => ({
+        candidateKey,
+        expectedRevision: saved.get(candidateKey),
+      }));
+    return { args: { ...filled, candidateKeys } };
+  }
   const round = await prisma.recruitingCalibrationRound.findFirst({
     where: { roleId },
     orderBy: { round: "desc" },

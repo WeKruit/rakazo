@@ -14,7 +14,16 @@ function surface() {
 }
 
 describe("tool snapshot", () => {
-  it("matches the #2651 tool contract", () => {
+  it("exposes a distinct name and instructions for each tool", () => {
+    const tools = surface();
+    expect(new Set(tools.map((t) => t.name)).size).toBe(tools.length);
+    for (const { name, description } of tools) {
+      expect(name.trim()).not.toBe("");
+      expect(description?.trim(), name).toBeTruthy();
+    }
+  });
+
+  it("matches the reviewed tool contract", () => {
     const saved = JSON.parse(readFileSync(snapshotPath, "utf8")) as unknown;
     expect(surface()).toEqual(saved);
   });

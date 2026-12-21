@@ -1,4 +1,6 @@
 import { RecruitingFeedbackInputSchema } from "@rakazo/contracts";
+import { recruitingToolText } from "@rakazo/agent/tools/recruiting/definition";
+import { parseConnectorToolArgs } from "./lazy-tool-catalog.js";
 import { IsolationError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -49,6 +51,22 @@ function prisma() {
 const intent = { basis: "direct", quote: "Jane 和 Sam 不太合适，多找带过 50 人团队的。" };
 
 describe("recruiting_feedback arguments", () => {
+  it("admits a scoped decision through the tool and validates the enriched write without replacing explicit revisions", async () => {
+    const schema = JSON.parse(JSON.stringify(recruitingToolText("recruiting_feedback").parameters));
+    const candidateKey = people[0]!.candidateKey;
+    const input = parseConnectorToolArgs(schema, { operation: "pass", candidateKeys: [candidateKey], intent });
+    expect(input.target).toBe("candidate");
+    expect(RecruitingFeedbackInputSchema.safeParse(input).success).toBe(false);
+    const { args } = await filledRecruitingFeedbackArgs(prisma(), "role-1", input);
+    expect(RecruitingFeedbackInputSchema.parse(args)).toMatchObject({
+      roleId: "role-1", expectedRoleRevision: 4, summary: intent.quote, sourceRefs: [],
+      candidateRevisions: [{ candidateKey, expectedRevision: 0 }],
+    });
+    const stale = { ...input, expectedRoleRevision: 2, candidateRevisions: [{ candidateKey, expectedRevision: 9 }] };
+    expect((await filledRecruitingFeedbackArgs(prisma(), "role-1", stale)).args).toMatchObject(stale);
+    expect((await filledRecruitingFeedbackArgs(prisma(), "role-1", { ...input, roleId: "role-2" })).error).toMatch(/role/);
+  });
+
   it("fills feedback from Kruit's conversation for the recruiter's own role it names", async () => {
     // Branch fd5e4705 (st4): six main-chat calls were refused for a missing role revision.
     const findFirst = vi.fn(async (query: { where: { id: string; userId: string } }) =>
@@ -230,6 +248,9 @@ describe("feedbackSaveRefused", () => {
   it("names every field to check when the refusal gives no reason", () => {
     const text = feedbackSaveRefused(new IsolationError());
     expect(text).toContain("sourceRefs");
+    expect(text).toContain("roleId");
+    expect(text).toContain("resolve");
     expect(text).not.toContain("Resource not found");
+    expect(feedbackSaveRefused(new IsolationError("Reload the saved person."))).toContain("Reload the saved person.");
   });
 });

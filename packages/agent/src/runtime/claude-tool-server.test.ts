@@ -930,12 +930,17 @@ describe("listenClaudeTools reconnects", () => {
 
 describe("namedNotFound", () => {
   it("names the tool, operation and ids of a bare not-found refusal, and leaves others as they are", async () => {
-    const bare = namedNotFound("recruiting_notes", { operation: "list", candidateKey: "linkedin:/in/x", text: "hi" }, async () => {
-      throw new Error("Resource not found This is not an outage.");
+    const bare = namedNotFound("recruiting_notes", { operation: "list", candidateKey: "linkedin:/in/x", apiKey: "private", text: "hi" }, async () => {
+      throw new Error("Resource not found");
     });
     await expect(bare).rejects.toThrow(
       'Not found: recruiting_notes list named candidateKey "linkedin:/in/x"',
     );
+    await expect(bare).rejects.not.toThrow(/private|Nothing was changed/);
+    const reason = "Resource not found in this page. Reload the selected row.";
+    await expect(namedNotFound("read", {}, async () => {
+      throw new Error(reason);
+    })).rejects.toThrow(reason);
     const named = namedNotFound("send_email", {}, async () => {
       throw new Error("Nothing was sent: no recipients.");
     });

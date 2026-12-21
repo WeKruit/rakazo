@@ -2,9 +2,11 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
 import { recruitingToolText } from "@rakazo/agent/tools/recruiting/definition";
 import { createToolSearch } from "@rakazo/agent/runtime/tool-search";
+import { builtinAgentTools } from "./builtin-tools.js";
 import {
   assertConnectorToolArgs,
   parseConnectorToolArgs,
+  operationParameterVariants,
   catalogEntries,
   catalogGroupLabel,
   DIRECT_TOOL_LIMIT,
@@ -18,6 +20,33 @@ import {
   uniquifyInstalledToolName,
 } from "./lazy-tool-catalog.js";
 
+it("advertises every declared operation to the model, including enum and non-strict variants", () => {
+  for (const tool of builtinAgentTools) {
+    const schema = tool.inputSchema;
+    const branches = schema.oneOf ?? schema.anyOf;
+    if (!Array.isArray(branches)) continue;
+    const declared = branches.flatMap(branch => {
+      const op = branch.properties?.operation;
+      return op?.enum ?? (op?.const ? [op.const] : []);
+    });
+    if (!declared.length) continue;
+    const operations = operationParameterVariants(schema);
+    expect(operations.map(op => op.name), tool.name).toEqual(declared);
+    const { description } = recruitingToolText(tool.name);
+    for (const op of operations) expect(description).toContain(op.signature);
+  }
+});
+
+it("distinguishes a role card selection from a page display flag in instructions and diagnostics", () => {
+  const { description, parameters } = recruitingToolText("recruiting_candidates");
+  expect(description).toMatch(/roles\([^)]*show\?:string\[1\.\.10\]/);
+  expect(description).toMatch(/list\([^)]*show\?:boolean/);
+  const schema = JSON.parse(JSON.stringify(parameters));
+  const call = { operation: "roles", show: ["role-a", "role-b"] };
+  expect(parseConnectorToolArgs(schema, call)).toEqual(call);
+  expect(() => parseConnectorToolArgs(schema, { ...call, show: true })).toThrow("show?:string[1..10]");
+});
+
 it("offers no separate search-target operation, and reports misplaced fields before execution", () => {
   // A request's target travels as searchTarget on the people-search dispatch (user decision 2026-12-06).
   const { description, parameters } = recruitingToolText("recruiting_research");
@@ -26,11 +55,11 @@ it("offers no separate search-target operation, and reports misplaced fields bef
   expect(() => assertConnectorToolArgs(schema, { operation: "set_search_target", asked: 1, initialBudget: null }))
     .toThrow();
   expect(() => assertConnectorToolArgs(schema, { operation: "save_search", expectedRoleRevision: 2, roleId: "other" }))
-    .toThrow(/Expected save_search\(expectedRoleRevision\)/);
+    .toThrow(/Expected save_search\(expectedRoleRevision:integer\)/);
   expect(() => assertConnectorToolArgs(schema, { operation: "save_search", expectedRoleRevision: 2 })).not.toThrow();
 });
 
-it("names the missing field of the variant a call chose, when the union is keyed by another field", () => {
+it("lets the server supply missing source references but still diagnoses missing intent", () => {
   // Stage 12-16: a hold on a forwarded turn came back only as "✖ Invalid input", twice, and was
   // never saved; the call had left out sourceRefs.
   const schema = JSON.parse(JSON.stringify(recruitingToolText("recruiting_feedback").parameters));
@@ -44,7 +73,9 @@ it("names the missing field of the variant a call chose, when the union is keyed
     candidateRevisions: [{ candidateKey: "contact:mira@example.com", expectedRevision: 0 }],
     expectedRoleRevision: 1,
   };
-  expect(() => assertConnectorToolArgs(schema, hold)).toThrow(/sourceRefs/);
+  expect(parseConnectorToolArgs(schema, hold)).toEqual(hold);
+  const { intent: _intent, ...missing } = hold;
+  expect(() => assertConnectorToolArgs(schema, missing)).toThrow(/intent/);
 });
 
 it("accepts a call that left out a union key only one variant can have", () => {

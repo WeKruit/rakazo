@@ -152,21 +152,46 @@ export function searchCatalog(
   return { tools };
 }
 
+type OperationField = {
+  $ref?: string;
+  const?: unknown;
+  enum?: unknown[];
+  type?: string;
+  items?: OperationField;
+  minItems?: number;
+  maxItems?: number;
+};
+
+function fieldShape(field: OperationField, schema: Record<string, unknown>): string {
+  const value = field.$ref ? localSchemaReference(schema, field.$ref) as OperationField | undefined : field;
+  if (!value) return "";
+  if ("const" in value) return "=" + JSON.stringify(value.const);
+  if (value.type === "array") {
+    const range = value.minItems != null || value.maxItems != null
+      ? `${value.minItems ?? 0}..${value.maxItems ?? ""}` : "";
+    return `:${value.items?.type ?? ""}[${range}]`;
+  }
+  return typeof value.type === "string" ? ":" + value.type : "";
+}
+
 /** The SDK can flatten a root union into a single list of inputs. Preserve the
  * selected operation's field contract for its model-facing description and errors. */
 export function operationParameterVariants(schema: Record<string, unknown>) {
   const variants = schema.oneOf ?? schema.anyOf;
   if (!Array.isArray(variants)) return [];
   return variants.flatMap((variant: {
-    properties?: Record<string, { const?: unknown }>;
+    properties?: Record<string, OperationField>;
     required?: string[];
     additionalProperties?: boolean;
   } | null) => {
-    const name = variant?.properties?.operation?.const;
-    if (!variant || typeof name !== "string" || variant.additionalProperties !== false) return [];
-    const fields = Object.keys(variant.properties!).filter(key => key !== "operation");
-    const signature = fields.map(key => variant.required?.includes(key) ? key : key + "?").join(", ");
-    return [{ name, signature: name + "(" + signature + ")", variant }];
+    const fields = variant?.properties;
+    if (!variant || !fields?.operation) return [];
+    const names = fields.operation.enum ?? [fields.operation.const];
+    const signature = Object.entries(fields)
+      .filter(([key]) => key !== "operation")
+      .map(([key, field]) => key + (variant.required?.includes(key) ? "" : "?") + fieldShape(field, schema))
+      .join(", ");
+    return names.flatMap(name => typeof name === "string" ? [{ name, signature: name + "(" + signature + ")", variant }] : []);
   });
 }
 
@@ -259,7 +284,11 @@ export function parseConnectorToolArgs(
   )
     parsed = schema.safeParse(withoutKeys(args, parsed.error.issues));
   if (!parsed.success) {
-    const match = operationParameterVariants(inputSchema).filter(item => item.name === args.operation);
+    // Diagnostics must not preempt the union-key inference below (e.g. an omitted target).
+    const match = operationParameterVariants(inputSchema).filter(item =>
+      item.name === args.operation && item.variant.additionalProperties === false &&
+      Object.keys(fixedValues(item.variant)).every(key => key in args),
+    );
     if (match.length === 1) {
       const { signature, variant } = match[0]!;
       const selected = z.fromJSONSchema({ ...variant, $defs: inputSchema.$defs } as never).safeParse(args);
