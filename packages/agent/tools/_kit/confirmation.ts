@@ -98,10 +98,16 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
         idempotencyKey: effectKey(call.invocationId),
         request: send.request,
       });
-      const approved = async () => ({
-        kind: "confirmed" as const, effectId: claimed.effectId,
-        request: await approvedEffectRequest(deps.prisma, scope, claimed.effectId),
-      });
+      const outcome = async (): Promise<ConfirmationDecision> => {
+        const saved = storedOutcome(await deps.effects.outcome(claimed.effectId, toolName), toolName);
+        if ("result" in saved) return { kind: "settled", result: saved.result };
+        throw new Error(`The ${toolName} outcome could not be verified.`);
+      };
+      const approved = async (): Promise<ConfirmationDecision> => {
+        const request = await approvedEffectRequest(deps.prisma, scope, claimed.effectId);
+        // Another worker may already have used the approval.
+        return request === undefined ? outcome() : { kind: "confirmed", effectId: claimed.effectId, request };
+      };
       if (claimed.duplicate) {
         const stored = storedOutcome(claimed.duplicate, toolName);
         if ("result" in stored) return { kind: "settled", result: stored.result };
@@ -121,10 +127,7 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
           return queuedDecision(claimed.effectId);
         if (stored.open === "intended")
           return { kind: "card", effectId: claimed.effectId, result: cardResult(claimed.effectId) };
-        const unknown = await deps.effects.outcome(claimed.effectId, toolName);
-        const settled = storedOutcome(unknown, toolName);
-        if ("result" in settled) return { kind: "settled", result: settled.result };
-        throw new Error(`The ${toolName} outcome could not be verified.`);
+        return outcome();
       }
 
       // The recruiter chose, on an earlier card, to let this role send this kind without one.

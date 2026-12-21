@@ -8,12 +8,12 @@ export async function approvedEffectRequest(
   prisma: EffectStore,
   { spaceId, userId, threadId }: { spaceId: string; userId: string; threadId: string },
   id: string,
-): Promise<JsonValue> {
+): Promise<JsonValue | undefined> {
   const effect = await prisma.externalEffect.findUniqueOrThrow({
-    where: { id, spaceId, status: "approved", run: { userId, threadId } },
-    select: { request: true },
+    where: { id, spaceId, run: { userId, threadId } },
+    select: { status: true, request: true },
   });
-  return effect.request as JsonValue;
+  return effect.status === "approved" ? effect.request as JsonValue : undefined;
 }
 
 export type ExternalEffectStore = {

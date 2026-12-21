@@ -1705,18 +1705,35 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     await expect(effects.claim(input)).resolves.toMatchObject({ duplicate: { status: "completed", result: { sent: true } } });
   });
 
-  it("reads the approved version only from the originating conversation", async () => {
+  it("reads the edited approval in its conversation and accepts a concurrent winner's receipt", async () => {
     const ledger = createEffectLedger(p);
+    const current = await run();
+    const invocationId = randomUUID();
     const { effectId } = await ledger.claim({
-      scope, runId: (await run()).id, kind: "send_message",
-      idempotencyKey: effectKey(randomUUID()), request: { body: "draft" },
+      scope, runId: current.id, kind: "send_message",
+      idempotencyKey: effectKey(invocationId), request: { body: "draft" },
     });
-    await expect(approvedEffectRequest(p, scope, effectId)).rejects.toThrow();
+    await expect(approvedEffectRequest(p, scope, effectId)).resolves.toBeUndefined();
     await p.externalEffect.update({
       where: { id: effectId }, data: { status: "approved", request: { body: "edited" } },
     });
     await expect(approvedEffectRequest(p, scope, effectId)).resolves.toEqual({ body: "edited" });
     await expect(approvedEffectRequest(p, { ...scope, threadId: randomUUID() }, effectId)).rejects.toThrow();
+    const effects: typeof ledger = {
+      ...ledger,
+      async claim(input) {
+        const row = await ledger.claim(input);
+        expect(row.duplicate?.status).toBe("approved");
+        await ledger.begin(effectId, "approved");
+        await ledger.complete(effectId, "succeeded", { sent: true });
+        return row;
+      },
+    };
+    const confirmation = createSendConfirmation({ prisma: p, effects });
+    await expect(confirmation.decide({
+      call: { ...call({ effects, confirmation }, current.id), invocationId }, toolName: "send_message",
+      send: { request: REQUEST, card: { title: "Confirm", recipients: [REQUEST.to], content: REQUEST.body } },
+    })).resolves.toEqual({ kind: "settled", result: { sent: true } });
   });
 
   it("a provider answer that arrives after another caller stored unknown is kept", async () => {
