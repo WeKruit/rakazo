@@ -1738,11 +1738,19 @@ export function mergeRecruitingRoleUpdate(
           ...kept.rules.flatMap((rule) => {
             const item = criteria.find((candidate) => candidate.id === rule.criterionId);
             if (!item) return [];
-            // A rule whose source the update dropped cites what its requirement now cites
-            // (staging 11-27: a changed requirement's rule still named the replaced source, and
-            // the update was refused three times).
-            const moved = rule.sourceRefIds.some((id) => !held.has(id)) ? cited(item) : null;
-            const next = moved ? { ...rule, ...moved } : rule;
+            // A sibling may still cite the old evidence. Only this requirement's own
+            // replaced sources move with it. Independent brief evidence stays in place.
+            const previous = upserts.has(item.id)
+              ? saved.criteria.find((candidate) => candidate.id === item.id)
+              : undefined;
+            const retained = rule.sourceRefIds.filter((id) =>
+              held.has(id) && (!previous?.sourceRefs.some((ref) => ref.id === id) ||
+                item.sourceRefs.some((ref) => ref.id === id)),
+            );
+            const moved = retained.length < rule.sourceRefIds.length ? cited(item) : null;
+            const next = moved
+              ? { ...rule, origin: moved.origin, sourceRefIds: [...new Set([...moved.sourceRefIds, ...retained])] }
+              : rule;
             // A requirement this update made a must-have rejects from now on.
             return upserts.has(item.id) && item.priority === "hard" && next.origin !== "inferred"
               ? [{ ...next, effect: "reject" as const }]
@@ -2831,11 +2839,20 @@ const looseArray = (value: unknown): unknown[] => (Array.isArray(value) ? value 
 export async function fillRecruitingRoleArgs(
   prisma: PrismaClient,
   actor: Actor,
-  context: { threadId: string },
+  context: {
+    threadId: string;
+    run?: { id: string; botId: string; threadId: string; sourceMessageId: string | null };
+    currentMessageId?: string;
+  },
   args: LooseRecord,
 ): Promise<LooseRecord> {
   if (args.operation !== "update" && args.operation !== "revise") return args;
   const ids = new Set<string>();
+  const earlier = new Map<string, string>();
+  const excerptKey = (sourceId: unknown, messageId: string) => JSON.stringify([sourceId, messageId]);
+  const messageOf = (record: LooseRecord) =>
+    looseRecord(record.anchor) && record.anchor.kind === "message" &&
+    typeof record.anchor.messageId === "string" ? record.anchor.messageId : null;
   const artifactOf = (value: unknown) => {
     const anchor = looseRecord(value) ? value.anchor : undefined;
     return looseRecord(anchor) &&
@@ -2850,6 +2867,9 @@ export async function fillRecruitingRoleArgs(
     else if (looseRecord(value)) {
       const id = artifactOf(value);
       if (id) ids.add(id);
+      const messageId = messageOf(value);
+      if (context.run && messageId && messageId !== context.currentMessageId)
+        earlier.set(excerptKey(value.id, messageId), messageId);
       Object.values(value).forEach(collect);
     }
   };
@@ -2894,12 +2914,24 @@ export async function fillRecruitingRoleArgs(
         readAt: payload.data.readAt,
       });
   }
+  const excerpts = new Map<string, LooseRecord>();
+  const prior = new Map<string, LooseRecord>();
   const fill = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(fill);
     if (!looseRecord(value)) return value;
     const record = Object.fromEntries(
       Object.entries(value).map(([key, item]) => [key, fill(item)]),
     );
+    const messageId = messageOf(value);
+    if (context.run && messageId && messageId !== context.currentMessageId) {
+      const excerpt = excerpts.get(excerptKey(record.id, messageId));
+      if (excerpt) return excerpt;
+      const source = prior.get(messageId);
+      if (!source)
+        throw new RecruitingSourceCheckError(String(record.id),
+          "Use a message already read for this role, or omit messageId to cite the current request.");
+      return { ...source, id: record.id, kind: record.kind };
+    }
     const cited = artifactOf(value);
     // Staging 11-26: one of two citations of the same PDF had a letter added to its id, and the
     // whole save was refused. An id that is no file of this person, in a save that cites exactly
@@ -2925,8 +2957,8 @@ export async function fillRecruitingRoleArgs(
     const kept = savedReadAt.get(`${String(record.id)}\u0000${id}`);
     return { ...filled, readAt: kept ?? new Date().toISOString() };
   };
-  const saved =
-    args.operation === "update" && thread?.activeRecruitingRoleId
+  const revision =
+    (args.operation === "update" || earlier.size) && thread?.activeRecruitingRoleId
       ? await prisma.recruitingRole
           .findFirst({
             where: {
@@ -2945,16 +2977,43 @@ export async function fillRecruitingRoleArgs(
               : null,
           )
       : null;
+  // Full revisions can reuse an excerpt without inheriting the old requirements or rules.
+  const saved = args.operation === "update" ? revision : null;
   const savedReadAt = new Map<string, string>();
-  for (const source of [
-    ...looseArray(saved?.sourceRefs),
-    ...looseArray(saved?.criteria).flatMap((criterion) =>
+  const previousSources = [
+    ...looseArray(revision?.sourceRefs),
+    ...looseArray(revision?.criteria).flatMap((criterion) =>
       looseRecord(criterion) ? looseArray(criterion.sourceRefs) : [],
     ),
-  ]) {
+  ];
+  for (const source of previousSources) {
+    if (looseRecord(source)) {
+      const id = messageOf(source);
+      if (id && source.readState === "read" && source.quote) {
+        const key = excerptKey(source.id, id);
+        if (earlier.delete(key)) excerpts.set(key, source);
+      }
+    }
     const file = artifactOf(source);
-    if (file && looseRecord(source) && typeof source.readAt === "string")
+    if (saved && file && looseRecord(source) && typeof source.readAt === "string")
       savedReadAt.set(`${String(source.id)}\u0000${file}`, source.readAt);
+  }
+  if (context.run && earlier.size) {
+    const { run } = context;
+    if (!thread || run.threadId !== context.threadId) throw new IsolationError();
+    const pending = new Set(earlier.values());
+    const admitted = run.sourceMessageId && pending.has(run.sourceMessageId)
+      ? await prisma.message.findMany({
+          where: { id: run.sourceMessageId, threadId: run.threadId }, include: humanMessageInclude,
+        })
+      : [];
+    if ([...pending].some((id) => id !== run.sourceMessageId))
+      admitted.push(...await absorbedRecruiterMessages(prisma, run));
+    for (const msg of admitted) {
+      if (!pending.has(msg.id) || !isNativeHumanMessage(msg)) continue;
+      const block = MessageBlockSchema.array().parse(msg.blocks).find((b) => b.kind === "text");
+      if (block?.text.trim()) prior.set(msg.id, { ...humanMessageSource(msg), quote: block.text.trim() });
+    }
   }
   const filled = fill(args) as LooseRecord;
   if (
@@ -2965,12 +3024,7 @@ export async function fillRecruitingRoleArgs(
   // One source ID names one reference. A reused ID on a different reference (another quote) gets
   // a fresh ID instead of failing the save; citations by the old ID keep the first reference.
   const byId = new Map<string, string>();
-  for (const source of [
-    ...looseArray(saved?.sourceRefs),
-    ...looseArray(saved?.criteria).flatMap((criterion) =>
-      looseRecord(criterion) ? looseArray(criterion.sourceRefs) : [],
-    ),
-  ])
+  for (const source of saved ? previousSources : [])
     if (looseRecord(source) && typeof source.id === "string")
       byId.set(source.id, stableJsonValue(source));
   const distinct = (references: unknown) =>

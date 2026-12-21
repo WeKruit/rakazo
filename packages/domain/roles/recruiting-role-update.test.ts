@@ -42,6 +42,33 @@ const current = {
 const intent = { basis: "direct" as const, quote: "Make Kafka required" };
 
 describe("partial recruiting role update", () => {
+  it("rebinds an edited rule even when a sibling still uses the old evidence", () => {
+    const shared = source("shared", "Go and Kafka");
+    const saved = {
+      ...current,
+      revision: {
+        ...current.revision,
+        criteria: current.revision.criteria.map((item) => ({ ...item, sourceRefs: [shared] })),
+        brief: {
+          fields: [], searchFilters: [], questions: [],
+          rules: current.revision.criteria.map((c) => ({
+            criterionId: c.id, origin: "jd" as const,
+            effect: c.priority === "hard" ? "reject" as const : "flag" as const,
+            sourceRefIds: c.id === "kafka" ? [shared.id, "jd"] : [shared.id],
+          })),
+        },
+      },
+    };
+    const merged = mergeRecruitingRoleUpdate(saved, {
+      operation: "update", roleId: "role", expectedRevision: 3, intent,
+      criteria: { upsert: [criterion("kafka", "hard", "Kafka streaming")] },
+    });
+    expect(merged.brief?.rules).toEqual([
+      { criterionId: "go", origin: "jd", effect: "reject", sourceRefIds: ["shared"] },
+      { criterionId: "kafka", origin: "user_instruction", effect: "reject", sourceRefIds: ["kafka-source", "jd"] },
+    ]);
+  });
+
   it("retains the saved verification method when the role is renamed or its notes change", () => {
     const saved = {
       ...current,

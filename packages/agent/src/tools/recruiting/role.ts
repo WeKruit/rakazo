@@ -27,15 +27,16 @@ export async function filledRoleArgs(
   given: Record<string, unknown>,
   now = new Date().toISOString(),
 ): Promise<{ args: Record<string, unknown>; asPreference: string[] }> {
-  const normalized = normalizeRecruitingRoleArgs(
-    given,
-    now,
-    await runMessageCitation(deps.prisma, turn.turnMessage?.id ?? turn.run.sourceMessageId, turn.turnMessage),
+  const current = await runMessageCitation(
+    deps.prisma, turn.turnMessage?.id ?? turn.run.sourceMessageId, turn.turnMessage,
   );
+  const normalized = normalizeRecruitingRoleArgs(given, now, current);
   if (normalized.operation === "read") return { args: normalized, asPreference: [] };
   const { args, asPreference } = keepOnlyStressedMustHaves(normalized);
   return {
-    args: await fillRecruitingRoleArgs(deps.prisma, turn.actor, { threadId: turn.thread.id }, args),
+    args: await fillRecruitingRoleArgs(deps.prisma, turn.actor, {
+      threadId: turn.thread.id, run: turn.run, currentMessageId: current?.anchor.messageId,
+    }, args),
     asPreference,
   };
 }

@@ -93,11 +93,10 @@ function repairSourceRef(
   const sha256 = text(file.sha256) ?? text(anchor.sha256);
   const id = text(value.id) ?? `source-${index + 1}`;
   const cites = anchor.kind === "message" || (!!messageId && !artifactId);
-  // The model is not shown message ids: a message citation records the message the run acts for.
-  // Without that message yet (the schema pass before the executor), its shape is kept for it.
-  // The model's kind is kept: it marks the recruiter's own words (recruiter_verified) apart from a
-  // job post pasted in the same message (original_material), which decides what stays a must-have.
-  if (cites && turnRef)
+  // Expand the current-message shorthand only. Earlier references are resolved from
+  // the role's own evidence or consumed inputs by fillRecruitingRoleArgs.
+  if (cites && turnRef && (!messageId || messageId === "current" || messageId === "unknown" ||
+      (object(turnRef.anchor) && turnRef.anchor.messageId === messageId)))
     return SOURCE_KINDS.includes(String(value.kind))
       ? { ...turnRef, id: text(value.id) ?? `message-${String(value.kind)}`, kind: value.kind }
       : { ...turnRef, id };
@@ -142,7 +141,7 @@ function currentMessageSourceRef(
       }
     | null
     | undefined,
-): Record<string, unknown> | undefined {
+) {
   if (message?.role !== "user" || message.botId !== null) return undefined;
   const blockIndex = message.blocks.findIndex(
     (block) => block.kind === "text" && block.text.trim().length > 0,
@@ -171,7 +170,7 @@ export async function runMessageCitation(
   prisma: PrismaClient,
   sourceMessageId: string | null,
   turnMessage?: Parameters<typeof currentMessageSourceRef>[0],
-): Promise<Record<string, unknown> | undefined> {
+): Promise<ReturnType<typeof currentMessageSourceRef>> {
   const load = (id: string) =>
     prisma.message.findUnique({
       where: { id },
@@ -216,8 +215,7 @@ export function repairSourceRefs(
  * regenerated brief: a read carries only its operation; a read human-message reference without
  * readAt gets the call time (message reads have no receipt time); brief lists written next to
  * the brief move into it, and role lists written inside it move out. A criterion left without a
- * citation cites the role's first source, or else the person's current message (turnRef). The model
- * is not shown message ids, so every message citation is the run's own message (turnRef).
+ * citation cites the role's first source, or else the person's current message (turnRef).
  */
 export function normalizeRecruitingRoleArgs(
   args: Record<string, unknown>,

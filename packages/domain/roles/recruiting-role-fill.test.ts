@@ -61,6 +61,31 @@ const criterion = (id: string, priority: "hard" | "preferred", sourceRefs: unkno
 const context = { threadId: "thread-1" };
 
 describe("fillRecruitingRoleArgs", () => {
+  it("uses the exact saved excerpt without restoring dropped requirements on a full revision", async () => {
+    const db = prisma({ activeRoleId: "role-1" }) as unknown as {
+      recruitingRole: { findFirst: () => Promise<unknown> };
+      recruitingRoleRevision: { findUnique: () => Promise<unknown> };
+    };
+    const excerpt = (id: string, quote: string) => ({
+      id, quote, kind: "original_material", readState: "read", readAt: receipt.readAt,
+      anchor: { kind: "message", messageId: "previous", locator: "blocks[0].text" },
+    });
+    const a = excerpt("one", "Go"), b = excerpt("two", "Kafka");
+    db.recruitingRole.findFirst = async () => ({ currentRevisionId: "rev-2" });
+    db.recruitingRoleRevision.findUnique = async () => ({
+      sourceRefs: [], criteria: [criterion("a", "hard", [a]), criterion("b", "hard", [b])],
+    });
+    const run = { id: "run", threadId: context.threadId, sourceMessageId: "new", botId: "bot" };
+    const revised = await fillRecruitingRoleArgs(db as never, actor, { ...context, run }, {
+      operation: "revise", criteria: [criterion("a", "hard", [{ ...a, quote: "wrong" }])],
+      brief: { rules: [] },
+    });
+    expect(revised).toMatchObject({
+      criteria: [{ id: "a", sourceRefs: [a] }],
+      brief: { rules: [{ criterionId: "a", sourceRefIds: ["one"] }] },
+    });
+  });
+
   it("takes a read page's fingerprint, locator, url and time from the server's own records", async () => {
     const args = { operation: "revise", sourceRefs: [jd], criteria: [] };
     const filled = await fillRecruitingRoleArgs(prisma(), actor, context, args);

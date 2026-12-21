@@ -43,7 +43,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         criteria: { upsert: [{ id: "rust", priority: "hard", statement: "Rust experience",
           sourceRefs: [{ kind: "recruiter_verified", anchor: { kind: "message" } }] }] },
       };
-      const call = (promptMessageId: string) => tool.run(tool.prepareArguments!(input), {
+      const call = (promptMessageId: string, args: unknown = input) => tool.run(tool.prepareArguments!(args), {
         scope: { ...target, userId, botId, spaceId, sessionId: run.id, hideVendors: true },
         invocationId: promptMessageId, operationId: run.id, promptMessageId,
         signal: new AbortController().signal, progress: () => undefined,
@@ -59,7 +59,49 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       }));
       expect(saved.sourceRefs.some((s) => s.anchor.kind === "message" && s.anchor.messageId === next.id)).toBe(true);
       expect((await p.run.findUniqueOrThrow({ where: { id: run.id } })).sourceMessageId).toBe(first.id);
-      await expect(call((await message(change, threadId)).id)).rejects.toThrow(/conversation/);
+      const foreign = await message(change, threadId);
+      await expect(call(foreign.id)).rejects.toThrow(/conversation/);
+      const addition = "Go is required too.";
+      const extra = await message(addition);
+      const both = {
+        ...input,
+        expectedRevision: saved.revision,
+        intent: { basis: "direct", quote: addition },
+        criteria: { upsert: [
+          { ...input.criteria.upsert[0], sourceRefs: saved.criteria[0]!.sourceRefs },
+          { id: "go", priority: "hard", statement: "Go experience",
+            sourceRefs: [{ kind: "recruiter_verified", anchor: { kind: "message" } }] },
+        ] },
+      };
+      await call(extra.id, both);
+      const combined = (await getRecruitingWorkspace(p, actor, target))!.revision;
+      expect(combined.criteria.map((c) => c.sourceRefs)).toMatchObject([
+        [ref], [{ anchor: { messageId: extra.id }, quote: addition }],
+      ]);
+      for (const item of combined.criteria) {
+        expect(combined.brief?.rules).toContainEqual(expect.objectContaining({
+          criterionId: item.id, effect: "reject", sourceRefIds: [item.sourceRefs[0]!.id],
+        }));
+      }
+      const later = await message("Please keep the remote option.");
+      const option = (messageId: string) => ({
+        ...input, expectedRevision: combined.revision,
+        intent: { basis: "direct", quote: "Please keep the remote option." },
+        criteria: { upsert: [{
+          id: "remote", statement: "Remote", priority: "preferred", sourceRefs: [{
+            id: "where", kind: "original_material", anchor: { kind: "message", messageId },
+            quote: "Do not trust this attribution",
+          }],
+        }] },
+      });
+      const unconsumed = await message("Not read by this run.");
+      for (const other of [foreign, unconsumed])
+        await expect(call(later.id, option(other.id))).rejects.toThrow(/already read/);
+      await call(later.id, option(first.id));
+      const final = (await getRecruitingWorkspace(p, actor, target))!.revision;
+      expect(final.criteria.find((item) => item.id === "remote")?.sourceRefs).toMatchObject([
+        { anchor: { messageId: first.id }, quote: "Remote is fine." },
+      ]);
     } finally {
       await p.messagingIdentity.deleteMany({ where: { address } });
       await p.organization.deleteMany({ where: { id: spaceId } });
