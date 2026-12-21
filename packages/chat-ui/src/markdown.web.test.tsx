@@ -667,3 +667,24 @@ describe("web markdown CJK emphasis", () => {
     expect(html).not.toContain("**");
   });
 });
+
+describe("web markdown line breaks", () => {
+  it("keeps single line breaks inside a paragraph, like the mobile renderer", () => {
+    const html = renderToStaticMarkup(
+      <ChatMarkdown>
+        {
+          "**From:** A\n**To:** B\n**Suggested subject:** C\n\n---\n\n第一段\n\n第二段  \n硬换行\n\n```\nx\ny\n```\n\n| a |\n| - |\n| b |\n\n行内 `co\nde`"
+        }
+      </ChatMarkdown>,
+    );
+    expect(html).toContain(
+      "<p><strong>From:</strong> A<br/>\n<strong>To:</strong> B<br/>\n<strong>Suggested subject:</strong> C</p>",
+    );
+    expect(html).toContain("<hr/>");
+    expect(html).toContain("<p>第一段</p>");
+    expect(html).toContain("<p>第二段<br/>\n硬换行</p>");
+    expect(html).toContain("x\ny\n</code></pre>");
+    expect(html).toContain('title="b">b</span></td>');
+    expect(html).toContain("<code>co de</code>");
+  });
+});

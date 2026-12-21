@@ -32,8 +32,31 @@ export { LinkifiedText } from "./link-presentation.web";
 
 import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
 
+type MdastNode = { type: string; value?: string; children?: MdastNode[] };
+
+// A single newline inside a paragraph is a line the author wrote, as the mobile renderer shows it.
+// Only text nodes are split, so code keeps its own newlines.
+function remarkSoftBreaks() {
+  return (tree: MdastNode) => {
+    const walk = (node: MdastNode) => {
+      node.children = node.children?.flatMap((child) => {
+        if (child.type !== "text") {
+          walk(child);
+          return child;
+        }
+        return (child.value ?? "")
+          .split("\n")
+          .flatMap((value, index) =>
+            index === 0 ? [{ type: "text", value }] : [{ type: "break" }, { type: "text", value }],
+          );
+      });
+    };
+    walk(tree);
+  };
+}
+
 // CJK-friendly emphasis: "**发第一封。**然后" bolds instead of showing the asterisks.
-const markdownPlugins = [remarkGfm, remarkCjkFriendly];
+const markdownPlugins = [remarkGfm, remarkCjkFriendly, remarkSoftBreaks];
 
 function preserveSkippedTableText() {
   return (tree: HastNode) => {
