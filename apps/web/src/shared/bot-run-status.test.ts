@@ -1,4 +1,4 @@
-import type { ProductEvent } from "@rakazo/contracts";
+import { type Group, type ProductEvent, SidebarBotStateSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   applyAccountFrame,
@@ -93,6 +93,19 @@ describe("account stream frames", () => {
       updatedAt: at,
     });
     expect(next.groups).toEqual([{ ...group, progress, searching: true }]);
+  });
+
+  it("clears answered approvals and preserves held-open questions on partial frames", () => {
+    const frame = { groupId: group.id, updatedAt: at };
+    const state = (attention: Group["attention"], needsInput: boolean) =>
+      SidebarBotStateSchema.parse({ ...frame, needsInput, attention });
+    const waiting = applyAccountFrame(lists, state("approval", true));
+    expect(waiting.groups[0]).toMatchObject({ attention: "approval" });
+    const answered = applyAccountFrame(waiting, state(null, false));
+    expect(answered.groups[0]).toMatchObject({ needsInput: false, attention: null });
+    const held = applyAccountFrame(answered, state("question", false));
+    expect(held.groups[0]).toMatchObject({ needsInput: false, attention: "question" });
+    expect(applyAccountFrame(held, frame).groups).toBe(held.groups);
   });
 
   it("adds and removes a role binding on the same chat across live roster frames", () => {

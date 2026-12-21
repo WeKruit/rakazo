@@ -402,6 +402,7 @@ export const SidebarBotStateSchema = z.object({
   runErrorId: Id.nullable().optional(),
   working: z.boolean().optional(),
   needsInput: z.boolean().optional(),
+  attention: GroupSchema.shape.attention,
   unread: z.boolean().optional(),
   preview: z.string().max(SIDEBAR_PREVIEW_MAX_LENGTH).optional(),
   /** Unique, Exa-verified people shown for the current recruiter request. */

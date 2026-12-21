@@ -67,6 +67,7 @@ export function applyAccountFrame<
     | "preview"
     | "working"
     | "needsInput"
+    | "attention"
     | "progress"
     | "searching"
     | "roleId"
@@ -106,6 +107,7 @@ export function applyAccountFrame<
       name: frame.name,
       working: frame.working,
       needsInput: frame.needsInput,
+      attention: frame.attention,
       unread: frame.unread,
       preview: frame.preview,
       progress: frame.progress,

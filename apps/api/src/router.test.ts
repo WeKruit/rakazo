@@ -5938,6 +5938,37 @@ describe("spaces.subscribe", () => {
     expect(frame.botId).toBeUndefined();
   });
 
+  it("streams a held-open question and its answer even when no run is waiting", async () => {
+    const { client, wake, bots, deps } = sidebarStream();
+    bots.length = 0;
+    const group = {
+      id: "group",
+      name: "Role",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      thread: { id: "thread", unread: false },
+      members: ["a", "b"].map((id) => ({ bot: { id, runs: [] } })),
+    };
+    const blocks = [{ kind: "ask", status: "pending", heldOpen: true }];
+    const cards = [{ threadId: group.thread.id, blocks }];
+    Object.assign(deps.prisma, {
+      chatGroup: { findMany: async () => [group] },
+      $queryRaw: async (sql: unknown) =>
+        Array.isArray(sql) && sql.join("").includes('"heldOpen":true') ? cards : [],
+    });
+    const stream = await client.spaces.subscribe({});
+    wake();
+    await expect(stream.next()).resolves.toMatchObject({
+      value: { groupId: "group", needsInput: false, attention: "question" },
+    });
+    cards.length = 0;
+    wake();
+    await expect(stream.next()).resolves.toMatchObject({
+      value: { groupId: "group", needsInput: false, attention: null },
+    });
+    await stream.return(undefined);
+  });
+
   it("passes on a recruiting data change, then reads only the role rows it can change", async () => {
     const { client, wake, deps } = sidebarStream();
     const stream = await client.spaces.subscribe({});

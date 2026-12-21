@@ -1132,6 +1132,7 @@ function sidebarGroupState(group: Group, updatedAt: string): SidebarBotState {
     name: group.name,
     working: group.working === true,
     needsInput: group.needsInput === true,
+    attention: group.attention,
     unread: group.unread,
     preview: group.preview.slice(0, SIDEBAR_PREVIEW_MAX_LENGTH),
     ...(group.progress === undefined
