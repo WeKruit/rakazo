@@ -578,6 +578,28 @@ describe("recruiting contracts", () => {
     ).toBe(false);
   });
 
+  it("accepts the current recruiter message shorthand only on agent statement criteria", () => {
+    const message = { kind: "recruiter_verified", anchor: { kind: "message" } };
+    const update = {
+      operation: "update", roleId: role.id, expectedRevision: 1,
+      intent: { basis: "direct", quote: criterion.expression.statement },
+    };
+    const item = { id: criterion.id, priority: criterion.priority, statement: criterion.expression.statement };
+    const input = { ...update, criteria: { upsert: [{ ...item, sourceRefs: [message] }] } };
+    const schema = contracts.RecruitingRoleAgentInputSchema;
+    const sdk = z.fromJSONSchema(z.toJSONSchema(schema, { io: "input", reused: "ref" }));
+    for (const parser of [sdk, schema]) {
+      expect(parser.safeParse(input).success).toBe(true);
+      expect(parser.safeParse({ ...update, sourceRefs: [message] }).success).toBe(false);
+      for (const ref of [{ ...message, quote: source.quote }, { ...message, anchor: { kind: "artifact" } }]) {
+        expect(parser.safeParse({ ...update, criteria: { upsert: [{ ...item, sourceRefs: [ref] }] } }).success).toBe(false);
+      }
+    }
+    expect(contracts.RecruitingRoleToolInputSchema.safeParse({
+      ...update, criteria: { upsert: [{ ...criterion, sourceRefs: [message] }] },
+    }).success).toBe(false);
+  });
+
   it("accepts only the fields for each native role operation", () => {
     const intent = { basis: "direct", quote: "Create a new role" };
     const value = {

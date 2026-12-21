@@ -897,6 +897,11 @@ export const RecruitingRoleClientInputSchema = z.strictObject({
 });
 export type RecruitingRoleClientInput = z.infer<typeof RecruitingRoleClientInputSchema>;
 
+const CurrentRecruiterMessage = z.strictObject({
+  kind: z.literal("recruiter_verified"),
+  anchor: z.strictObject({ kind: z.literal("message") }),
+});
+
 /**
  * A requirement as the agent writes it: its id, priority and the requirement word for word. The
  * runtime adds the atom, the citation of the message the call acts for and empty definition
@@ -911,7 +916,7 @@ const RecruitingAgentCriterionSchema = z.union([
     verificationMethod: VerificationMethod,
     confirmationRequired: ConfirmationRequired,
     employmentRule: RecruitingEmploymentRuleSchema.optional(),
-    sourceRefs: SourceRefs.optional(),
+    sourceRefs: z.union([SourceRefs, z.array(CurrentRecruiterMessage).length(1)]).optional(),
     definitionQuestions: Questions.optional(),
   }),
   RecruitingCriterionSchema.unwrap().extend({
