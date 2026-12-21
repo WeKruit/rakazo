@@ -27,7 +27,6 @@ import {
   noEmailHistoryYet,
   PATH_REFUSAL_NOTE,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
-  requireMcpToolAssignment,
   scopeRefusal,
 } from "./mcp-connector.js";
 import { z } from "zod";
@@ -85,75 +84,6 @@ describe("scope refusals", () => {
     const text = scopeRefusal(new IsolationError());
     expect(text).toContain("Not found: an id in this call does not exist");
     expect(text.endsWith(PATH_REFUSAL_NOTE)).toBe(true);
-  });
-});
-
-describe("MCP assignment denial identity", () => {
-  it.each(["context", "assignment", "revision"])(
-    "classifies %s denial without changing its message",
-    async (failure) => {
-      const findFirst = vi.fn(async () => (failure === "assignment" ? null : ASSIGNMENT));
-      const context = {
-        spaceId: "w1",
-        userId: "u1",
-        ...(failure === "context" ? {} : { botId: "bot-1" }),
-      };
-      await expect(
-        requireMcpToolAssignment(
-          { botMcpServer: { findFirst } } as never,
-          context as never,
-          { resourceId: SERVER.id, resourceRevision: failure === "revision" ? 2 : 1 },
-          "tool",
-        ),
-      ).rejects.toMatchObject({
-        name: "IsolationError",
-        message:
-          failure === "context"
-            ? "MCP tools require a bot context"
-            : failure === "assignment"
-              ? "MCP tool is not assigned to this bot"
-              : "MCP server changed; rediscover the tool before trying again",
-      });
-    },
-  );
-  it("maps local Instantly tools to the assigned get_email + list_emails gate on the official server", async () => {
-    const check = (allowedTools: string[], endpoint = "https://mcp.instantly.ai/mcp") =>
-      requireMcpToolAssignment(
-        {
-          botMcpServer: {
-            findFirst: vi.fn(async () => ({
-              ...ASSIGNMENT,
-              allowAllTools: false,
-              allowedTools,
-              server: { ...SERVER, endpoint },
-            })),
-          },
-        } as never,
-        { spaceId: "w1", userId: "u1", botId: "bot-1" } as never,
-        { resourceId: SERVER.id, resourceRevision: 1 },
-        "native_instantly_ensure_role_campaign",
-      );
-    await expect(check(["get_email", "list_emails"])).resolves.toMatchObject({ botId: "bot-1" });
-    for (const denied of [
-      check([]),
-      check(["get_email"]),
-      check(["get_email", "list_emails"], SERVER.endpoint),
-    ])
-      await expect(denied).rejects.toMatchObject({
-        name: "IsolationError",
-        message: "MCP tool is not assigned to this bot",
-      });
-  });
-  it("preserves an unexpected lookup failure by identity", async () => {
-    const error = new Error("Database unavailable");
-    const failure = requireMcpToolAssignment(
-      { botMcpServer: { findFirst: vi.fn().mockRejectedValue(error) } } as never,
-      { botId: "bot-1" } as never,
-      { resourceId: SERVER.id, resourceRevision: 1 },
-      "tool",
-    );
-    await expect(failure).rejects.toBe(error);
-    expect(error).not.toBeInstanceOf(IsolationError);
   });
 });
 

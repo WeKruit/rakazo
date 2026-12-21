@@ -528,7 +528,7 @@ it("blocks unprovisioned, paused, unknown or changed senders using real state, w
     code: "sender_not_ready",
     email,
     message: expect.stringContaining(
-      `Nothing was sent: the sending address ${email} is not active yet (provisioning). You can still read and edit saved drafts.`,
+      `The sending address ${email} is not active yet (provisioning). This email was not submitted. Saved drafts remain editable.`,
     ),
   });
   f.accounts.get(email)!.setup_pending = false;

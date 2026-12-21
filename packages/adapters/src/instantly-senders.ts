@@ -299,7 +299,7 @@ export async function requireActiveSendingMailbox(rest: InstantlyRest, email: st
   if (!state.usable)
     throw new SendingMailboxError(
       "sender_not_ready",
-      `Nothing was sent: the sending address ${email} is not active yet (${state.state}). You can still read and edit saved drafts.`,
+      `The sending address ${email} is not active yet (${state.state}). This email was not submitted. Saved drafts remain editable.`,
       email,
     );
   return state;
