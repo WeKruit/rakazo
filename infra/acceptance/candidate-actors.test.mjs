@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { tsImport } from "tsx/esm/api";
 import {
   candidateActivity,
   candidateDocumentReadbacks,
@@ -14,6 +15,11 @@ import {
   observeCandidateDelivery,
 } from "./candidate-actors.mjs";
 import { JOURNEYS } from "./simulated-journeys.mjs";
+
+const { InstantlyEmulator } = await tsImport(
+  "../../packages/providers/instantly/instantly-emulator.ts",
+  import.meta.url,
+);
 
 const address = "one+run@candidate.example.test";
 const sender = "sender@branch-mail.example.test";
@@ -305,11 +311,6 @@ test("a controlled candidate who answers the word null stays silent", async () =
 });
 
 test("the branch provider delivers the initial outreach and accepts only an original outbound as a candidate reply anchor", async () => {
-  const { tsImport } = await import("tsx/esm/api");
-  const { InstantlyEmulator } = await tsImport(
-    "../../packages/providers/instantly/instantly-emulator.ts",
-    import.meta.url,
-  );
   let now = since + 1000;
   const provider = new InstantlyEmulator([{ email: sender }], () => new Date(now), true);
   const post = async (route, body) => {
@@ -654,7 +655,6 @@ test("a failed profile read remains an explicit observation and leaves the other
 });
 
 test("each candidate independently chooses silence, an older received message, or a new subject", async () => {
-  const { InstantlyEmulator } = await import("../../packages/providers/instantly/instantly-emulator.ts");
   const provider = new InstantlyEmulator();
   const second = "two@candidate.example.test";
   const received = (id, threadId, recipient, text) => ({

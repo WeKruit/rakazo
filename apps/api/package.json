@@ -28,6 +28,8 @@
     "jsonc-parser": "3.3.1"
   },
   "devDependencies": {
+    "@rakazo/agent": "workspace:*",
+    "@rakazo/providers": "workspace:*",
     "typescript": "7.0.2",
     "vitest": "4.1.11"
   }

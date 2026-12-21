@@ -243,7 +243,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
             company: i === 2 ? "=formula" : "Company",
             reason: p.reason,
             profileSourceEffectId: provider.id,
-            // Person 9's finding has no linked source; a Partial grade keeps them pending (P5).
+            // A missing source remains outstanding even when the grade counts toward the target.
             matchFields: { match_tier: i === 9 ? "Partial" : "Strong", match_score: 90 },
             evidenceUrls: [p.source],
             issues: [],
@@ -364,10 +364,11 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       expect(decoded.map((r) => r.Name)).toEqual(
         recorded.candidateKeys.map((key) => selected.find((p) => p.key === key)?.name),
       );
-      expect(decoded.at(-1)?.Qualification).toBe("pending");
       for (const [i, r] of decoded.entries()) {
         const p = selected.find((p) => p.name === r.Name)!;
-        if (r.Qualification === "verified") {
+        const unconfirmed = p.key.endsWith("-9");
+        expect(r.Qualification).toBe("verified");
+        if (!unconfirmed) {
           const scopeLabel = p.key.endsWith("-0")
             ? "Candidate-level source"
             : "Requirement-level source";
@@ -387,12 +388,12 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           "Selection reason": p.reason,
           "Evidence and sources": expect.stringContaining(p.source),
           "Outstanding requirements":
-            r.Qualification === "pending" ? expect.stringContaining(statement) : "",
+            unconfirmed ? expect.stringContaining(statement) : "",
         });
         expect(r["Evidence and sources"]).toContain(
           "Evidence for person " + p.key.split("-").at(-1),
         );
-        if (r.Qualification === "pending") {
+        if (unconfirmed) {
           expect(r["Evidence and sources"]).toContain(
             "Search finding: confirmed | Evidence check: insufficient",
           );
