@@ -671,6 +671,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       expect(calls).toHaveLength(4);
       refusalStatus = 422;
       await expect(call(unrelated, "other-transport-" + suffix)).rejects.toThrow("HTTP 422");
+      await expect(call(unrelated, "other-transport-" + suffix)).rejects.toThrow("HTTP 422");
       expect(await roleRequestProgress(prisma, scope(unrelated))).not.toHaveProperty(
         "providerRefusal",
       );
@@ -1840,7 +1841,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const connector = new McpConnector(prisma, {} as never, { network: TEST_NETWORK });
     const call = paidSearchCaller(connector, route);
     try {
-      await expect(call(f, "retry-" + suffix)).rejects.toThrow();
+      await expect(call(f, "retry-" + suffix)).rejects.toThrow("Search dispatch is unconfirmed");
       expect(attempts).toBe(3);
       expect(creations).toEqual([expect.any(String)]);
       const currentEffect = () =>
@@ -1950,8 +1951,22 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       vi.stubGlobal("fetch", transport);
       const connector = new McpConnector(prisma, {} as never, { network: TEST_NETWORK });
       const call = paidSearchCaller(connector, route);
+      // A reconciler that selected the pending token before the 429 can mark the released row uncertain.
+      const execute = connector.execute.bind(connector);
+      let marked = 0;
+      if (!stopped) vi.spyOn(connector, "execute").mockImplementationOnce(async function* (request, context) {
+        try {
+          yield* execute(request, context);
+        } finally {
+          marked = (await prisma.externalEffect.updateMany({
+            where: { idempotencyKey: effectKey("expired-" + suffix), status: "executing" },
+            data: { status: "uncertain" },
+          })).count;
+        }
+      });
       try {
         await expect(call(f, "expired-" + suffix, f.run.id, controller.signal)).rejects.toThrow();
+        if (!stopped) expect(marked).toBe(1);
         if (stopped)
           await prisma.$transaction(async (tx) => {
             await tx.thread.update({
@@ -4395,6 +4410,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, lookup);
     await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, lookup);
     expect(lookup).toHaveBeenCalledTimes(1);
+    await recruiting.failRecruitingSearch(prisma, storedDispatch.id, { error: "late timeout" });
     const unidentified = `lost-${suffix}`;
     await prisma.externalEffect.create({
       data: {

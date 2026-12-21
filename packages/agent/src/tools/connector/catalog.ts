@@ -52,6 +52,7 @@ import {
   candidateMailDispatchLock,
   publishMailReplyCard,
 } from "@rakazo/domain/mail";
+import { failRecruitingSearch } from "@rakazo/domain/search";
 import type {
   ActionToolDefinition,
   SendOutcome,
@@ -321,26 +322,11 @@ export function readDefinition(
         }
       }
       const fail = async (result: JsonValue) => {
-        // A definitively unsubmitted retry retains its wake even if this tool call ended mid-backoff.
-        if (
-          paidSearch &&
-          (await deps.prisma.$executeRaw`UPDATE external_effects SET status='failed',
-          "updatedAt"=CURRENT_TIMESTAMP WHERE id=${claimed.effectId} AND status='executing'
-          AND result ? 'retryableRecruitingDiscovery'`)
-        )
-          return;
-        // Only a definitive provider refusal cleared the pending dispatch token. A transport
-        // failure can follow a successful POST; preserve its snapshot for read-only recovery.
-        if (
-          paidSearch &&
-          (await deps.prisma.$executeRaw`UPDATE external_effects SET status='uncertain',
-          "updatedAt"=CURRENT_TIMESTAMP WHERE id=${claimed.effectId} AND status IN ('executing','uncertain')
-          AND result ? 'pendingRecruitingSearch'`)
-        )
+        if (!paidSearch) return deps.effects.complete(claimed.effectId, "failed", result);
+        if ((await failRecruitingSearch(deps.prisma, claimed.effectId, result)) === "uncertain")
           throw new Error(
             "Search dispatch is unconfirmed. Its original receipt must be reconciled before another attempt.",
           );
-        await deps.effects.complete(claimed.effectId, "failed", result);
       };
       let result: unknown;
       try {

@@ -558,7 +558,7 @@ describe("a connector read through the runner", () => {
       };
     };
     const catalog = connectorCatalog({
-      prisma: { ...world.prisma, $executeRaw: async () => 0 } as never,
+      prisma: { ...world.prisma, $queryRaw: async () => [{ status: "failed" }] } as never,
       connector: world.connector,
       effects: world.effects as never,
       context: async () => ({}) as AdapterContext,

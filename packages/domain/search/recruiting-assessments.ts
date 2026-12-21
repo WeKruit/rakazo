@@ -2,6 +2,7 @@ import { pendingRoundDirections } from "./recruiting-round-direction.js";
 import { recruitingCriterionText } from "@rakazo/contracts";
 import type {
   ExaAssessmentEvidence,
+  JsonValue,
   RecruitingCandidateReport,
   RecruitingCriterion,
 } from "@rakazo/contracts";
@@ -247,6 +248,21 @@ export async function releaseRecruitingDiscovery(
   if (!binding.requestId) return;
   await db.$executeRaw`UPDATE recruiting_search_requests SET "activeSearchKey"=NULL
     WHERE "roleId"=${binding.roleId} AND "sourceMessageId"=${binding.requestId} AND "activeSearchKey"=${binding.creationKey}`;
+}
+
+/** A stale reconciliation scan can mark even a released retry uncertain. Decide from the locked row. */
+export async function failRecruitingSearch(
+  db: Pick<PrismaClient, "$queryRaw">,
+  effectId: string,
+  failure: JsonValue,
+) {
+  const [row] = await db.$queryRaw<{ status: "failed" | "uncertain" }[]>`UPDATE external_effects SET
+    status=CASE WHEN result ? 'pendingRecruitingSearch' THEN 'uncertain' ELSE 'failed' END,
+    result=CASE WHEN result ?| ARRAY['pendingRecruitingSearch','retryableRecruitingDiscovery']
+      THEN result ELSE ${JSON.stringify(failure)}::jsonb END,
+    "updatedAt"=CURRENT_TIMESTAMP WHERE id=${effectId} AND status IN ('executing','uncertain')
+    RETURNING status`;
+  return row?.status;
 }
 
 /** A definite refusal frees only the original POST's budget and discovery slot. */
