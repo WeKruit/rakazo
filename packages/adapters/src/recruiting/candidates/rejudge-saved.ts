@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import type { BackgroundJobPayloads } from "@rakazo/adapter-kit";
+import type { ArtifactStore, BackgroundJobPayloads } from "@rakazo/adapter-kit";
 import type { Actor, ExaRunBinding, RecruitingSavedProfile, RunTrigger } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { openRequestFacts, rolePreferredCriteria, roleRequestFacts, roleSearchRequirementsSnapshot, savePreferenceFindings, shownPeopleMissingPreferences, shownPeopleRecheck } from "@rakazo/domain/search"
 import { listRunToolResults } from "@rakazo/domain/candidates"
 import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
+import { readActorArtifact } from "../../artifact-read.js";
 import { recruiterRequestText, recruitingCompletionMessage } from "../../recruiting-agent-run-wait.js";
 import type { TextJudge } from "../judge/judge.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
@@ -43,12 +44,19 @@ type Deps = Parameters<typeof saveJudgedPeople>[0] & {
   signal?: AbortSignal;
 };
 
-/** The full profile text the search returned for each of these people, where it was kept. */
+/**
+ * The full profile text the search returned for each of these people, where it was kept. With
+ * the artifact store, a person still without it is read from the page the role saved them on:
+ * the text read before that save (withPublicProfiles) stays on the person's own row of the page's
+ * receipt. One read per page, no contents read is paid for. A page that cannot be read leaves its
+ * people in `unreadable`.
+ */
 export async function savedProfileTexts(
   prisma: PrismaClient,
   actor: { spaceId: string; userId: string },
   roleId: string,
   candidateKeys: readonly string[],
+  saved?: { artifacts: ArtifactStore; unreadable?: Set<string> },
 ): Promise<Map<string, string>> {
   const texts = new Map<string, string>();
   if (!candidateKeys.length) return texts;
@@ -73,7 +81,67 @@ export async function savedProfileTexts(
         texts.set(key, person._profile_text);
     }
   }
+  const missing = candidateKeys.filter((key) => !texts.has(key));
+  if (saved && missing.length) await savedPageTexts(prisma, actor, roleId, missing, saved, texts);
   return texts;
+}
+
+async function savedPageTexts(
+  prisma: PrismaClient,
+  actor: { spaceId: string; userId: string },
+  roleId: string,
+  candidateKeys: readonly string[],
+  saved: { artifacts: ArtifactStore; unreadable?: Set<string> },
+  texts: Map<string, string>,
+) {
+  const rows = await prisma.recruitingCandidateOccurrence.findMany({
+    where: {
+      roleId,
+      candidateKey: { in: [...candidateKeys] },
+      profileSourceEffectId: { not: null },
+      page: { role: { spaceId: actor.spaceId, userId: actor.userId } },
+    },
+    select: {
+      candidateKey: true,
+      rowIndex: true,
+      profileSourceEffectId: true,
+      page: { select: { artifactId: true, artifactHash: true, observedAt: true, effect: { select: { runId: true } } } },
+    },
+  });
+  rows.sort((a, b) => b.page.observedAt.getTime() - a.page.observedAt.getTime());
+  const failed = new Set<string>();
+  for (const artifactId of new Set(rows.map((row) => row.page.artifactId))) {
+    const onPage = rows.filter((row) => row.page.artifactId === artifactId && !texts.has(row.candidateKey));
+    if (!onPage.length) continue;
+    const { artifactHash, effect } = onPage[0]!.page;
+    let receipt: { rows?: unknown };
+    try {
+      const file = await readActorArtifact({ prisma, artifacts: saved.artifacts }, actor, {
+        artifactId,
+        authorize: async (row) => row.runId === effect.runId,
+      });
+      if (file.row.hash !== artifactHash) throw new Error("Candidate page source changed.");
+      receipt = JSON.parse(Buffer.from(file.bytes).toString("utf8"));
+    } catch (error) {
+      getLogger().warn("recruiting.rejudge.saved_page_unread", { roleId, artifactId, error: String(error) });
+      for (const row of onPage) failed.add(row.candidateKey);
+      continue;
+    }
+    const entries = Array.isArray(receipt?.rows) ? (receipt.rows as Row[]) : [];
+    for (const row of onPage) {
+      const entry = entries.find((item) => record(item)?.rowIndex === row.rowIndex);
+      const person = record(entry?.row);
+      const text = person?._profile_text;
+      if (
+        entry?.sourceEffectId === row.profileSourceEffectId &&
+        linkedinPersonKey(person?.linkedin_url) === row.candidateKey &&
+        typeof text === "string" &&
+        text.trim()
+      )
+        texts.set(row.candidateKey, text);
+    }
+  }
+  for (const key of failed) if (!texts.has(key)) saved.unreadable?.add(key);
 }
 
 /** One person's saved row in the contents shape the quick search saves, with the text read. */
@@ -313,7 +381,8 @@ async function rejudgePreferences(
   const judge = await deps.judge?.resolve().catch(() => undefined);
   if (!judge?.criteria || !preferred.length)
     return log.info("recruiting.rejudge.skipped", { ...payload, reason: preferred.length ? "no judge" : "no preferences" });
-  const texts = await savedProfileTexts(deps.prisma, run, scope.roleId, keys);
+  const unreadable = new Set<string>();
+  const texts = await savedProfileTexts(deps.prisma, run, scope.roleId, keys, { artifacts: deps.artifacts, unreadable });
   if (await runCancelled(deps.prisma, run.id)) return;
   const findings = await Promise.all(
     [...texts].map(async ([candidateKey, text]) => {
@@ -344,7 +413,7 @@ async function rejudgePreferences(
   if (!run.botId || !saved) return;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
   if (payload.automatic) return tellRole(deps, run, scope, creationKey, payload, payload.candidateKeys);
-  const text = preferenceCheckNotice(payload.candidateKeys, texts, read);
+  const text = preferenceCheckNotice(payload.candidateKeys, texts, read, unreadable);
   const sessions = await deps.prisma.$transaction(async (tx) => {
     const notice = await submitConversationWakeOnce(tx, key, {
       kind: "followUp",
@@ -364,6 +433,7 @@ export function preferenceCheckNotice(
   candidateKeys: readonly string[],
   texts: ReadonlyMap<string, string>,
   read: readonly { candidateKey: string; findings: ReturnType<typeof quickFindings> }[],
+  unreadable: ReadonlySet<string> = new Set(),
 ): string {
   const byKey = new Map(read.map((person) => [person.candidateKey, person.findings]));
   const judged = candidateKeys.filter((key) => byKey.has(key)).length;
@@ -373,7 +443,9 @@ export function preferenceCheckNotice(
       niceToHaves: byKey.get(candidateKey)?.map((f) => ({ requirement: f.statement, status: f.status, evidence: f.evidence }))
         ?? (texts.has(candidateKey)
           ? "not read: the judge returned no answer for the saved full profile"
-          : "not read: no saved full profile text"),
+          : unreadable.has(candidateKey)
+            ? "not read: the saved profile page could not be read"
+            : "not read: no saved full profile text"),
     })),
   )}.`;
 }
