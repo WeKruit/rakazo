@@ -161,13 +161,13 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     const threadId = thread.id;
     await prisma.recruitingCandidate.create({ data: { roleId, candidateKey, contactName: "Ada" } });
     const tool = recordTools({ prisma } as never, new Set()).find((t) => t.name === "recruiting_shortlist")!;
-    const agent = (expectedRevision: number | "batch", shortlisted: boolean) => {
+    const agent = (expectedRevision: number | "batch", shortlisted: boolean, key = candidateKey, targetRole = roleId) => {
       const call = {
         scope: { spaceId, userId, threadId, botId }, operationId: run.id, invocationId: crypto.randomUUID(),
         signal: new AbortController().signal, services: { effects: createEffectLedger(prisma) },
       } as never;
-      const selection = expectedRevision === "batch" ? { candidateKeys: [candidateKey] } : { candidateKey, expectedRevision };
-      return () => tool.run({ roleId, ...selection, expectedRoleRevision: role.role.revision, shortlisted }, call);
+      const selection = expectedRevision === "batch" ? { candidateKeys: [key] } : { candidateKey: key, expectedRevision };
+      return () => tool.run({ roleId: targetRole, ...selection, expectedRoleRevision: role.role.revision, shortlisted }, call);
     };
     const page = (expectedRevision: number, shortlisted: boolean) =>
       recruiting.setRecruitingCandidateShortlist(prisma, actor, { threadId, roleId, candidateKey, expectedRevision, shortlisted });
@@ -191,7 +191,8 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     await check(2, false);
     await expect(stale()).rejects.toThrow("Recruiting revision changed");
     await expect(page(1, true)).rejects.toThrow(recruiting.RecruitingConflictError);
-    const add = agent("batch", true);
+    // The directory qualifies sourced keys. The same person must resolve for a batch.
+    const add = agent("batch", true, "sourced:" + candidateKey);
     const added = await add();
     expect(added).toMatchObject({ results: [{ candidateKey, revision: 3, shortlisted: true }], notChanged: [] });
     expect(await remove()).toEqual(receipt);
@@ -199,6 +200,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     await page(3, false);
     expect(await add()).toEqual(added);
     await check(4, false);
+    await expect(agent("batch", true, candidateKey, "another-role")()).rejects.toThrow(/role/i);
     expect(await prisma.message.count({ where: { threadId, clientNonce: { startsWith: "recruiting-shortlist:" } } })).toBe(2);
     expect(await prisma.externalEffect.count({ where: { runId: run.id, kind: "recruiting_shortlist", status: "completed" } })).toBe(2);
     const quote = "Remove Ada from this role";

@@ -10,7 +10,7 @@ import {
   UpdateRecruitingContactTagsInput,
 } from "@rakazo/contracts";
 import { accountSpend } from "@rakazo/domain/billing"
-import { clearRecruitingFailedSend, executeNativeRecruitingShortlist, executeRecruitingCrmBinding, executeRecruitingRemindersTool, readRecruitingToday, getRecruitingCrmTarget } from "@rakazo/domain/roles"
+import { clearRecruitingFailedSend, executeNativeRecruitingShortlist, executeRecruitingCrmBinding, executeRecruitingRemindersTool, readRecruitingToday, getRecruitingCrmTarget, readRoleDecisionPeople } from "@rakazo/domain/roles"
 import { executeRecruitingNotesTool, updateRecruitingContactTags } from "@rakazo/domain/candidates"
 import { markRecruitingThreadHandled } from "@rakazo/domain/mail";
 import { archiveMailMaterial } from "@rakazo/adapters/modules/archive-mail-material";
@@ -34,7 +34,7 @@ import type { ActionToolDefinition, ToolCall, ToolOutput } from "../../../tools/
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
 import { recruitingToolError } from "../../../tools/errors.js";
-import type { RecruitingToolDeps } from "./turn.js";
+import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
 import { loadTurn } from "./turn.js";
 
 // The recruiter's own records: notes, reminders, saved profiles, the shortlist and the CRM
@@ -70,13 +70,9 @@ export function recordTools(
   disabled: ReadonlySet<string>,
 ): ActionToolDefinition[] {
   const actorOf = async (call: ToolCall) => (await loadTurn(deps, call)).actor;
-  async function shortlistOne(args: Record<string, unknown>, call: ToolCall): Promise<ToolOutput> {
-      const { actor, thread, context } = await loadTurn(deps, call);
-      if (
-        typeof args.roleId === "string" &&
-        args.roleId === thread.activeRecruitingRoleId &&
-        typeof args.candidateKey === "string"
-      ) {
+  async function shortlistOne(args: Record<string, unknown>, call: ToolCall, turn: RecruitingTurn): Promise<ToolOutput> {
+      const { actor, context } = turn;
+      if (typeof args.roleId === "string" && typeof args.candidateKey === "string") {
         await verifyRoleCrmDecisionKeys(deps, actor, args.roleId, [args.candidateKey], context);
       }
       const request = asRequest(args);
@@ -268,18 +264,19 @@ export function recordTools(
     }),
     // Page, rows and effect commit together in the service's transaction.
     internal("recruiting_shortlist", async (args, call) => {
+      const turn = await loadTurn(deps, call);
+      const roleId = args.roleId;
+      // allowed-gate: security — resolve identities only in the selected role.
+      if (typeof roleId !== "string" || roleId !== turn.thread.activeRecruitingRoleId)
+        throw new Error("Use the selected role's conversation for shortlist changes.");
       // Any set at once (plan 12-20 "名单 shortlist"): each person is the one-person write under
       // its own effect key, with their current state read here, so a repeat changes nobody twice
       // and one person's failure is a fact beside the others' results.
       if (Array.isArray(args.candidateKeys)) {
         const { candidateKeys, candidateKey: _one, expectedRevision: _rev, ...rest } = args;
         const keys = [...new Set(candidateKeys.filter((key): key is string => typeof key === "string"))];
-        const roleId = typeof rest.roleId === "string" ? rest.roleId : "";
-        const rows = await deps.prisma.recruitingCandidate.findMany({
-          where: { roleId, candidateKey: { in: keys } },
-          select: { candidateKey: true, revision: true },
-        });
-        const revisions = new Map(rows.map((row) => [row.candidateKey, row.revision]));
+        const rows = await readRoleDecisionPeople(deps.prisma, turn.actor, roleId, keys);
+        const revisions = new Map(rows.map((row) => [row.requestedKey, row.revision]));
         const results: unknown[] = [];
         const notChanged: { candidateKey: string; error: string }[] = [];
         for (const key of keys) {
@@ -293,6 +290,7 @@ export function recordTools(
               await shortlistOne(
                 { ...rest, candidateKey: key, expectedRevision: revision },
                 { ...call, invocationId: `${call.invocationId}:${key}` },
+                turn,
               ),
             );
           } catch (error) {
@@ -301,7 +299,7 @@ export function recordTools(
         }
         return { kind: "saved", results, notChanged } as unknown as ToolOutput;
       }
-      return shortlistOne(args, call);
+      return shortlistOne(args, call, turn);
     }),
         internal("recruiting_crm_target", async (args, call) => {
       const actor = await actorOf(call);
