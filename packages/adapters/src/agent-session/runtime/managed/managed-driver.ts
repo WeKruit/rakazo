@@ -190,7 +190,7 @@ export async function driveManagedKruitSession(
   const ensureSession = async () => {
     if (managedId) return { id: managedId, created: false };
     const [thread, user] = await Promise.all([
-      db.thread.findUnique({ where: { id: key.threadId }, select: { title: true, activeRecruitingRoleId: true } }),
+      db.thread.findUnique({ where: { id: key.threadId }, select: { activeRecruitingRoleId: true, group: { select: { name: true } } } }),
       db.user.findUnique({ where: { id: key.userId }, select: { email: true } }),
     ]);
     const created = await api.createSession(
@@ -198,7 +198,7 @@ export async function driveManagedKruitSession(
         agent: config.agentId,
         environment_id: config.environmentId,
         vault_ids: config.vaultIds,
-        title: thread?.title ?? undefined,
+        title: thread?.group?.name ?? undefined,
         metadata: { spaceId: key.spaceId, userId: key.userId, threadId: key.threadId },
       },
       all,
@@ -208,7 +208,7 @@ export async function driveManagedKruitSession(
     const facts = [
       "Facts about this conversation (from our records):",
       `- Recruiter account: spaceId ${key.spaceId}, userId ${key.userId}${user?.email ? `, email ${user.email}` : ""}.`,
-      `- This chat: threadId ${key.threadId}${thread?.title ? ` ("${thread.title}")` : ""}.`,
+      `- This chat: threadId ${key.threadId}${thread?.group?.name ? ` ("${thread.group.name}")` : ""}.`,
       thread?.activeRecruitingRoleId
         ? `- This chat is the role with id ${thread.activeRecruitingRoleId}.`
         : "- This chat is the recruiter's main assistant chat, not one role.",
