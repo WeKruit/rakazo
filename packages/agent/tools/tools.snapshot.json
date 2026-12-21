@@ -5150,7 +5150,7 @@
     "description": "Record the recruiter's feedback and decisions on people, a round or an interview. Requirements themselves are saved with recruiting_role. Targets and operations:\n- candidate hold | pass | resume: pause, stop or resume considering people in this role only (sends nothing, changes no grade or CRM restriction). pass with removeFromRole:true also takes them off the role (its lists, counts and sends; they stay out of its searches); resume puts them back.\n- candidate review: feedback on any one or more people, by candidateKey or LinkedIn URL (fit: good_example, not_fit or withdrawn).\n- role revise: feedback on the role's general direction.\n- round approve (the recruiter accepts the round or asks to find more), reject (with the round number; a fresh sample follows), scope (guidance for the next round only).\n- interview record: the outcome of one of this role's interviews.\nQuote the recruiter's words. In Kruit, supply roleId from recruiting_candidates roles. A role conversation uses its own role. The server reads current revisions when omitted. If supplying candidateRevisions, use one {candidateKey,expectedRevision} per person. Check the returned receipt before reporting a change.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "oneOf": [
+      "anyOf": [
         {
           "type": "object",
           "properties": {
@@ -5665,10 +5665,6 @@
               "type": "string",
               "const": "candidate"
             },
-            "operation": {
-              "type": "string",
-              "enum": ["review", "hold", "pass", "resume"]
-            },
             "removeFromRole": {
               "description": "With pass: also take these people off the role (its lists, counts and sends); they stay excluded from its searches. resume puts them back.",
               "type": "boolean"
@@ -5706,9 +5702,212 @@
                 "minLength": 1,
                 "pattern": "\\S"
               }
+            },
+            "operation": {
+              "type": "string",
+              "const": "pass"
             }
           },
-          "required": ["intent", "target", "operation", "candidateKeys"],
+          "required": ["intent", "target", "candidateKeys", "operation"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "roleId": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "expectedRoleRevision": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "intent": {
+              "type": "object",
+              "properties": {
+                "basis": {
+                  "type": "string",
+                  "enum": ["direct", "inferred"]
+                },
+                "quote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S",
+                  "description": "What the human said, in their words."
+                }
+              },
+              "required": ["basis", "quote"],
+              "additionalProperties": false
+            },
+            "sourceRefs": {
+              "readOnly": true,
+              "description": "Full source reference objects, never source ID strings. Copy native anchors and read metadata exactly.",
+              "type": "array",
+              "items": {
+                "readOnly": true,
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "description": "One local ID identifies one exact full reference across the role and all criteria. Reuse it only with the unchanged full object; different quotes require different IDs, even from the same artifact."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "provider_report",
+                      "original_material",
+                      "candidate_statement",
+                      "recruiter_verified"
+                    ]
+                  },
+                  "anchor": {
+                    "oneOf": [
+                      {
+                        "readOnly": true,
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "message"
+                          },
+                          "messageId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          },
+                          "locator": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          }
+                        },
+                        "required": ["kind", "messageId", "locator"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "readOnly": true,
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "artifact"
+                          },
+                          "artifact": {
+                            "readOnly": true,
+                            "type": "object",
+                            "properties": {
+                              "artifactId": {
+                                "type": "string",
+                                "minLength": 1,
+                                "pattern": "\\S"
+                              },
+                              "sha256": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{64}$"
+                              }
+                            },
+                            "required": ["artifactId", "sha256"],
+                            "additionalProperties": false
+                          },
+                          "locator": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          }
+                        },
+                        "required": ["kind", "artifact", "locator"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "readState": {
+                    "type": "string",
+                    "enum": ["read", "unread", "unavailable"]
+                  },
+                  "readAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "url": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "quote": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  }
+                },
+                "required": ["id", "kind", "anchor", "readState", "readAt"],
+                "additionalProperties": false
+              }
+            },
+            "target": {
+              "type": "string",
+              "const": "candidate"
+            },
+            "removeFromRole": {
+              "description": "Only pass can remove a person from the role.",
+              "type": "boolean",
+              "const": false
+            },
+            "fit": {
+              "description": "For review: which way the recruiter's own words went on these people. \"good_example\" when they praised them or want more like them, \"not_fit\" when they turned them down, \"withdrawn\" when they took that back. Leave it out otherwise. One kind per call.",
+              "type": "string",
+              "enum": ["good_example", "not_fit", "withdrawn"]
+            },
+            "candidateRevisions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "candidateKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["candidateKey", "expectedRevision"],
+                "additionalProperties": false
+              }
+            },
+            "candidateKeys": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            },
+            "operation": {
+              "type": "string",
+              "enum": ["review", "hold", "resume"]
+            }
+          },
+          "required": ["intent", "target", "candidateKeys", "operation"],
           "additionalProperties": false
         }
       ]

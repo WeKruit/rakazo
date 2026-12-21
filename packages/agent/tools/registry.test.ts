@@ -40,6 +40,18 @@ describe("tool snapshot", () => {
     }
   });
 
+  it("rejects a removal paired with the wrong operation before dispatch", () => {
+    const schema = builtinAgentTools.find(tool => tool.name === "recruiting_feedback")!.inputSchema;
+    const args = {
+      target: "candidate", candidateKeys: ["candidate-1"], removeFromRole: true,
+      intent: { basis: "direct", quote: "Take them off" },
+    };
+    expect(parseConnectorToolArgs(schema, { ...args, operation: "pass" })).toMatchObject(args);
+    for (const operation of ["review", "hold", "resume"]) {
+      expect.soft(() => parseConnectorToolArgs(schema, { ...args, operation }), operation).toThrow();
+    }
+  });
+
   it("exposes a distinct name and instructions for each tool", () => {
     const tools = surface();
     expect(new Set(tools.map((t) => t.name)).size).toBe(tools.length);

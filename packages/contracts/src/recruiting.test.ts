@@ -534,6 +534,26 @@ describe("recruiting contracts", () => {
     }
   });
 
+  it("only accepts removal as part of a pass, in a tool call and in the saved decision", () => {
+    const input = {
+      target: "candidate",
+      roleId: role.id,
+      expectedRoleRevision: 1,
+      summary: "Take them off the role",
+      intent: { basis: "direct", quote: "Take them off the role" },
+      sourceRefs: [source],
+      candidateKeys: ["candidate-1"],
+      candidateRevisions: [{ candidateKey: "candidate-1", expectedRevision: 1 }],
+    };
+    for (const schema of [contracts.RecruitingFeedbackInputSchema, contracts.RecruitingFeedbackToolInputSchema]) {
+      for (const operation of ["review", "hold", "resume", "pass"]) {
+        expect(schema.safeParse({ ...input, operation, removeFromRole: false }).success).toBe(true);
+        expect.soft(schema.safeParse({ ...input, operation, removeFromRole: true }).success, operation)
+          .toBe(operation === "pass");
+      }
+    }
+  });
+
   it("accepts closed semantic feedback inputs without model-selected runtime identity", () => {
     const intent = { basis: "direct", quote: "Always show the complete prompt" };
     const scoped = {

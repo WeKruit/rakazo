@@ -195,11 +195,12 @@ export const RecruitingInterviewFeedbackSchema = z.strictObject({
   ...RecruitingInterviewOutcomeFields,
 });
 /** recruiting_feedback's input: feedback on people, rounds and the role, or on an interview. */
-export const RecruitingFeedbackToolInputSchema = z.discriminatedUnion("target", [
+const [roleFeedback, roundFeedback, candidateFeedback] = RecruitingFeedbackInputSchema.options;
+export const RecruitingFeedbackToolInputSchema = z.union([
   RecruitingInterviewFeedbackSchema,
   // The tool receives recruiter intent before the scoped records are read. The write
   // still has to pass the full RecruitingFeedbackInputSchema, including its refinements.
-  ...RecruitingFeedbackInputSchema.options.map(({ shape }) =>
+  ...[roleFeedback, roundFeedback, ...candidateFeedback.options].map(({ shape }) =>
     z.strictObject(shape).partial({
       roleId: true,
       expectedRoleRevision: true,

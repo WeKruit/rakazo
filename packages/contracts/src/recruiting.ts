@@ -725,6 +725,27 @@ function validateCandidateDecision(
       message: "Provide one current revision for every selected candidate",
     });
 }
+const CandidateFeedback = z.strictObject({
+  ...ScopedFeedback,
+  target: z.literal("candidate"),
+  removeFromRole: z
+    .boolean()
+    .optional()
+    .describe(
+      "With pass: also take these people off the role (its lists, counts and sends); they stay excluded from its searches. resume puts them back.",
+    ),
+  fit: z
+    .enum(["good_example", "not_fit", "withdrawn"])
+    .optional()
+    .describe(
+      'For review: which way the recruiter\'s own words went on these people. "good_example" when they praised them or want more like them, "not_fit" when they turned them down, "withdrawn" when they took that back. Leave it out otherwise. One kind per call.',
+    ),
+  candidateRevisions: CandidateRevisions.optional(),
+  candidateKeys: z
+    .array(RecruitingId)
+    .min(1)
+    .refine((keys) => new Set(keys).size === keys.length, "Candidate keys must be unique"),
+});
 export const RecruitingFeedbackInputSchema = z.discriminatedUnion("target", [
   z.strictObject({ ...ScopedFeedback, target: z.literal("role"), operation: z.literal("revise") }),
   // approve: the recruiter's own words accept the current calibration round and allow scale.
@@ -743,29 +764,13 @@ export const RecruitingFeedbackInputSchema = z.discriminatedUnion("target", [
           message: "Name the calibration round the recruiter explicitly rejected.",
         });
     }),
-  z
-    .strictObject({
-      ...ScopedFeedback,
-      target: z.literal("candidate"),
-      operation: z.enum(["review", "hold", "pass", "resume"]),
-      removeFromRole: z
-        .boolean()
-        .optional()
-        .describe(
-          "With pass: also take these people off the role (its lists, counts and sends); they stay excluded from its searches. resume puts them back.",
-        ),
-      fit: z
-        .enum(["good_example", "not_fit", "withdrawn"])
-        .optional()
-        .describe(
-          'For review: which way the recruiter\'s own words went on these people. "good_example" when they praised them or want more like them, "not_fit" when they turned them down, "withdrawn" when they took that back. Leave it out otherwise. One kind per call.',
-        ),
-      candidateRevisions: CandidateRevisions.optional(),
-      candidateKeys: z
-        .array(RecruitingId)
-        .min(1)
-        .refine((keys) => new Set(keys).size === keys.length, "Candidate keys must be unique"),
-    })
+  z.discriminatedUnion("operation", [
+    CandidateFeedback.extend({ operation: z.literal("pass") }),
+    CandidateFeedback.extend({
+      operation: z.enum(["review", "hold", "resume"]),
+      removeFromRole: z.literal(false).optional().describe("Only pass can remove a person from the role."),
+    }),
+  ])
     .superRefine(validateCandidateDecision)
     .superRefine((input, ctx) => {
       if (input.fit && input.operation !== "review")
