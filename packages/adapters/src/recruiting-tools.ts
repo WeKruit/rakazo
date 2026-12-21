@@ -177,7 +177,9 @@ export async function runMessageCitation(
       where: { id },
       select: { id: true, role: true, botId: true, blocks: true, runId: true },
     });
-  let source = sourceMessageId ? await load(sourceMessageId) : null;
+  let source = turnMessage && turnMessage.id === sourceMessageId
+    ? turnMessage
+    : sourceMessageId ? await load(sourceMessageId) : null;
   // Work handed over by Kruit: the recruiter's own message is the one the handing-over run took in.
   const handed = (source?.blocks as MessageBlock[] | undefined)?.find(
     (block) => block.kind === "bot_message_received",

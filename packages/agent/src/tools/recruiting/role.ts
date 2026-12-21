@@ -30,7 +30,7 @@ export async function filledRoleArgs(
   const normalized = normalizeRecruitingRoleArgs(
     given,
     now,
-    await runMessageCitation(deps.prisma, turn.run.sourceMessageId, turn.turnMessage),
+    await runMessageCitation(deps.prisma, turn.turnMessage?.id ?? turn.run.sourceMessageId, turn.turnMessage),
   );
   if (normalized.operation === "read") return { args: normalized, asPreference: [] };
   const { args, asPreference } = keepOnlyStressedMustHaves(normalized);
@@ -54,7 +54,7 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
       {
         actor: turn.actor,
         runId: call.operationId,
-        sourceMessageId: turn.run.sourceMessageId,
+        sourceMessageId: turn.turnMessage?.id ?? turn.run.sourceMessageId,
         ...(effect
           ? {
               mutation: {

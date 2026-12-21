@@ -8,6 +8,67 @@ import { editRecruitingRequirements, getRecruitingWorkspace, recruitingGlobalGro
 import { expect, it } from "vitest";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { typedRoleQuestion } from "./claude-role-opening.js";
+import { roleTool } from "../tools/recruiting/role.js";
+import { createEffectLedger } from "../../tools/_kit/effects.js";
+
+it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
+  "saves the consumed correction as evidence without changing the role run's opening request",
+  async () => {
+    const db = createDb(process.env.DATABASE_URL!);
+    const p = db.prisma;
+    const address = "+1666" + randomInt(1000000, 9999999);
+    const { spaceId, userId, botId, threadId } = await provisionMessagingIdentity(p, { address, provider: "sendblue" }, {
+      signupsEnabled: undefined, signupAllowlist: undefined,
+    });
+    const actor = { spaceId, userId, email: "", isDeploymentOwner: false };
+    try {
+      const second = await p.bot.create({ data: { spaceId, userId, name: "Search", color: "green" } });
+      const group = await createGroupRepos(p).createGroup(actor, { name: "Engineer", botIds: [botId, second.id], role: true });
+      const target = { threadId: group.threadId, roleId: group.roleId! };
+      const message = (text: string, id = target.threadId) => createThreadMessage(p, {
+        threadId: id, role: "user", blocks: [{ kind: "text", text }],
+      });
+      const first = await message("Remote is fine.");
+      const change = "Actually Rust is a must.";
+      const next = await message(change);
+      const run = await p.run.create({ data: {
+        spaceId, userId, botId, threadId: target.threadId, sourceMessageId: first.id, trigger: "user", status: "running",
+      } });
+      const tool = roleTool({ prisma: p, events: {} as never, artifacts: {} as never });
+      const original = await getRecruitingWorkspace(p, actor, target);
+      const input = {
+        operation: "update", roleId: target.roleId, expectedRevision: original!.role.revision,
+        intent: { basis: "direct", quote: change },
+        brief: { fields: [], questions: [], searchFilters: [], rules: [] },
+        criteria: { upsert: [{ id: "rust", priority: "hard", statement: "Rust experience",
+          sourceRefs: [{ kind: "recruiter_verified", anchor: { kind: "message" } }] }] },
+      };
+      const call = (promptMessageId: string) => tool.run(tool.prepareArguments!(input), {
+        scope: { ...target, userId, botId, spaceId, sessionId: run.id, hideVendors: true },
+        invocationId: promptMessageId, operationId: run.id, promptMessageId,
+        signal: new AbortController().signal, progress: () => undefined,
+        memo: { getMemo: async () => undefined, setMemo: async () => undefined },
+        services: { effects: createEffectLedger(p), confirmation: {} as never },
+      });
+      await call(next.id);
+      const saved = (await getRecruitingWorkspace(p, actor, target))!.revision;
+      const ref = { kind: "recruiter_verified", anchor: { messageId: next.id }, quote: change };
+      expect(saved.criteria).toMatchObject([{ priority: "hard", sourceRefs: [ref] }]);
+      expect(saved.brief?.rules).toContainEqual(expect.objectContaining({
+        criterionId: "rust", effect: "reject", sourceRefIds: [saved.criteria[0]!.sourceRefs[0]!.id],
+      }));
+      expect(saved.sourceRefs.some((s) => s.anchor.kind === "message" && s.anchor.messageId === next.id)).toBe(true);
+      expect((await p.run.findUniqueOrThrow({ where: { id: run.id } })).sourceMessageId).toBe(first.id);
+      await expect(call((await message(change, threadId)).id)).rejects.toThrow(/conversation/);
+    } finally {
+      await p.messagingIdentity.deleteMany({ where: { address } });
+      await p.organization.deleteMany({ where: { id: spaceId } });
+      await p.user.deleteMany({ where: { id: userId } });
+      await p.$disconnect();
+      await db.pool.end();
+    }
+  },
+);
 
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
   "binds an ordinary composer reply to its resumed question across a steps-only message",

@@ -1100,15 +1100,18 @@ async function runClaudeQuery(
         if (!run) await start({ id: prompt, input });
       });
     };
-    const effective = async (): Promise<ClaudeToolRun> => {
+    const effective = async (promptId?: string): Promise<ClaudeToolRun> => {
       // SDK hooks execute concurrently with user/peer stream consumption. A published
       // in-memory turn is not writable until its scoped run transaction commits.
       await admitting;
       await openingRun;
       if (!run) throw new Error("A native tool call has no authenticated conversation turn.");
       const current = run;
+      const prompt = promptId ? submitted.get(promptId) : undefined;
       return {
         id: current.id,
+        ...(prompt?.messageId && (isRecruiterMessage(prompt) || prompt.payload.forwarded)
+          ? { promptMessageId: prompt.messageId } : {}),
         resolveQuestions: async (input) => {
           const seq = await answerHeldOpenQuestions(db, key, input);
           if (seq !== null) await deps.projection.events.notify(key.threadId, seq);

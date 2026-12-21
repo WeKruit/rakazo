@@ -167,7 +167,7 @@ async function fixture(
     config,
     db as never,
     1,
-    async () => run,
+    async (promptId) => promptId === "new-input" ? { ...run, promptMessageId: "correction" } : run,
     { recruiting: true, title: peerTitle, nativeSessionId: "native-session", addresses: async () => peerTitle === "kruit"
       ? [{ address: "role-1", groupId: "group-1", label: "Role 1" }]
       : [{ address: "kruit", label: "Kruit" }], archivedRoles, restoreRole, openRole, prepareSend, roleNow: async () => ({ target: 5, counted: 4, remaining: 1, searching: false, stopped: false }), deliverOpening: async () => "delivery-1", sourceFor: async (_to: string, note: string) => note, deliverRecruiterMessage } as never,
@@ -767,7 +767,7 @@ describe("product tools on the Claude SDK", () => {
         type: "object",
         anyOf: expect.any(Array),
       });
-      expect(await f.before(f.id)).toMatchObject({
+      expect(await f.before(f.id, { prompt_id: "new-input" })).toMatchObject({
         permissionDecision: "defer",
       });
       await expect(f.send(f.id)).rejects.toThrow("no matching permitted call");
@@ -778,6 +778,7 @@ describe("product tools on the Claude SDK", () => {
           toolCallId: f.id,
           operationId: f.run.id,
           invocationId: JSON.stringify(["rk:role", f.id]),
+          promptMessageId: "correction",
           scope: { sessionId: "rk:role" },
           signal: f.run.signal,
           memo: { getMemo: expect.any(Function), setMemo: expect.any(Function) },

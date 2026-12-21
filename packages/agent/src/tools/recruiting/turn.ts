@@ -94,12 +94,17 @@ export async function loadTurn(deps: RecruitingToolDeps, call: ToolCall): Promis
     }),
   ]);
   if (!run || !thread) throw new Error("This call's run or conversation is not in this account.");
-  const source = run.sourceMessageId
+  const messageId = call.promptMessageId ?? run.sourceMessageId;
+  const source = messageId
     ? await deps.prisma.message.findFirst({
-        where: { id: run.sourceMessageId, threadId: thread.id },
+        where: {
+          id: messageId, threadId: thread.id,
+          ...(call.promptMessageId ? { role: "user" as const, botId: null, externalTranscriptFor: null } : {}),
+        },
         select: { id: true, role: true, botId: true, runId: true, blocks: true },
       })
     : null;
+  if (call.promptMessageId && !source) throw new Error("The cited message is not in this conversation.");
   const accountWide = thread.groupId?.startsWith("recruiting-global-") === true;
   const context: AdapterContext = deps.adapterContext
     ? await deps.adapterContext(call)

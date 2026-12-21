@@ -45,6 +45,8 @@ export type ToolFamily = "builtin" | "recruiting" | "connector" | "coordination"
 /** One call as a tool's `run` sees it. Built by the factory from Pi's invocation. */
 export interface ToolCall {
   scope: ToolScope;
+  /** The recruiter message behind this invocation, when identified by the runtime. */
+  promptMessageId?: string;
   /** The original tool-use id in the model transcript, distinct from an effect invocation. */
   toolCallId?: string;
   /** Server-owned route on a deferred, already-approved send. */

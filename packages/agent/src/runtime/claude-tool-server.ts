@@ -152,6 +152,7 @@ const questionResolution = z.strictObject({
 
 export interface ClaudeToolRun {
   id: string;
+  promptMessageId?: string;
   signal: AbortSignal;
   /** The request behind the question this recruiter message answers, if it answers one. */
   openingBrief(source: { messageId: string; originalRequestId?: string | null }): Promise<string | undefined>;
@@ -218,7 +219,7 @@ export function createClaudeToolServer(
   config: NativeRecruitingConfig,
   db: PrismaClient,
   fence: number,
-  active: () => Promise<ClaudeToolRun>,
+  active: (promptId?: string) => Promise<ClaudeToolRun>,
   peer: Awaited<ReturnType<typeof openClaudePeer>>,
   source: (messageId?: string) => RoleSource | undefined,
   withdrawn?: { id: string; name: string; reason: string },
@@ -362,6 +363,7 @@ export function createClaudeToolServer(
         progress: () => {},
         invocationId,
         operationId: run.id,
+        ...(run.promptMessageId ? { promptMessageId: run.promptMessageId } : {}),
         memo: {
           async getMemo(key) {
             return (
@@ -508,7 +510,7 @@ export function createClaudeToolServer(
       }
       return decision("deny", "This agent does not have this tool.");
     }
-    const run = await active();
+    const run = await active(event.agent_id ? undefined : event.prompt_id);
     let args: Record<string, unknown>;
     try {
       args = parseConnectorToolArgs(t.parameters as Record<string, unknown>, tool_input as Record<string, unknown>);

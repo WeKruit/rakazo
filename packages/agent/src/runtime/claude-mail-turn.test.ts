@@ -283,6 +283,10 @@ it("delivers a live correction with SDK human priority and leaves an independent
       uuid: steer.id, priority: "now", origin: { kind: "human" }, client_composed: true,
     });
     expect(correction.message.content).toContainEqual({ type: "text", text: steer.payload.text });
+    const active = vi.mocked(createClaudeToolServer).mock.lastCall![3];
+    expect((await active(steer.id)).promptMessageId).toBe("change");
+    expect((await active(first.id)).promptMessageId).toBe("first");
+    expect((await active(queued.id)).promptMessageId).toBeUndefined();
     yield { ...success(first.id), user_message_uuids: ids };
   });
   expect(native.delivered.mock.calls.map((call) => call[2])).toEqual([first.id, steer.id]);
@@ -797,13 +801,15 @@ it("preserves a delegated template in the final final reply across separate resp
 });
 
 it("keeps the recruiter's run when a background task finishes during admission", async () => {
-  const entered = Promise.withResolvers<void>();
-  const resume = Promise.withResolvers<void>();
+  let entered!: () => void;
+  let resume!: () => void;
+  const reading = new Promise<void>((resolve) => { entered = resolve; });
+  const release = new Promise<void>((resolve) => { resume = resolve; });
   const run = {
     async findUnique({ where }: { where: { id: string } }) {
       if (where.id === "second") {
-        entered.resolve();
-        await resume.promise;
+        entered();
+        await release;
       }
       return null;
     },
@@ -813,8 +819,8 @@ it("keeps the recruiter's run when a background task finishes during admission",
     const first = await next();
     rows.push({ ...human, id: "second" });
     yield success(first);
-    await entered.promise;
-    setImmediate(() => resume.resolve());
+    await reading;
+    setImmediate(resume);
     yield { type: "system", subtype: "task_notification", task_id: "background", status: "completed" };
     yield success(await next());
   }, new Map([["draftDb", { run }]]));
