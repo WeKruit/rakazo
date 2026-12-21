@@ -1,6 +1,8 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { namesSupplier, toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
 import * as schedulingDb from "@rakazo/domain/interviews";
+import * as candidatesDb from "@rakazo/domain/candidates";
+import { roleAddressBook } from "./outreach-stops.js";
 import * as outreachDb from "@rakazo/domain/outreach";
 import { IsolationError } from "@rakazo/db";
 import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support";
@@ -3955,6 +3957,7 @@ describe("local native Instantly campaign and lead tools", () => {
         email_list: ["sender@x.test"],
         sequences: [{ steps: [{ variants: [{ subject: "Hi", body: "Hello" }] }] }],
       } as Record<string, unknown>,
+      leadPages: [] as unknown[],
       retainDeletedLead: false,
       existingLeads: [] as { id: string; email: string }[],
       /** The people the role's imported campaign holds. */
@@ -4143,6 +4146,7 @@ describe("local native Instantly campaign and lead tools", () => {
                   ? state.campaignLeads
                   : [],
           });
+        if (url.pathname === "/api/v2/leads/list" && state.leadPages.length) return Response.json(state.leadPages.shift());
         if (url.pathname === "/api/v2/leads/list" && body.campaign === "imported")
           return Response.json({
             items: state.importedLeads.filter((lead) =>
@@ -5644,6 +5648,137 @@ describe("local native Instantly campaign and lead tools", () => {
         sentFrom: { "abe@x.test": "Senior Data Engineer Seattle" },
         state: expect.stringContaining("unsent draft, not the send"),
       });
+    });
+
+    const removalArgs = { scope: "role", role_id: "role-1", email: ABE.email };
+    const removedFromRole = { effectId: "removal", candidateKeys: ["key-" + ABE.email] };
+    const removalContext = { removedFromRole, reauthorize: async () => undefined };
+
+    it.each(["leads", "staged", "shared"])("blocks role removal before approval cancellation or provider access on %s conflict", async kind => {
+      const { f } = await roleWithSixteen();
+      Object.assign(f.context, removalContext);
+      if (kind === "shared") f.roles.seed("instantly-role-campaign:other:role-2", { campaignId: CAMPAIGN });
+      else f.roles.seed("instantly-role-campaign:other:role-1", {
+        campaignId: "other", [kind]: { another: { email: ABE.email.toUpperCase() } },
+      });
+      f.prisma.externalEffect.findMany.mockClear();
+      expect(await f.run("pause_campaign", removalArgs)).toMatchObject([{ message: expect.any(String) }]);
+      expect(f.prisma.externalEffect.findMany).not.toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ status: "intended" }),
+      }));
+      expect(f.state.requests).toEqual([]);
+    });
+
+    it("retains the queued CRM address only for role removal and deletes the old lead", async ({ onTestFinished }) => {
+      const { f, binding } = await roleWithSixteen();
+      const candidateKey = "crm-contact:c123";
+      binding.state.leads = { [candidateKey]: { email: ABE.email, leadId: ABE.id } };
+      const crm = vi.spyOn(candidatesDb, "readRoleCrmDecisionPeople").mockResolvedValue([{
+        requestedKey: candidateKey, candidateKey, email: "new@x.test", displayName: "Abe",
+        sourceKey: null, linkedinUrl: null, crmCandidateId: "123",
+      }]);
+      onTestFinished(() => crm.mockRestore());
+      const addresses = async (includeQueued: boolean) =>
+        (await roleAddressBook(f.prisma as never, f.context, "role-1", [candidateKey], includeQueued))({ candidateKey, occurrences: [] });
+      expect(await addresses(false)).toEqual(["new@x.test"]);
+      expect(await addresses(true)).toEqual([ABE.email, "new@x.test"]);
+      Object.assign(f.context, { ...removalContext, removedFromRole: { ...removedFromRole, candidateKeys: [candidateKey] } });
+      f.state.existingLeads = [ABE];
+      expect(f.result(await f.run("pause_campaign", removalArgs))).toMatchObject({ stopped: true });
+      expect(f.state.existingLeads).toEqual([]);
+    });
+
+    it("leaves a recipient belonging to another campaign untouched", async () => {
+      const { f } = await roleWithSixteen();
+      Object.assign(f.context, removalContext);
+      f.state.leadPages = [{ items: [{ ...ABE, campaign: "other" }] }, { items: [] }];
+      expect(await f.run("pause_campaign", removalArgs)).toMatchObject([{ message: expect.any(String) }]);
+      expect(f.state.requests.map(request => request.method)).toEqual(["POST"]);
+    });
+
+    it.each(["remaining", "cycle", "invalid", "blank", "gone"])("checks every role removal page before and after deletion (%s)", async kind => {
+      const { f, binding } = await roleWithSixteen();
+      Object.assign(f.context, removalContext);
+      const more = { items: [], next_starting_after: "next" };
+      f.state.leadPages = [more, { items: [ABE] }, more, kind === "cycle" ? more :
+        kind === "blank" ? { items: [], next_starting_after: "" } :
+        kind === "invalid" ? { items: [], next_starting_after: 42 } : { items: kind === "gone" ? [] : [ABE] }];
+      const events = await f.run("pause_campaign", removalArgs);
+      expect(f.state.requests.map(r => [r.method, (r.body as { starting_after?: string })?.starting_after])).toEqual([
+        ["POST", undefined], ["POST", "next"], ["DELETE", undefined], ["POST", undefined], ["POST", "next"],
+      ]);
+      if (kind === "gone") expect(f.result(events)).toMatchObject({ stopped: true, stoppedInCampaigns: [CAMPAIGN] });
+      else {
+        expect(events).toMatchObject([{ message: expect.any(String) }]);
+        expect(Object.keys(binding.state.leads as object)).toContain("key-" + ABE.email);
+      }
+    });
+
+    it("verifies role removal under dispatch and campaign locks without recording a contact stop", async () => {
+      const { f, binding } = await roleWithSixteen();
+      const args = { email: ABE.email, scope: "role", role_id: "role-1" };
+      Object.assign(f.context, { removedFromRole });
+      Object.assign(binding.state, {
+        staged: { ["key-" + ABE.email]: { email: ABE.email } }, stopAfterFirst: [ABE.email], sentNow: [ABE.email, OTHERS[0]!.email],
+      });
+      f.state.existingLeads = [{ id: ABE.id, email: ABE.email }];
+      f.state.retainDeletedLead = true;
+      f.prisma.$executeRaw.mockClear();
+      f.context.reauthorize = vi.fn(async () => undefined);
+      expect(await f.run("pause_campaign", args)).toMatchObject([{ message: expect.stringContaining("not been verified") }]);
+      expect(f.state.effects.has('outreach-contact-stop:["w1","u1","abe@x.test","role-1"]')).toBe(false);
+      expect(binding.state).toMatchObject({ stopAfterFirst: [ABE.email] });
+      expect(f.prisma.$executeRaw.mock.calls.map(call => (call as unknown[])[1])).toEqual([
+        ["candidate-mail", "w1", "u1"], ["instantly-role-campaign", "w1", SERVER.id, "role-1"], ["instantly-send", "w1", SERVER.id],
+      ].map(key => JSON.stringify(key)));
+      expect(vi.mocked(f.context.reauthorize).mock.invocationCallOrder[0]).toBeGreaterThan(f.prisma.$executeRaw.mock.invocationCallOrder[2]!);
+      f.state.retainDeletedLead = false;
+      expect(f.result(await f.run("pause_campaign", args))).toMatchObject({
+        stopped: true, roleId: "role-1", email: ABE.email, stoppedInCampaigns: [CAMPAIGN], cancelledApprovalIds: [],
+      });
+      expect(binding.state).toMatchObject({ staged: {}, sentNow: [OTHERS[0]!.email] });
+      expect(binding.state).not.toHaveProperty("stopAfterFirst");
+      expect(Object.keys(binding.state.leads as object)).not.toContain("key-" + ABE.email);
+      expect(f.prisma.externalEffect.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ status: "intended", run: expect.objectContaining({ thread: { activeRecruitingRoleId: "role-1" } }) }),
+      }));
+      expect(f.prisma.externalEffect.upsert).not.toHaveBeenCalled();
+    });
+
+    it("preserves an independent stop on role removal and clears pending follow-up stops on explicit release", async () => {
+      const { f, binding } = await roleWithSixteen();
+      const args = { scope: "role", role_id: "role-1", email: ABE.email };
+      const key = 'outreach-contact-stop:["w1","u1","abe@x.test","role-1"]';
+      await f.run("pause_campaign", args);
+      const before = structuredClone(f.state.effects.get(key));
+      expect(before).toMatchObject({ status: "completed" });
+      Object.assign(f.context, removalContext);
+      f.state.existingLeads = [{ id: ABE.id, email: ABE.email }];
+      expect(f.result(await f.run("pause_campaign", args))).toMatchObject({ stoppedInCampaigns: [CAMPAIGN] });
+      expect(f.state.effects.get(key)).toEqual(before);
+      Object.assign(f.context, { removedFromRole: undefined });
+      Object.assign(binding.state, { stopAfterFirst: [ABE.email, OTHERS[0]!.email] });
+      expect(f.result(await f.run("pause_campaign", { ...args, allow_again: true }))).toMatchObject({ allowedAgain: true });
+      expect(binding.state).toMatchObject({ stopAfterFirst: [OTHERS[0]!.email] });
+    });
+
+    it("refuses missing or stale role removal authority and incompatible stop modes", async () => {
+      const { f } = await roleWithSixteen();
+      Object.assign(f.context, { removedFromRole });
+      const args = { scope: "role", role_id: "role-1", email: ABE.email };
+      const reject = async (input: Record<string, unknown>) =>
+        expect(await f.run("pause_campaign", input)).toMatchObject([{ message: expect.any(String) }]);
+      await reject(args);
+      f.context.reauthorize = async () => { throw new Error("resumed"); };
+      await reject(args);
+      f.context.reauthorize = async () => undefined;
+      for (const change of [{ scope: "account" }, { role_id: undefined }, { allow_again: true }, { follow_ups_only: true }])
+        await reject({ ...args, ...change });
+      await reject({ campaign_id: CAMPAIGN });
+      f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-2`, { campaignId: CAMPAIGN });
+      await reject(args);
+      expect(f.state.requests).toEqual([]);
+      expect(f.prisma.externalEffect.upsert).not.toHaveBeenCalled();
     });
 
     it("removes only the selected role's queued recipient and blocks future dispatch for that role", async () => {

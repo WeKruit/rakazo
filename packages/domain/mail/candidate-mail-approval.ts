@@ -2,7 +2,7 @@ import { MailReplySchema, MessageBlock } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import { appendEventInTransaction, publishNextQueuedApproval } from "../conversations/events.js";
 import { submitConversationInput } from "../conversations/session-inputs.js";
-import type { Prisma } from "@rakazo/db";
+import { IsolationError, type Prisma } from "@rakazo/db";
 
 type Scope = { spaceId: string; userId: string; roleId: string | null };
 
@@ -68,7 +68,9 @@ export function approvedMailRecipients(shown: unknown, request?: unknown): strin
 
 /** Close only approvals whose entire recipient list is stopped. A partially eligible batch retains
  * its reviewed audience and the per-recipient dispatch check. Caller holds the contact dispatch lock. */
-export async function cancelStoppedMailApprovals(tx: Prisma.TransactionClient, scope: Scope, email: string, stopReceiptId: string) {
+export async function cancelStoppedMailApprovals(
+  tx: Prisma.TransactionClient, scope: Scope, email: string, stopReceiptId: string, removedKeys?: readonly string[],
+) {
   const candidates = await tx.externalEffect.findMany({
     where: { spaceId: scope.spaceId, status: "intended",
       run: { userId: scope.userId, spaceId: scope.spaceId,
@@ -77,10 +79,18 @@ export async function cancelStoppedMailApprovals(tx: Prisma.TransactionClient, s
     select: { id: true, result: true, request: true, run: { select: { id: true, threadId: true, botId: true, trigger: true } } },
     orderBy: [{ run: { threadId: "asc" } }, { id: "asc" }],
   });
+  const target = email.trim().toLowerCase();
   const matched = candidates.filter((effect) => {
     const queued = (effect.result as { queuedApproval?: { evidence?: unknown } } | null)?.queuedApproval;
     const recipients = approvedMailRecipients(queued?.evidence ?? effect.result, effect.request);
-    return recipients.length === 1 && recipients[0] === email.trim().toLowerCase();
+    if (!recipients.includes(target)) return false;
+    // A role removal follows the person reviewed on a Gmail card. An address stop applies to the address itself.
+    const reviewed = (effect.request as {
+      candidateBindings?: Record<string, { roleId: string; candidateKey: string }>;
+    } | null)?.candidateBindings?.[target];
+    if (removedKeys && reviewed && (reviewed.roleId !== scope.roleId || !removedKeys.includes(reviewed.candidateKey)))
+      throw new IsolationError("Another candidate is bound to this recipient.");
+    return recipients.length === 1;
   });
   const closed: string[] = [];
   const advances = new Map<string, (typeof matched)[number]["run"]>();

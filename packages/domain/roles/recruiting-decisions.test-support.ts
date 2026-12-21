@@ -1,4 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
+import { createRoleCampaign, roleCampaignKey, saveRoleCampaign } from "@rakazo/db";
 import { expect, it } from "vitest";
 import type { PrismaClient } from "../../db/src/client.js";
 import { createThreadMessage } from "../../db/src/messages.js";
@@ -14,7 +15,7 @@ export function candidateDecisionTests(fixture: () => {
   hash: string;
   roleRunFixture(text?: string): Promise<{
     thread: { id: string };
-    run: { id: string };
+    run: { id: string; botId: string };
     role: Awaited<ReturnType<typeof recruiting.createRecruitingRole>>;
     message: Awaited<ReturnType<typeof createThreadMessage>>;
   }>;
@@ -101,6 +102,91 @@ export function candidateDecisionTests(fixture: () => {
     expect(await agent("batch", true)()).toMatchObject({ results: [], notChanged: [{ candidateKey }] });
     await expect(page(5, true)).rejects.toThrow(recruiting.RecruitingConflictError);
     await check(5, false);
+  });
+
+  it.each([true, false])("persists and replays native pass evidence only for removal (%s)", async (removeFromRole) => {
+    const { prisma, actor, otherUserId, roleRunFixture } = fixture();
+    const quote = removeFromRole ? "Remove Ada" : "Pass on Ada";
+    const { role, message, thread, run } = await roleRunFixture(quote);
+    const roleId = role.role.id;
+    const candidateKey = "linkedin:/in/ada";
+    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey, contactName: "Ada" } });
+    const { spaceId, userId } = actor;
+    const server = await prisma.mcpServer.create({ data: {
+      spaceId, userId, name: "Campaign", slug: roleId, transport: "http", endpoint: "https://example.test",
+    } });
+    const campaign = await createRoleCampaign(prisma, {
+      key: roleCampaignKey(server.id, roleId), spaceId, userId, roleId, mcpServerId: server.id, link: "own",
+    }, {
+      campaignId: roleId,
+      leads: { [candidateKey]: { email: "Ada@example.test" }, unrelated: { email: "other@example.test" } },
+      staged: { [candidateKey]: { email: "next@example.test" } },
+    });
+    const otherRoleId = (await roleRunFixture()).role.role.id;
+    await createRoleCampaign(prisma, {
+      key: roleCampaignKey(server.id, otherRoleId), spaceId, userId, roleId: otherRoleId, mcpServerId: server.id, link: "own",
+    }, { campaignId: otherRoleId, leads: { [candidateKey]: { email: "other-role@example.test" } } });
+    const decision = async (expectedRevision: number, selected = "sourced:" + candidateKey) => {
+      const request = {
+        target: "candidate", operation: "pass", removeFromRole, roleId, expectedRoleRevision: role.role.revision,
+        summary: quote, intent: { basis: "direct", quote }, sourceRefs: [],
+        candidateKeys: [selected], candidateRevisions: [{ candidateKey: selected, expectedRevision }],
+      };
+      const { id } = await prisma.externalEffect.create({ data: {
+        runId: run.id, spaceId: actor.spaceId, kind: "recruiting_feedback", status: "executing",
+        idempotencyKey: crypto.randomUUID(), request,
+      } });
+      const trusted = {
+        runId: run.id, threadId: thread.id, botId: run.botId, sourceMessageId: message.id,
+        effectId: id, effectRequest: request,
+      };
+      return {
+        id,
+        execute: (owner = actor) => recruiting.executeNativeRecruitingCandidateDecision(prisma, owner, trusted, request),
+        read: () => prisma.externalEffect.findUniqueOrThrow({ where: { id } }),
+      };
+    };
+    const stale = await decision(1);
+    await expect(stale.execute()).rejects.toThrow(recruiting.RecruitingConflictError);
+    expect(await stale.read()).toMatchObject({ status: "executing", result: null });
+    const current = await decision(0);
+    await expect(current.execute({ ...actor, userId: otherUserId })).rejects.toThrow(IsolationError);
+    expect(await current.read()).toMatchObject({ status: "executing", result: null });
+    const result = await current.execute();
+    expect(result.status).toBe("recorded");
+    if (removeFromRole)
+      expect.soft(result).toHaveProperty("removal", {
+        effectId: current.id, sourceMessageId: message.id,
+        queued: [{ candidateKey, email: "ada@example.test" }, { candidateKey, email: "next@example.test" }],
+      });
+    else expect(result).not.toHaveProperty("removal");
+    expect((await current.read()).result).toEqual(result);
+    const event = await prisma.event.findFirstOrThrow({
+      where: { runId: run.id, type: "effect.recorded", payload: { path: ["effectId"], equals: current.id } },
+    });
+    expect(event.payload).toHaveProperty("result.status", "recorded");
+    expect(event.payload).not.toHaveProperty("result.removal");
+    if (removeFromRole) {
+      await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: "unrelated" } });
+      const other = await decision(0, "unrelated");
+      expect((await other.execute()).removal?.queued).toEqual([{ candidateKey: "unrelated", email: "other@example.test" }]);
+    }
+    await saveRoleCampaign(prisma, campaign.id, { campaignId: roleId });
+    expect(await current.execute()).toEqual(result);
+    if (removeFromRole) {
+      const retry = await decision(1, candidateKey);
+      const saved = await retry.execute();
+      expect(saved.status).toBe("already_recorded");
+      expect(saved.removal).toEqual({ ...result.removal, effectId: retry.id });
+      expect(await retry.execute()).toEqual(saved);
+      const again = await decision(1);
+      expect((await again.execute()).removal?.queued).toEqual(result.removal?.queued);
+      expect(await prisma.event.count({
+        where: { runId: run.id, type: "effect.recorded", payload: { path: ["result", "removal", "sourceMessageId"], equals: message.id } },
+      })).toBe(0);
+      await prisma.$executeRaw`UPDATE external_effects SET result = result - 'removal' WHERE id = ${current.id}`;
+      expect(await current.execute()).not.toHaveProperty("removal");
+    }
   });
 
   it.each(["direct", "upgrade"])("removes and restores a merged contact by its decision owner (%s)", async (mode) => {

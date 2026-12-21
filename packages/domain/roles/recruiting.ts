@@ -1,3 +1,4 @@
+import { candidateMailDispatchLock } from "../mail/candidate-mail-approval.js";
 import { registerStageRoleContacts } from "./recruiting-stage-contacts.js";
 import { roleSearchClause, roleSearches, selectRoleSearch } from "../search/recruiting-role-searches.js";
 import { readRoleReport } from "./role-report.js";
@@ -200,7 +201,7 @@ import {
   type ObservedTerminalRequest,
   settlePublishedTerminal,
 } from "./recruiting-terminal-delivery.js";
-import { findRoleCampaign, roleCampaignKey } from "@rakazo/db";
+import { findRoleCampaign, listRoleCampaigns, roleCampaignKey, roleCampaignLeadAddresses } from "@rakazo/db";
 import { IsolationError, ownAccountDisplayName, scoped } from "@rakazo/db";
 
 export {
@@ -2084,7 +2085,7 @@ export async function readRecruitingFeedbackContext(
   return prisma.$transaction(async (tx) => {
     // The agent's reading of the recruiter's next-round instruction is taken as given: a quote that
     // is not verbatim no longer refuses the round (no-blocks audit 12-20).
-    const { message: _message, ...result } = await feedbackContextInTransaction(tx, actor, input);
+    const { message: _message, candidates: _candidates, ...result } = await feedbackContextInTransaction(tx, actor, input);
     return result;
   });
 }
@@ -2115,6 +2116,7 @@ async function feedbackContextInTransaction(
       throw staleRoleRevision(workspace.role.revision, input.expectedRoleRevision);
   }
   await validateSources(tx, actor, sourceRefs);
+  let candidates: DecisionPerson[] = [];
   if (input.candidateKeys) {
     if (
       !workspace ||
@@ -2122,7 +2124,7 @@ async function feedbackContextInTransaction(
       new Set(input.candidateKeys).size !== input.candidateKeys.length
     )
       throw new IsolationError();
-    const candidates = await readRoleDecisionPeople(
+    candidates = await readRoleDecisionPeople(
       tx,
       actor,
       workspace.role.id,
@@ -2142,6 +2144,7 @@ async function feedbackContextInTransaction(
   return {
     source,
     message,
+    candidates,
     workspace,
     threadId: run.threadId,
     botId: run.botId,
@@ -2240,6 +2243,49 @@ async function lockNativeFeedbackEffect(
   return { authorized, run, effect };
 }
 
+// Take this before thread and run locks, in the same order as candidate dispatch.
+export async function lockCandidateDecisionMail(tx: Tx, actor: Pick<Actor, "spaceId" | "userId">) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(candidateMailDispatchLock(actor))}, 0))`;
+}
+
+export type RoleRemovalReceipt = {
+  effectId: string;
+  sourceMessageId: string;
+  queued?: { candidateKey: string; email: string }[];
+};
+
+// The first successful queue deletion can erase the only local address for a later retry.
+async function queuedRemovalAddresses(
+  tx: Tx, actor: Actor, roleId: string, people: DecisionPerson[], retry?: SourceMessage,
+) {
+  const keys = new Set(people.flatMap(p => [p.stateKey, p.candidateKey, p.requestedKey]));
+  const campaigns = await listRoleCampaigns(tx, { spaceId: actor.spaceId, userId: actor.userId, roleId });
+  // A new tool invocation can retry a subset of the same decision after a partial deletion.
+  const queued = retry ? await tx.$queryRaw<NonNullable<RoleRemovalReceipt["queued"]>>`
+    SELECT DISTINCT q."candidateKey", q.email
+    FROM runs r JOIN external_effects e ON e."runId" = r.id
+    CROSS JOIN LATERAL jsonb_to_recordset(e.result#>'{removal,queued}') q("candidateKey" text, email text)
+    WHERE r."threadId" = ${retry.threadId} AND r."userId" = ${actor.userId} AND r."spaceId" = ${actor.spaceId}
+      AND e."spaceId" = ${actor.spaceId} AND e.kind = 'recruiting_feedback' AND e.status = 'completed'
+      AND e.request->>'roleId' = ${roleId} AND e.result#>>'{removal,effectId}' = e.id
+      AND e.result#>>'{removal,sourceMessageId}' = ${retry.id}
+      AND e.result#>>'{source,anchor,messageId}' = ${retry.id}
+      AND q."candidateKey" = ANY(${[...keys]}::text[])
+    ORDER BY q."candidateKey", q.email
+  ` : [];
+  for (const { binding } of campaigns) {
+    for (const [candidateKey, address] of roleCampaignLeadAddresses([
+      { binding }, { binding: { campaignId: binding.campaignId, leads: binding.staged } },
+    ])) {
+      if (!keys.has(candidateKey)) continue;
+      const email = address.trim().toLowerCase();
+      if (email && !queued.some(row => row.candidateKey === candidateKey && row.email === email))
+        queued.push({ candidateKey, email });
+    }
+  }
+  return queued;
+}
+
 export async function executeNativeRecruitingCandidateDecision(
   prisma: PrismaClient,
   actor: Actor,
@@ -2255,11 +2301,14 @@ export async function executeNativeRecruitingCandidateDecision(
   )
     throw new IsolationError();
   const decision = input.operation;
+  const remove = decision === "pass" && input.removeFromRole === true;
   return prisma.$transaction(async (tx) => {
+    await lockCandidateDecisionMail(tx, actor);
     const { authorized, run, effect } = await lockNativeFeedbackEffect(tx, actor, trusted, input);
     if (effect.status === "completed") {
       const result = effect.result as {
         status?: unknown;
+        removal?: RoleRemovalReceipt;
         feedback?: unknown;
         source?: unknown;
         workspace?: { role?: unknown; revision?: unknown };
@@ -2277,9 +2326,12 @@ export async function executeNativeRecruitingCandidateDecision(
         revision: RecruitingRoleRevisionSchema.parse(result.workspace?.revision),
       };
       if (workspace.role.id !== input.roleId) throw new IsolationError();
+      const source = RecruitingSourceRefSchema.parse(result.source);
       return {
         feedback: input,
-        source: RecruitingSourceRefSchema.parse(result.source),
+        source,
+        ...(remove && result.removal?.effectId === effect.id && source.anchor.kind === "message" &&
+          result.removal.sourceMessageId === source.anchor.messageId ? { removal: result.removal } : {}),
         workspace,
         status: result.status as "recorded" | "already_recorded",
         ...(result.choice ? { choice: RecruitingFeedbackChoiceSchema.parse(result.choice) } : {}),
@@ -2297,14 +2349,23 @@ export async function executeNativeRecruitingCandidateDecision(
       context.message,
       input.intent.quote,
       true,
-      "removeFromRole" in input && input.removeFromRole === true,
+      remove,
     );
-    const result = {
+    const publicResult = {
       feedback: input,
       source: context.source,
       workspace: context.workspace,
       status,
       ...(context.choice ? { choice: context.choice } : {}),
+    };
+    const queued = remove ? await queuedRemovalAddresses(
+      tx, actor, input.roleId, context.candidates, status === "already_recorded" ? context.message : undefined,
+    ) : [];
+    const result = {
+      ...publicResult,
+      ...(remove ? { removal: {
+        effectId: effect.id, sourceMessageId: context.message.id, ...(queued.length ? { queued } : {}),
+      } } : {}),
     };
     const completed = await tx.externalEffect.updateMany({
       where: {
@@ -2325,7 +2386,7 @@ export async function executeNativeRecruitingCandidateDecision(
       botId: run.botId,
       runId: run.id,
       type: "effect.recorded",
-      payload: { effectId: effect.id, tool: "recruiting_feedback", result },
+      payload: { effectId: effect.id, tool: "recruiting_feedback", result: publicResult },
     });
     return result;
   });

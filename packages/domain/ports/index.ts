@@ -28,6 +28,8 @@ export interface AdapterContext {
   sendNowRevision?: string;
   /** Trusted native approval for creating/selecting a sending identity; never an RPC/tool argument. */
   senderConfirmationEffectId?: string;
+  /** A committed role removal. Clear this role's queue without persisting a separate contact ban. */
+  removedFromRole?: { effectId: string; candidateKeys: readonly string[] };
   /** Opaque fence for releasing a graphical screen without tearing down its replacement. */
   screenLeaseId?: string;
   /** When releasing a screen after cancel, also stop orphaned browser work on that screen. */

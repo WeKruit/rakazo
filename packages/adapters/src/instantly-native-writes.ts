@@ -29,7 +29,7 @@ import {
   planLimitFacts,
   splitByPlanRoom,
 } from "@rakazo/domain/accounts";
-import { campaignSendCardHash } from "@rakazo/domain/mail";
+import { campaignSendCardHash, candidateMailDispatchLock } from "@rakazo/domain/mail";
 import { getLogger } from "@rakazo/logging";
 import {
   describeSchedule,
@@ -79,7 +79,7 @@ import { rolePreviewPerson, savedRoleEmails, sendTestEmails } from "./instantly-
 import { matchRecipient, recipientName as fullName, recipientParts, type EmailRecipient as StagedLead } from "@rakazo/core";
 import { untypedAddressRefusal } from "./named-address.js";
 import { oneAtATime } from "./one-at-a-time.js";
-import { outreachStopRefusal, outreachStops, stopContact } from "./outreach-stops.js";
+import { campaignLeadPages, outreachStopRefusal, outreachStops, roleLock, stopContact } from "./outreach-stops.js";
 import { providerAnswer } from "./platform-tool-text.js";
 import type { EmailNotice, FoundEmail } from "./recruiting/candidates/contact-lookup.js";
 import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
@@ -1261,13 +1261,6 @@ export function queuePace(
     return `handed to the mail service since ${queuedAt} ${shown}, longer than its usual ${PICKUP_MINUTES} minutes; nothing failed, it is still sending about one every ${gap} minutes, so ${count > 1 ? `all ${count} should be` : "it should be"} out by about ${time}`;
   return `not sent yet and not held for a later time: it goes out by itself; the first email usually leaves within a few minutes and at most ${PICKUP_MINUTES}, because the mail service starts each new send on its own schedule, so asking again does not make that first one sooner; then about one every ${gap} minutes from the mailbox, so ${count > 1 ? `all ${count} should be` : "it should be"} out within ${time} at the latest`;
 }
-/** One role's campaign record is changed by one call at a time: saves, adds and sends. */
-const roleLock = (context: AdapterContext, serverId: string, roleId: string) => [
-  "instantly-role-campaign",
-  context.spaceId,
-  serverId,
-  roleId,
-];
 /** Role-campaign binding for a role, read without a run (approval cards, API). */
 /** What one connection owns on the shared mail account: its roles' campaigns and senders. */
 export type OwnedInstantly = {
@@ -2296,25 +2289,6 @@ async function stopAfterFirstEmail(
   };
 }
 
-async function forgetStopAfterFirst(
-  prisma: PrismaClient,
-  context: AdapterContext,
-  key: string,
-  email: string,
-) {
-  const bound = await readBinding(prisma, context, key);
-  const left = bound?.binding.stopAfterFirst?.filter(
-    (entry) => entry !== email.trim().toLowerCase(),
-  );
-  if (!bound || !bound.binding.stopAfterFirst) return;
-  const { stopAfterFirst: _all, ...rest_ } = bound.binding;
-  await saveBinding(
-    prisma,
-    bound.row.id,
-    left?.length ? { ...rest_, stopAfterFirst: left } : rest_,
-  );
-}
-
 /** Hours held behind a send-now, applied once its first emails have gone out. True if applied. */
 async function applyHeldHours(
   prisma: PrismaClient,
@@ -3331,29 +3305,14 @@ async function readCampaignPeople(
   allowPartial = false,
 ) {
   const people = new Map<string, Person>();
-  const cursors = new Set<string>();
-  let after: string | undefined;
   try {
-    do {
-      const page = await read({ limit: 100, ...(after ? { starting_after: after } : {}) });
-      if (!Array.isArray(page?.items))
-        throw new Error(
-          `The campaign lead page had no items list. Its answer: ${providerAnswer(page)}`,
-        );
-      for (const row of page.items)
+    for await (const items of campaignLeadPages(read, true))
+      for (const row of items)
         for (const person of asPerson(row)) {
           const key = person.email.trim().toLowerCase();
           if (!people.get(key)?.contacted || person.contacted) people.set(key, person);
         }
-      const next = page.next_starting_after;
-      if (next == null || next === "") return { people: [...people.values()], complete: true };
-      if (typeof next !== "string" || cursors.has(next))
-        throw new Error(
-          `The campaign lead page repeated or garbled its next cursor. Its answer: ${providerAnswer(next)}`,
-        );
-      cursors.add(next);
-      after = next;
-    } while (after);
+    return { people: [...people.values()], complete: true };
   } catch (error) {
     if (!allowPartial || error instanceof IsolationError) throw error;
   }
@@ -4132,6 +4091,12 @@ export async function runInstantlyWrite(
   }
   afterSenderSetup?.();
   const rest = owned ? ownedInstantlyRest(accountRest, owned) : accountRest;
+  // Adding recipients (also via addSavedRecipients) must publish their addresses before
+  // removal snapshots the queue. Take dispatch before the role, as in stopContact.
+  const campaignLocks = async (roleId: string | undefined, adding: boolean) => {
+    const lock = roleLock(context, serverId, roleId ?? (await activeRoleId(prisma, context)) ?? "");
+    return adding ? [candidateMailDispatchLock(context), lock] : lock;
+  };
   switch (toolName) {
     case "native_instantly_ensure_sender":
       return ensureSendingIdentity(prisma, accountRest, context, serverId, args);
@@ -4249,6 +4214,9 @@ export async function runInstantlyWrite(
     }
     case "native_instantly_pause_campaign": {
       const input = PauseCampaignInput.parse(args);
+      if (context.removedFromRole !== undefined &&
+          (!input.email || input.scope !== "role" || !input.role_id || input.allow_again || input.follow_ups_only))
+        throw new IsolationError("Role removal requires one address and its explicit role.");
       const { email } = input;
       if (email) {
         const roleId =
@@ -4260,7 +4228,7 @@ export async function runInstantlyWrite(
           if (queued) return queued;
         }
         const { role_id: _role, follow_ups_only: _followUps, ...stop } = input;
-        const stopped = await stopContact(
+        return stopContact(
           prisma,
           rest,
           context,
@@ -4269,9 +4237,6 @@ export async function runInstantlyWrite(
           owned?.campaigns,
           roleId,
         );
-        if (roleId)
-          await forgetStopAfterFirst(prisma, context, bindingKey(serverId, roleId), email);
-        return stopped;
       }
       return {
         ...(await rest("POST", `/campaigns/${input.campaign_id}/pause`)),
@@ -4336,11 +4301,7 @@ export async function runInstantlyWrite(
       });
     case "native_instantly_change_role_emails": {
       const input = ChangeRoleEmailsInput.parse(args);
-      const lock = roleLock(
-        context,
-        serverId,
-        input.role_id ?? (await activeRoleId(prisma, context)) ?? "",
-      );
+      const lock = await campaignLocks(input.role_id, Boolean(input.recipients));
       return oneAtATime(prisma, lock, () =>
         ensureRoleCampaign(
           prisma,
@@ -4363,11 +4324,7 @@ export async function runInstantlyWrite(
       const input = EnsureRoleCampaignInput.parse(args);
       // Agents call this in parallel (sim 11-14: three at once); the role's campaign is made and
       // bound by one call at a time, and the others then find it.
-      const lock = roleLock(
-        context,
-        serverId,
-        input.role_id ?? (await activeRoleId(prisma, context)) ?? "",
-      );
+      const lock = await campaignLocks(input.role_id, Boolean(input.recipients));
       const ensure = () => ensureRoleCampaign(prisma, rest, context, serverId, input);
       return oneAtATime(prisma, lock, ensure).catch(async (error: unknown) => {
         // No mailbox yet: the role's saved email is still there to show.
@@ -4382,11 +4339,7 @@ export async function runInstantlyWrite(
     }
     case "native_instantly_add_shortlist_leads": {
       const input = AddShortlistLeadsInput.parse(args);
-      const lock = roleLock(
-        context,
-        serverId,
-        input.role_id ?? (await activeRoleId(prisma, context)) ?? "",
-      );
+      const lock = await campaignLocks(input.role_id, !input.dry_run);
       return oneAtATime(prisma, lock, () =>
         addShortlistLeads(prisma, rest, context, serverId, input),
       ).catch((error: unknown) => {

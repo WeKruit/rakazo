@@ -631,6 +631,40 @@ describe("recruiting_personal_skills", () => {
 });
 
 describe("recruiting_feedback", () => {
+  it("reconciles the saved removal after a restart without repeating the decision", async () => {
+    const prisma = turnPrisma();
+    const key = "linkedin:/in/jane-doe";
+    const bindings = vi.fn(async () => []);
+    Object.assign(prisma, {
+      recruitingCandidate: {
+        findMany: async ({ where }: { where: { candidateKey?: { in?: string[] } } }) =>
+          where.candidateKey?.in?.includes(key) ? [{ candidateKey: key, revision: 2 }] : [],
+      },
+      recruitingRoleCampaign: { findMany: bindings },
+    });
+    vi.mocked(prisma.recruitingRole.findFirst).mockResolvedValue({ id: "role" } as never);
+    const tool = (await recruitingCatalog({ prisma, events: {} as never }).load(scope, []))
+      .find(definition => definition.name === "recruiting_feedback");
+    if (tool?.effect !== "internal") throw new Error("no feedback tool");
+    const feedback = {
+      target: "candidate", operation: "pass", removeFromRole: true, roleId: "role",
+      expectedRoleRevision: 1, candidateKeys: [key], candidateRevisions: [{ candidateKey: key, expectedRevision: 1 }],
+      sourceRefs: [], summary: "Drop", intent: { basis: "direct", quote: "Drop" },
+    };
+    const result = {
+      feedback, status: "recorded",
+      removal: { effectId: "effect-1", sourceMessageId: "message", queued: [{ candidateKey: key, email: "private@example.test" }] },
+    };
+    const effects = ledger({ status: "completed", result });
+    const response = await tool.run(feedback, callWith(effects));
+    expect(response).not.toHaveProperty("removal");
+    expect(response).toMatchObject({
+      status: "recorded", outreach: { status: "no_campaign" },
+    });
+    expect(bindings).toHaveBeenCalledOnce();
+    expect(effects.complete).not.toHaveBeenCalled();
+  });
+
   it("records nothing for a hold or pass the model only inferred", async () => {
     const prisma = turnPrisma();
     const effects = ledger();

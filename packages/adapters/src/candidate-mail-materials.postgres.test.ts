@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { ArchiveMailMaterial, RecruitingCorrespondence } from "@rakazo/contracts";
 import { boundDirectApprovalRequest } from "@rakazo/core";
-import { createDb, createRoleCampaign, createThreadMessageInTransaction, type Prisma } from "@rakazo/db"
+import { createDb, createRoleCampaign, roleCampaignKey, createThreadMessageInTransaction, type Prisma } from "@rakazo/db"
 import { pauseRunForInput, submitConversationWakeOnce } from "@rakazo/domain/conversations"
-import { projectRecruitingInboxMessages } from "@rakazo/domain/mail"
+import { candidateMailDispatchLock, projectRecruitingInboxMessages } from "@rakazo/domain/mail"
 import { readRoleCrmDecisionPeople } from "@rakazo/domain/candidates";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { adapterContextFor } from "@rakazo/agent/tools/adapter-context";
@@ -25,6 +25,7 @@ import {
   readCandidateMailMaterials,
   readRoleResumeHolders,
 } from "./candidate-mail-materials.js";
+import { runInstantlyWrite } from "./instantly-native-writes.js";
 import { roleAddressBook } from "./outreach-stops.js";
 import { receivedPart, storeReceivedMailFile } from "./received-mail-file.js";
 import { executeRecruitingCandidatesTool } from "./recruiting/candidates/candidates-tool.js";
@@ -301,6 +302,41 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await prisma.$disconnect();
     await pool.end();
   });
+  it("serializes candidate removal with staging an address known only to the campaign", async () => {
+    const candidateKey = profileKey("queue-race");
+    const email = "queue-race@example.test";
+    const campaignId = randomUUID();
+    const key = roleCampaignKey(sourceId, roleId);
+    const context = { ...scope, botId, runId, operationId: runId, traceId: runId, signal: new AbortController().signal };
+    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey } });
+    await createRoleCampaign(prisma, { ...scope, roleId, runId, mcpServerId: sourceId, key, link: "own" }, { campaignId, leads: {} });
+    try {
+      const added = await runInstantlyWrite(prisma, async (method, path) => {
+        if (method === "POST" && path === "/leads/list") return { items: [] };
+        if (method !== "GET" || path !== `/campaigns/${campaignId}`) throw new Error("Unexpected provider operation");
+        // Between reading the decision and saving staged, a separate transaction must not take the removal lock.
+        const [probe] = await prisma.$queryRaw<{ acquired: boolean }[]>`
+          SELECT pg_try_advisory_xact_lock(hashtextextended(${JSON.stringify(candidateMailDispatchLock(scope))}, 0)) AS acquired`;
+        expect(probe?.acquired).toBe(false);
+        return { status: 1 };
+      }, context, sourceId, "native_instantly_add_shortlist_leads", {
+        role_id: roleId, candidates: [{ candidate_key: candidateKey, email }],
+      });
+      expect(added).toMatchObject({ readyToSend: [candidateKey] });
+      const addresses = await roleAddressBook(prisma, scope, roleId, [candidateKey], true);
+      expect(addresses({ candidateKey, occurrences: [] })).toEqual([email]);
+      const removed = await runInstantlyWrite(prisma, async () => ({ items: [] }), {
+        ...context, removedFromRole: { effectId: randomUUID(), candidateKeys: [candidateKey] }, reauthorize: async () => {},
+      }, sourceId, "native_instantly_pause_campaign", { role_id: roleId, scope: "role", email });
+      expect(removed).toMatchObject({ stopped: true, roleId, email });
+      const row = await prisma.recruitingRoleCampaign.findUniqueOrThrow({ where: { key } });
+      expect((row.state as { staged: unknown }).staged).toEqual({});
+    } finally {
+      await prisma.recruitingRoleCampaign.deleteMany({ where: { key } });
+      await prisma.recruitingCandidate.deleteMany({ where: { roleId, candidateKey } });
+    }
+  });
+
   it("files from the reviewed person's delivered forwarding address", async () => {
     const gmail = await prisma.mcpServer.create({
       data: {

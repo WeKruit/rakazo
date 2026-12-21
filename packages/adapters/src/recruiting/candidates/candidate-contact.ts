@@ -3,9 +3,10 @@ import { isDeepStrictEqual } from "node:util";
 import type { AdapterContext, ConnectorProvider } from "@rakazo/adapter-kit";
 import type { Actor, CandidateContactInput, CandidateContactOutput } from "@rakazo/contracts";
 import { CandidateContactInputSchema } from "@rakazo/contracts";
+import { INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db"
-import { getRecruitingWorkspaceRoleId, readRoleDecisionPeople } from "@rakazo/domain/roles";
+import { candidateConsideration, getRecruitingWorkspaceRoleId, readRoleDecisionPeople, type RoleRemovalReceipt } from "@rakazo/domain/roles";
 import {
   liftContactStop,
   outreachStops,
@@ -94,7 +95,7 @@ export async function executeCandidateContact(
         userId: actor.userId,
         spaceId: actor.spaceId,
         enabled: true,
-        endpoint: "https://mcp.instantly.ai/mcp",
+        endpoint: INSTANTLY_MCP_ENDPOINT,
         transport: "streamable_http" as const,
       },
     },
@@ -136,4 +137,100 @@ export async function executeCandidateContact(
   }
   await guard();
   return read();
+}
+
+/** A committed removal authorizes only this person's existing queue in this role.
+ * The local write is already durable. Replays check what is still queued, even if the
+ * previous call lost its response. A later decision supersedes this receipt. */
+export async function reconcileRemovedOutreach(
+  { prisma, connector }: { prisma: PrismaClient; connector?: Pick<ConnectorProvider, "execute"> },
+  actor: Actor,
+  context: AdapterContext,
+  roleId: string,
+  keys: string[],
+  removal: RoleRemovalReceipt,
+) {
+  const verified: string[] = [];
+  const unverified = new Set(keys);
+  const pending = () => ({ status: "unverified", verified, unverified: [...unverified] });
+  const owner = { userId: actor.userId, spaceId: actor.spaceId };
+  const signal = context.signal;
+  signal.throwIfAborted();
+  try {
+    const bindings = await prisma.recruitingRoleCampaign.findMany({
+      where: { ...owner, roleId }, select: { mcpServerId: true }, distinct: ["mcpServerId"],
+    });
+    if (!bindings.length) return { status: "no_campaign", verified, unverified: [] };
+    if (!connector || !context.botId) return pending();
+    const servers = await prisma.botMcpServer.findMany({
+      where: {
+        ...owner, botId: context.botId, serverId: { in: bindings.map(row => row.mcpServerId) },
+        server: { ...owner, enabled: true, endpoint: INSTANTLY_MCP_ENDPOINT, transport: "streamable_http" },
+      },
+      select: { server: { select: { id: true, revision: true } } },
+    });
+    const people = await prisma.$transaction(tx => readRoleDecisionPeople(tx, actor, roleId, keys));
+    const identities = people.map(person => [...new Set([person.stateKey, person.candidateKey, person.requestedKey])]);
+    const allKeys = [...new Set(identities.flat())];
+    const [byKey, stored] = await Promise.all([
+      roleAddressBook(prisma, actor, roleId, allKeys, true),
+      prisma.recruitingCandidate.findMany({
+        where: { roleId, candidateKey: { in: allKeys } },
+        select: { candidateKey: true, contactEmail: true, occurrences: { select: { linkedinUrl: true } } },
+      }),
+    ]);
+    const rows = new Map(stored.map(row => [row.candidateKey, row]));
+    for (const [index, person] of people.entries()) {
+      const check = async () => {
+        signal.throwIfAborted();
+        await context.reauthorize?.();
+        const current = await prisma.recruitingCandidate.findUnique({
+          where: { roleId_candidateKey: { roleId, candidateKey: person.stateKey } },
+          select: { removedAt: true, consideration: true, revision: true },
+        });
+        const decision = current && candidateConsideration(actor, current.consideration);
+        if (!current?.removedAt || current.revision !== person.revision || decision?.operation !== "pass" ||
+          decision.source.messageId !== removal.sourceMessageId) throw new IsolationError();
+      };
+      const candidateKeys = identities[index]!;
+      const addresses = new Set(candidateKeys.flatMap(candidateKey => [
+        ...(candidateKey.startsWith("email:") ? [candidateKey.slice(6)] : []),
+        ...(removal.queued ?? []).filter(lead => lead.candidateKey === candidateKey).map(lead => lead.email),
+        ...byKey(rows.get(candidateKey) ?? { candidateKey, occurrences: [] }),
+      ]));
+      if (!addresses.size) continue;
+      let confirmed = servers.length === bindings.length;
+      for (const { server } of servers) for (const email of addresses) {
+        let stopped = false;
+        try {
+          await check();
+          for await (const event of connector.execute({
+            tool: "native_instantly_pause_campaign",
+            route: {
+              connectorId: "mcp", resourceId: server.id, resourceRevision: server.revision,
+              toolName: "native_instantly_pause_campaign",
+            },
+            args: { scope: "role", role_id: roleId, email }, executionId: randomUUID(),
+          }, { ...context, removedFromRole: { effectId: removal.effectId, candidateKeys }, reauthorize: check })) {
+            if (event.type === "error") throw new Error("Unverified campaign removal");
+            if (event.type !== "result") continue;
+            const result = (event.data as { structuredContent?: { result?: Record<string, unknown> } })?.structuredContent?.result;
+            stopped = result?.stopped === true && result.roleId === roleId && result.email === email;
+          }
+        } catch {
+          signal.throwIfAborted();
+          stopped = false;
+        }
+        if (!stopped) confirmed = false;
+      }
+      if (confirmed) {
+        unverified.delete(person.requestedKey);
+        verified.push(person.requestedKey);
+      }
+    }
+  } catch {
+    signal.throwIfAborted();
+    return pending();
+  }
+  return unverified.size ? pending() : { status: "verified", verified, unverified: [] };
 }

@@ -15,6 +15,7 @@ import {
   recruitingFeedbackInputError,
 } from "@rakazo/adapters/modules/recruiting-feedback";
 import { verifyRoleCrmDecisionKeys } from "@rakazo/adapters/modules/recruiting-tools";
+import { reconcileRemovedOutreach } from "@rakazo/adapters/modules/recruiting/candidates/candidate-contact";
 import type { ActionToolDefinition, ToolOutput } from "../../../tools/_kit/contract.js";
 import { savedCandidateKeyForm } from "./candidate-keys.js";
 import { asRequest, recruitingToolText } from "./definition.js";
@@ -128,7 +129,18 @@ export function feedbackTool(deps: RecruitingToolDeps): ActionToolDefinition {
           throw error;
         }
       };
-      return withEffect(call, name, asRequest(args), save, decision ? { atomic: deps.prisma } : {});
+      const result = await withEffect(call, name, asRequest(args), save, decision ? { atomic: deps.prisma } : {});
+      if (!decision || args.operation !== "pass" || args.removeFromRole !== true) return result;
+      // A completed effect proves the local removal only. A crash may have preceded the queue check.
+      const { removal, ...visible } = result as Awaited<ReturnType<typeof executeRecruitingFeedback>>;
+      const { feedback, status } = visible;
+      if (status !== "recorded" && status !== "already_recorded") return visible;
+      if (feedback.target !== "candidate" || feedback.operation !== "pass" || !feedback.removeFromRole ||
+        feedback.roleId !== roleId || feedback.intent.basis !== "direct") throw new IsolationError();
+      const outreach = removal
+        ? await reconcileRemovedOutreach(deps, turn.actor, turn.context, roleId, feedback.candidateKeys, removal)
+        : { status: "unverified", unverified: feedback.candidateKeys };
+      return { ...visible, outreach };
     },
   };
 }

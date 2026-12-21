@@ -40,7 +40,7 @@ import { createJobReconciler } from "./job-reconciler.js";
 import { receiveInstantlyPush } from "./mail-push.js";
 import { McpConnector } from "./mcp-connector.js";
 import { outreachStops, stopContact } from "./outreach-stops.js";
-import { executeCandidateContact } from "./recruiting/candidates/candidate-contact.js";
+import { executeCandidateContact, reconcileRemovedOutreach } from "./recruiting/candidates/candidate-contact.js";
 import { readCandidateRecords } from "./recruiting/candidates/candidate-record.js";
 import { executeRecruitingCandidatesTool } from "./recruiting/candidates/candidates-tool.js";
 import { listRecruitingAccountContacts } from "./recruiting/roles/account.js";
@@ -1166,6 +1166,66 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(await alias(original)).toBeUndefined();
     expect(await alias(`sourced:${canonical}`)).toBeUndefined();
   });
+  it("rechecks a role removal before clearing a queued lead, including replay after a missed response", async () => {
+    const roleId = approvalRole, candidateKey = "profile:" + id, effectId = randomUUID(), messageId = randomUUID();
+    const runId = randomUUID();
+    const context = {
+      ...scope, operationId: runId, traceId: runId, runId, botId: bot, signal: new AbortController().signal,
+    };
+    const receipt = { effectId, sourceMessageId: messageId, queued: [{ candidateKey, email: contact }] };
+    const where = { roleId_candidateKey: { roleId, candidateKey } };
+    await prisma.recruitingCandidate.create({
+      data: {
+        roleId, candidateKey, removedAt: new Date(),
+        consideration: { operation: "pass", source: {
+          actor: scope, messageId, threadId: roleId, createdAt: new Date().toISOString(), seq: 1, quote: "Remove them",
+        } },
+      },
+    });
+    const bindingId = randomUUID(), second = randomUUID(), campaignId = randomUUID();
+    await createRoleCampaign(prisma, { ...scope, roleId, key: bindingId, mcpServerId: source, link: "own" }, {
+      campaignId, leads: { [candidateKey]: { email: contact, leadId: id } },
+    });
+    await prisma.mcpServer.create({ data: {
+      ...scope, id: second, name: "mail", slug: second, transport: "streamable_http", endpoint: "https://mcp.instantly.ai/mcp",
+    } });
+    await prisma.botMcpServer.create({ data: { ...scope, botId: bot, serverId: second, allowAllTools: true } });
+    await createRoleCampaign(prisma, { ...scope, roleId, key: second, mcpServerId: second, link: "own" }, {
+      campaignId: randomUUID(),
+    });
+    const calls: unknown[] = [];
+    let acknowledged = false;
+    const connector: Pick<ConnectorProvider, "execute"> = {
+      async *execute(call, ctx) {
+        await ctx.reauthorize!();
+        calls.push([call.route?.resourceId, call.route?.toolName, call.args, ctx.removedFromRole]);
+        if (call.route?.resourceId === source)
+          await prisma.recruitingRoleCampaign.updateMany({ where: { roleId, key: bindingId }, data: { state: {} } });
+        if (call.route?.resourceId === second && !acknowledged) yield { type: "error", message: "no receipt" };
+        else yield { type: "result", data: { structuredContent: { result: { stopped: true, email: contact, roleId } } } };
+      },
+    };
+    const reconcile = () => reconcileRemovedOutreach({ prisma, connector }, actor, context, roleId, [candidateKey], receipt);
+    try {
+      expect(await reconcile()).toMatchObject({ unverified: [candidateKey] });
+      // The first connection no longer has the email. The second still needs it on replay.
+      expect(calls).toHaveLength(2);
+      calls.length = 0;
+      acknowledged = true;
+      expect(await reconcile()).toMatchObject({ unverified: [], verified: [candidateKey] });
+      expect(calls).toHaveLength(2);
+      expect(calls).toContainEqual([second, "native_instantly_pause_campaign",
+        { scope: "role", role_id: roleId, email: contact }, { effectId, candidateKeys: [candidateKey] }]);
+      await prisma.recruitingCandidate.update({ where, data: { removedAt: null } });
+      expect(await reconcile()).toMatchObject({ unverified: [candidateKey] });
+      expect(calls).toHaveLength(2);
+    } finally {
+      await prisma.recruitingCandidate.delete({ where });
+      await prisma.recruitingRoleCampaign.deleteMany({ where: { roleId, key: bindingId } });
+      await prisma.mcpServer.delete({ where: { id: second } });
+    }
+  });
+
   it("keeps a contacted role member and their dated send after removal, and reenables only their account email", async () => {
     const address = `optout-${id}@example.test`, key = "email:" + address, campaignId = randomUUID();
     const run = await prisma.run.create({
@@ -2892,6 +2952,27 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       where: { blocks: { array_contains: [{ approvalEffectId: effectId }] } },
     });
     const original = await approval(infra, adam), other = await approval(security, adam), next = await approval(infra, noah, true);
+    await prisma.externalEffect.update({ where: { id: original }, data: { request: {
+      emails: [{ to: [adam], body: "Interested?" }],
+      candidateBindings: { [adam]: { roleId: platform, candidateKey: "profile:" + original, name: "Adam", sourceId: original } },
+    } } });
+    const key = randomUUID();
+    await createRoleCampaign(prisma, { ...scope, roleId: platform, key, mcpServerId: source, link: "own" },
+      { campaignId: randomUUID() });
+    let reads = 0;
+    try {
+      const stop = (candidateKey: string) => stopContact(prisma, async () => { reads++; return { items: [] }; }, {
+        ...scope, botId: bot, runId: infra.id, operationId: randomUUID(), traceId: randomUUID(),
+        signal: new AbortController().signal, reauthorize: async () => {},
+        removedFromRole: { effectId: randomUUID(), candidateKeys: [candidateKey] },
+      }, source, { email: adam }, undefined, platform);
+      await expect(stop("profile:" + next)).rejects.toThrow("Another candidate");
+      expect(reads).toBe(0);
+      expect((await prisma.externalEffect.findUniqueOrThrow({ where: { id: original } })).status).toBe("intended");
+      expect((await inspect(original)).blocks).toEqual([expect.objectContaining({ status: "pending" })]);
+    } finally {
+      await prisma.recruitingRoleCampaign.deleteMany({ where: { roleId: platform, key } });
+    }
     const request = () => runInstantlyWrite(prisma, async () => ({ items: [] }),
       { ...scope, botId: bot, runId: infra.id, signal: new AbortController().signal, traceId: randomUUID(), operationId: randomUUID() }, source,
       "native_instantly_pause_campaign", { scope: "role", email: adam });

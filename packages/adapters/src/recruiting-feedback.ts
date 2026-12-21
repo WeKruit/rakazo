@@ -9,6 +9,7 @@ import type {
 } from "@rakazo/contracts";
 import { RecruitingFeedbackInputSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import type { RoleRemovalReceipt } from "@rakazo/domain/roles";
 import { approveRecruitingCalibrationRoundFromMessage, executeNativeRecruitingCandidateDecision, readRecruitingFeedbackContext, rejectRecruitingCalibrationRoundFromFeedback } from "@rakazo/domain/roles"
 import { readRecruitingAssessments } from "@rakazo/domain/search"
 import { recordRecruitingVerdict } from "@rakazo/domain/candidates";
@@ -80,6 +81,7 @@ export function recruitingFeedbackInputError(error: ZodError): string {
 
 type RecruitingFeedbackResult = {
   feedback: RecruitingFeedbackInput;
+  removal?: RoleRemovalReceipt;
   source: RecruitingSourceRef;
   workspace: { role: RecruitingRole; revision: RecruitingRoleRevision } | null;
   /** Per named person, how their profile was judged on each requirement of the role. */

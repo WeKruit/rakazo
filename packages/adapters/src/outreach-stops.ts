@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient, RoleCampaignBinding } from "@rakazo/db";
-import { IsolationError, listRoleCampaigns, Prisma, saveRoleCampaign } from "@rakazo/db"
+import { findRoleCampaign, IsolationError, listRoleCampaigns, Prisma, roleCampaignKey, saveRoleCampaign } from "@rakazo/db"
 import { cancelStoppedMailApprovals, candidateMailDispatchLock } from "@rakazo/domain/mail"
 import { isRoleCrmDecisionKey, readRoleCrmDecisionPeople } from "@rakazo/domain/candidates";
 import { z } from "zod";
@@ -149,18 +149,12 @@ export async function roleAddressBook(
   context: Pick<AdapterContext, "spaceId" | "userId">,
   roleId: string,
   candidateKeys: readonly string[] = [],
+  includeQueued = false,
 ) {
   const bindings = await listRoleCampaigns(prisma, { spaceId: context.spaceId, roleId });
   const byKey = new Map<string, string[]>();
-  for (const { binding: bound } of bindings) {
-    const binding = bound as {
-      leads?: Record<string, { email?: unknown }>;
-      staged?: Record<string, { email?: unknown }>;
-    } | null;
-    for (const [key, lead] of [
-      ...Object.entries(binding?.leads ?? {}),
-      ...Object.entries(binding?.staged ?? {}),
-    ])
+  for (const { binding } of bindings) {
+    for (const [key, lead] of queuedEntries(binding))
       if (typeof lead?.email === "string")
         byKey.set(key, [...(byKey.get(key) ?? []), address(lead.email)]);
   }
@@ -174,8 +168,11 @@ export async function roleAddressBook(
         crmKeys,
       ),
     );
-    for (const person of people)
-      if (person.email) byKey.set(person.requestedKey, [address(person.email)]);
+    for (const { requestedKey, email } of people) {
+      if (!email) continue;
+      const queued = includeQueued ? byKey.get(requestedKey) ?? [] : [];
+      byKey.set(requestedKey, [...queued, address(email)]);
+    }
   }
   for (const item of await roleContactAddressRows(prisma, context, roleId, candidateKeys)) {
     if (!item.shared)
@@ -220,21 +217,60 @@ export function outreachStopRefusal(
   return `${afterApproval ? "Nothing was sent" : "Nothing was sent and no card was shown"}: ${[...stops].map(([email, stop]) => `${email} (${why[stop]})`).join("; ")}. These are the recruiter's own earlier decisions; a newer decision replaces them: recruiting_feedback changes a hold or pass, and pause_campaign with allow_again lifts a stopped address.`;
 }
 
+/** One role's campaign record is changed by one call at a time: saves, adds and sends. */
+export const roleLock = (context: AdapterContext, serverId: string, roleId: string) => [
+  "instantly-role-campaign",
+  context.spaceId,
+  serverId,
+  roleId,
+];
+
 type Rest = (
   method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
 ) => Promise<Record<string, unknown>>;
-type Binding = {
-  campaignId?: unknown;
-  campaignName?: unknown;
+type Binding = RoleCampaignBinding & {
   leads?: Record<string, { email?: unknown }>;
   staged?: Record<string, { email?: unknown }>;
+  stopAfterFirst?: string[];
+  sentNow?: string[];
 };
+
+function queuedEntries({ leads, staged }: Binding) {
+  return [...Object.entries(leads ?? {}), ...Object.entries(staged ?? {})];
+}
+
+/** Keep raw rows for deletion. Reporting alone may merge people by email. */
+export async function* campaignLeadPages(
+  read: (paging: { limit: number; starting_after?: string }) => Promise<Record<string, unknown> | undefined>,
+  emptyCursorEndsList = false,
+) {
+  const cursors = new Set<string>();
+  let after: string | undefined;
+  do {
+    const page = await read({ limit: 100, ...(after ? { starting_after: after } : {}) });
+    if (!Array.isArray(page?.items))
+      throw new Error(`The campaign lead page had no items list. Its answer: ${providerAnswer(page)}`);
+    yield page.items as Record<string, unknown>[];
+    const next = page.next_starting_after;
+    if (next == null || (emptyCursorEndsList && next === "")) return;
+    if (typeof next !== "string" || !next.trim() || cursors.has(next))
+      throw new Error("The campaign lead page repeated or garbled its next cursor.");
+    cursors.add(next);
+    after = next;
+  } while (after);
+}
+
+function forgetStopAfterFirst(binding: Binding, email: string) {
+  if (!binding.stopAfterFirst) return;
+  binding.stopAfterFirst = binding.stopAfterFirst.filter(entry => address(entry) !== email);
+  if (!binding.stopAfterFirst.length) delete binding.stopAfterFirst;
+}
 
 /**
  * Stops one person: takes them out of every campaign of this account that holds them (and the
- * campaign named), so no follow-up reaches them, and records that they are not contacted again.
+ * campaign named), so no follow-up reaches them, and records a stop unless the role removal already blocks dispatch.
  * The mail service has no per-person pause (Lead.status is read-only), so taking the lead out of
  * the campaign is the stop. Emails already sent stay sent. Sends nothing.
  */
@@ -247,7 +283,11 @@ export async function stopContact(
   ownedCampaigns?: ReadonlySet<string>,
   roleId?: string,
 ) {
-  return oneAtATime(prisma, [candidateMailDispatchLock(context), ["instantly-send", context.spaceId, serverId]],
+  return oneAtATime(prisma, [
+    candidateMailDispatchLock(context),
+    ...(roleId ? [roleLock(context, serverId, roleId)] : []),
+    ["instantly-send", context.spaceId, serverId],
+  ],
     () => stopContactUnderDispatchLock(prisma, rest, context, serverId, input, ownedCampaigns, roleId));
 }
 
@@ -261,8 +301,21 @@ async function stopContactUnderDispatchLock(
   roleId?: string,
 ) {
   const email = address(input.email);
+  const removal = context.removedFromRole;
+  if (removal !== undefined) {
+    if (!removal?.effectId || !removal.candidateKeys.length || !roleId || input.allow_again || !context.reauthorize) throw new IsolationError();
+    await context.reauthorize();
+  }
   if (input.allow_again) {
     const lifted = await liftContactStop(prisma, context, email, roleId);
+    if (roleId) {
+      const bound = await findRoleCampaign(prisma, roleCampaignKey(serverId, roleId));
+      if (bound && bound.row.spaceId !== context.spaceId) throw new IsolationError();
+      if (bound?.binding.stopAfterFirst) {
+        forgetStopAfterFirst(bound.binding, email);
+        await saveRoleCampaign(prisma, bound.row.id, bound.binding);
+      }
+    }
     return {
       email,
       allowedAgain: lifted,
@@ -272,67 +325,69 @@ async function stopContactUnderDispatchLock(
     };
   }
   // Block new dispatches even when the provider cannot finish removing its queued leads.
-  const allBindings = (
-    await listRoleCampaigns(prisma, {
-      spaceId: context.spaceId,
-      userId: context.userId,
-      mcpServerId: serverId,
-    })
-  ).map(({ row, binding }) => ({ id: row.id, roleId: row.roleId, result: binding }));
-  const bindings = allBindings.filter((row) => !roleId || row.roleId === roleId);
+  const allBindings = await listRoleCampaigns(prisma, {
+    spaceId: context.spaceId,
+    userId: context.userId,
+    ...(removal ? {} : { mcpServerId: serverId }),
+  });
+  const bindings = allBindings.filter(({ row }) =>
+    row.mcpServerId === serverId && (!roleId || row.roleId === roleId));
   const holds = (entries: Binding["leads"]) =>
     Object.values(entries ?? {}).some(
       (lead) => typeof lead?.email === "string" && address(lead.email) === email,
     );
-  const holding = bindings.filter(({ result }) => {
-    const binding = result as Binding | null;
-    return Boolean(binding && (holds(binding.leads) || holds(binding.staged)));
+  const holding = bindings.filter(({ binding: result }) => {
+    const binding = result as Binding;
+    return binding && (holds(binding.leads) || holds(binding.staged) ||
+      (roleId && binding.stopAfterFirst?.some(entry => address(entry) === email)) ||
+      (removal && binding.sentNow?.some(entry => address(entry) === email)));
   });
   const campaigns = new Set<string>(roleId ? [] : ownedCampaigns);
   if (input.campaign_id && !roleId) campaigns.add(input.campaign_id);
   // Imported and independently edited campaigns can hold recipients absent from our lead cache.
-  for (const { result } of bindings) {
-    const id = (result as Binding).campaignId;
-    if (typeof id === "string") campaigns.add(id);
-  }
+  for (const { binding } of bindings) campaigns.add(binding.campaignId);
   if (roleId && input.campaign_id && !campaigns.has(input.campaign_id))
     throw new Error("The campaign does not belong to this role.");
-  const receipt = await prisma.$transaction(tx => saveLockedContactStop(tx, context, email, input.campaign_id ?? null, roleId));
-  if (roleId && allBindings.some(row => row.roleId !== roleId && campaigns.has((row.result as Binding).campaignId as string)))
+  const shared = roleId && allBindings.some(({ row }) => row.roleId !== roleId && campaigns.has(row.campaignId));
+  if (removal) {
+    if (!campaigns.size || shared) throw new IsolationError("No exclusive role campaign to verify.");
+    // Approval cancellation is role-wide, so check the address across this role's connections.
+    for (const { row, binding } of allBindings) {
+      if (row.roleId !== roleId) continue;
+      for (const [key, lead] of queuedEntries(binding))
+        if (typeof lead?.email === "string" && address(lead.email) === email && !removal.candidateKeys.includes(key))
+          throw new IsolationError("Another candidate shares this queued address.");
+    }
+  }
+  const receipt = await prisma.$transaction(async tx => removal && roleId
+    ? { cancelledApprovalIds: await cancelStoppedMailApprovals(tx, { ...context, roleId }, email, removal.effectId, removal.candidateKeys) }
+    : saveLockedContactStop(tx, context, email, input.campaign_id ?? null, roleId));
+  if (shared)
     throw new Error("New sends are blocked for this role. An existing campaign is shared with another role; its queued follow-ups could not be stopped independently.");
   const stoppedIn: string[] = [];
   for (const campaignId of campaigns) {
-    const listed = await rest("POST", "/leads/list", {
-      campaign: campaignId,
-      contacts: [email],
-      limit: 100,
-    });
-    if (!Array.isArray(listed.items))
-      throw new Error(
-        `New sends are blocked; queued follow-ups could not be verified. Its answer: ${providerAnswer(listed)}`,
-      );
-    const leads = listed.items as {
-      id?: unknown;
-      email?: unknown;
-    }[];
-    for (const lead of leads) {
-      if (typeof lead.email !== "string")
-        throw new Error(
-          `Could not verify the queued recipient. Its answer: ${providerAnswer(lead)}`,
-        );
-      if (address(lead.email) !== email) continue;
-      if (typeof lead.id !== "string")
-        throw new Error(
-          `The queued recipient has no id to remove. Its answer: ${providerAnswer(lead)}`,
-        );
-      await rest("DELETE", `/leads/${lead.id}`);
-      if (!stoppedIn.includes(campaignId)) stoppedIn.push(campaignId);
-    }
-    if (stoppedIn.includes(campaignId)) {
-      const checked = await rest("POST", "/leads/list", { campaign: campaignId, contacts: [email], limit: 100 });
-      if (!Array.isArray(checked.items) || checked.items.some(lead => typeof lead?.email !== "string" || address(lead.email) === email))
-        throw new Error("New sends are blocked; removal from queued follow-ups has not been verified.");
-    }
+    const matching = async () => {
+      const ids = new Set<string>();
+      for await (const items of campaignLeadPages(paging =>
+        rest("POST", "/leads/list", { campaign: campaignId, contacts: [email], distinct_contacts: false, ...paging }))) {
+        for (const lead of items) {
+          if (typeof lead?.email !== "string") throw new Error("Could not verify the queued recipient.");
+          if (address(lead.email) !== email) continue;
+          if (lead.campaign !== undefined && lead.campaign !== campaignId)
+            throw new IsolationError("The recipient belongs to another campaign.");
+          if (typeof lead.id !== "string" || !lead.id.trim()) throw new Error("The queued recipient has no id to remove.");
+          ids.add(lead.id);
+        }
+      }
+      return ids;
+    };
+    // Finish paging before deleting so the cursor cannot lose its anchor.
+    const ids = await matching();
+    if (!ids.size) continue;
+    for (const id of ids) await rest("DELETE", `/leads/${encodeURIComponent(id)}`);
+    if ((await matching()).size)
+      throw new Error("New sends are blocked; removal from queued follow-ups has not been verified.");
+    stoppedIn.push(campaignId);
   }
   // Out of the role's records too, so a later add or send does not bring them back.
   const keep = (entries: Binding["leads"]) =>
@@ -341,13 +396,17 @@ async function stopContactUnderDispatchLock(
         ([, lead]) => typeof lead?.email !== "string" || address(lead.email) !== email,
       ),
     );
-  for (const { id, result } of holding) {
-    const binding = result as RoleCampaignBinding & Binding;
-    await saveRoleCampaign(prisma, id, {
+  for (const { row: { id }, binding: result } of holding) {
+    const binding = result as Binding;
+    const next = {
       ...binding,
       leads: keep(binding.leads),
       ...(binding.staged ? { staged: keep(binding.staged) } : {}),
-    });
+    };
+    if (roleId) forgetStopAfterFirst(next, email);
+    if (removal && binding.sentNow)
+      next.sentNow = binding.sentNow.filter(entry => address(entry) !== email);
+    await saveRoleCampaign(prisma, id, next);
   }
   return {
     email,

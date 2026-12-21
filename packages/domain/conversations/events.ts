@@ -1,4 +1,4 @@
-import type { RecruitingCandidateSelection } from "@rakazo/contracts";
+import type { RecruitingCandidateFeedbackSelection, RecruitingCandidateSelection } from "@rakazo/contracts";
 import { approvedMailRecipients, candidateMailSinceApproval, CandidateMailReviewPending } from "../mail/candidate-mail-approval.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { JobPublisher, RealtimeFanout } from "../ports/index.js";
@@ -52,7 +52,7 @@ import {
 } from "@rakazo/db";
 import { blocksToAgentHistoryText } from "@rakazo/core";
 import { setApprovalRule } from "../approvals/approval-rules.js";
-import { authorizeRecruitingCandidateSelection, authorizeRecruitingFeedbackMessage } from "../roles/recruiting.js";
+import { authorizeRecruitingCandidateSelection, authorizeRecruitingFeedbackMessage, lockCandidateDecisionMail } from "../roles/recruiting.js";
 import { IsolationError } from "@rakazo/db";
 import { submitConversationInput, wakeSessions } from "./session-inputs.js";
 import { withTransactionRetry } from "@rakazo/db";
@@ -411,6 +411,10 @@ export async function queueUserMessageFlag(
   }
 }
 
+export function isCandidateDecision(feedback?: RecruitingCandidateFeedbackSelection) {
+  return feedback?.choice === "hold" || feedback?.choice === "pass" || feedback?.choice === "resume";
+}
+
 export async function sendUserMessage(
   prisma: PrismaClient,
   input: SendUserMessageInput,
@@ -459,6 +463,8 @@ export async function sendUserMessage(
 
   const commit = () =>
     prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      if (input.blocks.some(block => block.kind === "text" && isCandidateDecision(block.recruitingFeedback)))
+        await lockCandidateDecisionMail(tx, input);
       let modelPin = input.modelPin;
       if (input.routineEvent) {
         const routineEvent = input.routineEvent;
