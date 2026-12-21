@@ -209,6 +209,47 @@ test("a card answered after its paused call ended is linked through the recruite
   assert.equal(times.firstSeconds, 8.942);
 });
 
+test("liveDX: a retry that fails before any reply belongs only to its own message and role", async () => {
+  const since = Date.parse("2026-12-21T13:40:57Z");
+  const at = (s) => new Date(since + s * 1000).toISOString();
+  const messages = [
+    { role: "user", seq: 4, id: "original", createdAt: at(-20) },
+    { role: "user", seq: 5, id: "retry", createdAt: at(0) },
+  ];
+  const rpc = async (route) => {
+    if (route === "threads/head") return { cursor: 20 };
+    assert.equal(route, "threads/messages");
+    return { messages };
+  };
+  rpc.stream = async function* (_, { groupId }, signal) {
+    for (const [id, sourceMessageId] of [["retry", "retry"], ["old", "original"]]) {
+      const runId = groupId + "-" + id;
+      yield { type: "run.started", runId, createdAt: at(1), payload: { trigger: "user", sourceMessageId } };
+      yield { type: "run.failed", runId, createdAt: at(2), payload: { error: "Stopped" } };
+    }
+    await new Promise((resolve) => signal.addEventListener("abort", resolve));
+  };
+  try {
+    follows(rpc, [{ id: "role" }, { id: "other" }]);
+    await new Promise(setImmediate);
+    const retry = [{ groupId: "role", seq: 5 }];
+    const failed = [{ runId: "role-retry", seconds: 2, error: "Stopped" }];
+    assert.deepEqual(await actionReplyTimes(rpc, since, retry), {
+      firstSeconds: null, firstTextSeconds: null, doneSeconds: null, runFailures: failed,
+    });
+    const reply = (s, runId) => ({
+      role: "bot", createdAt: at(s), requestMessageIds: ["retry"], runId,
+      blocks: [{ kind: "text", text: "Done" }],
+    });
+    messages.push(reply(1.5, "role-retry"), reply(4, "next"));
+    assert.deepEqual(await actionReplyTimes(rpc, since, retry), {
+      firstSeconds: 1.5, firstTextSeconds: 1.5, doneSeconds: 4, runFailures: failed,
+    });
+  } finally {
+    unfollowAll(rpc);
+  }
+});
+
 test("liveCL step 5: a run that failed after only a tool step is a structured failure, and a later retry keeps it", async () => {
   const at = (s) => new Date(Date.parse("2026-12-20T10:00:00Z") + s * 1000).toISOString();
   const since = Date.parse(at(0));

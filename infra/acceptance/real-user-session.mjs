@@ -217,10 +217,16 @@ function changedIn(state, groupId, activity = true) {
 // The live progress line the chat draws while a run works (a tool step, such as "Finding
 // emails") is a reply the recruiter sees (maintainer 12-16: it counts as the first reply). The
 // stream's run events give each run's start and first step; messages never carry them.
-function noteRun(state, event) {
+function noteRun(state, groupId, event) {
   if (!event.runId) return;
   const run = state.runs.get(event.runId) ?? {};
-  if (event.type === "run.started") run.startedAt ??= Date.parse(event.createdAt);
+  if (event.type === "run.started") {
+    run.startedAt ??= Date.parse(event.createdAt);
+    if (event.payload?.trigger === "user") {
+      run.groupId = groupId;
+      run.sourceMessageId = event.payload.sourceMessageId;
+    }
+  }
   if (event.type === "agent.tool.called") {
     const at = Date.parse(event.payload?.startedAt ?? event.createdAt);
     if (Number.isFinite(at)) run.firstStepAt = Math.min(run.firstStepAt ?? at, at);
@@ -254,7 +260,7 @@ async function follow(rpc, state, groupId) {
         state.abort.signal,
       ))
         if (event?.type && event.type !== "heartbeat") {
-          noteRun(state, event);
+          noteRun(state, groupId, event);
           if (!((event.seq ?? Infinity) > cursor)) continue;
           seen = Math.max(seen, event.seq ?? seen);
           changedIn(state, groupId);
@@ -413,14 +419,18 @@ export async function actionReplyTimes(rpc, since, action) {
   // A run that started for this action shows its progress line at its first step. A run already
   // working before the action (a steer mid-run) is showing earlier work, so only its words count.
   const runs = live.get(rpc)?.runs;
-  const runIds = [...new Set(linked.map((m) => m.runId).filter(Boolean))];
-  const started = runIds.map((runId) => runs?.get(runId)).filter((run) => run?.startedAt >= since);
+  const runIds = new Set(linked.map((m) => m.runId).filter(Boolean));
+  const started = [...runIds].map((runId) => runs?.get(runId)).filter((run) => run?.startedAt >= since);
   // A failed run's progress line did not answer the action: it stays reviewable as
   // firstStepSeconds but does not make the first usable reply earlier (liveCL step 5).
   const steps = started.filter((run) => !run.failedAt).map((run) => run.firstStepAt);
-  // Every linked run that failed after the action, the steered run included: the recruiter saw
-  // its error under the composer, whatever progress line came before it.
-  const runFailures = runIds
+  // A run can fail before writing any message. Only its own chat and exact input identify it.
+  for (const [id, run] of runs ?? []) {
+    if (!run.sourceMessageId || !run.failedAt || run.startedAt < since) continue;
+    if (action.some((ref) => ref.groupId === run.groupId && ref.messageId === run.sourceMessageId))
+      runIds.add(id);
+  }
+  const runFailures = [...runIds]
     .map((runId) => ({ runId, run: runs?.get(runId) }))
     .filter(({ run }) => run?.failedAt >= since)
     .sort((a, b) => a.run.failedAt - b.run.failedAt)
