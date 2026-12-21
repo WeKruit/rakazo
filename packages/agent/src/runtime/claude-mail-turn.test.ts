@@ -229,6 +229,7 @@ function worker(
     return {
       [Symbol.asyncIterator]: () => stream[Symbol.asyncIterator](),
       initializationResult: vi.fn(),
+      interrupt: vi.fn(),
       applyFlagSettings: native.applyFlagSettings,
       close: vi.fn(),
     };
@@ -290,6 +291,24 @@ it("delivers a live correction with SDK human priority and leaves an independent
     yield { ...success(first.id), user_message_uuids: ids };
   });
   expect(native.delivered.mock.calls.map((call) => call[2])).toEqual([first.id, steer.id]);
+});
+
+it("expires tool signals on stop without cancelling the next turn", async () => {
+  const stop = { id: "stop", kind: "stop", payload: { runId: human.id } };
+  const rows: { id: string }[] = [human];
+  await worker(rows, async function* (_stop, next) {
+    expect(await next()).toBe(human.id);
+    const active = vi.mocked(createClaudeToolServer).mock.lastCall![3];
+    const first = await active();
+    rows.push(stop);
+    await vi.waitFor(() => expect(native.stopped).toHaveBeenCalled(), { timeout: 3000 });
+    expect(first.signal.aborted).toBe(true);
+    rows.push({ ...human, id: "second" });
+    yield success(human.id);
+    expect(await next()).toBe("second");
+    expect((await active()).signal.aborted).toBe(false);
+    yield success("second");
+  });
 });
 
 it("does not initiate a candidate recheck when the SDK finishes an unrelated turn", async () => {

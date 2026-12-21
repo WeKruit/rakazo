@@ -345,6 +345,7 @@ export function createClaudeToolServer(
   ) {
     const t = toolMap.get(name)!;
     const scope: ToolScope = await config.toolContext();
+    run.signal.throwIfAborted();
     const invocationId = JSON.stringify([scope.sessionId, toolId]);
     const memoKey = (key: string) => ({
       sessionId: scope.sessionId,
@@ -613,6 +614,9 @@ export function createClaudeToolServer(
     if (!item || typeof id !== "string" || item.name !== request.params.name)
       throw new Error("The SDK tool request has no matching permitted call.");
     permitted.delete(id);
+    // PreToolUse may already have committed a receipt. Only unexecuted calls expire.
+    if (item.result && item.run.signal.aborted) return item.result;
+    item.run.signal.throwIfAborted();
     if (item.name === "resolve_questions") {
       const parsed = questionResolution.safeParse(item.args);
       if (!parsed.success) return { isError: true, content: [{ type: "text", text: parsed.error.message }] };
@@ -743,7 +747,7 @@ export function createClaudeToolServer(
       if (roleId === undefined) {
         return { content: [{ type: "text", text: JSON.stringify(await peer.archivedRoles()) }] };
       }
-      const role = await peer.restoreRole(roleId);
+      const role = await peer.restoreRole(roleId, item.run);
       if (role.groupId) {
         await item.run.showRole(
           { groupId: role.groupId, title: role.title },
@@ -816,9 +820,11 @@ export function createClaudeToolServer(
     ) {
       const name = toolName.startsWith(PREFIX) && toolName.slice(PREFIX.length);
       if (!name) return;
-      if (permitted.get(id)?.name === name)
+      const item = permitted.get(id);
+      if (item?.name === name && (item.result || !item.run.signal.aborted))
         return { behavior: "allow" as const, updatedInput: args };
-      if ((await active()).answer?.toolCallId !== id) return;
+      const run = await active();
+      if (run.signal.aborted || run.answer?.toolCallId !== id) return;
       // On automatic CLI resume, the SDK can re-enter canUseTool before its persistent PreToolUse hooks.
       const decision = await before(
         {

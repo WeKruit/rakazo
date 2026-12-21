@@ -1670,14 +1670,19 @@ export async function setRecruitingRoleArchived(
     : never) & {
     intent?: RoleArchiveInput["intent"];
   },
+  context?: LiveRunRef & { threadId: string; botId: string },
 ): Promise<RoleSnapshot> {
   const input = RecruitingRoleToolInputSchema.parse({
     intent: { basis: "direct", quote: "archive" },
     ...untrusted,
   }) as RoleArchiveInput;
-  const { workspace } = await prisma.$transaction((tx) =>
-    archiveRoleInTransaction(tx, actor, input),
-  );
+  const { workspace } = await prisma.$transaction(async (tx) => {
+    if (context) {
+      const { run } = await lockLiveRecruitingRun(tx, actor, context.runId);
+      if (run.threadId !== context.threadId || run.botId !== context.botId) throw new IsolationError();
+    }
+    return archiveRoleInTransaction(tx, actor, input);
+  });
   return workspace;
 }
 

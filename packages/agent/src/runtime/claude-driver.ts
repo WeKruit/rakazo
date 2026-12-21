@@ -331,7 +331,7 @@ async function runClaudeQuery(
   let lastActivity = Date.now();
   let backgroundTasks = new Set<string>();
   let releaseResident: (() => void) | undefined;
-  let run: Run | undefined;
+  let run: (Run & { tools: AbortController }) | undefined;
   let openingRun: Promise<void> | undefined;
   // The input pump, peer stream and concurrent hooks can all observe an idle session.
   // Serialize only admission so the winner owns a single run before the next check.
@@ -355,6 +355,7 @@ async function runClaudeQuery(
   let releaseParkedPermission: (() => void) | undefined;
   const close = () => {
     closing = true;
+    run?.tools.abort();
     pendingDraft = undefined;
     predictionController?.abort();
     releaseParkedPermission?.();
@@ -397,10 +398,10 @@ async function runClaudeQuery(
     const row = await db.run.findUnique({ where: { id }, select: { status: true } });
     return !row || (ACTIVE_RUN_STATUSES as readonly string[]).includes(row.status) ? id : randomUUID();
   };
-  const start = async (r: Run, configureEffort = true) => {
+  const start = async (input: Run, configureEffort = true) => {
     pendingDraft = undefined;
     predictionController?.abort();
-    r.id = await openableRunId(r.id);
+    const r = { ...input, id: await openableRunId(input.id), tools: new AbortController() };
     run = r;
     observedMailInputs.clear();
     lastActivity = Date.now();
@@ -440,6 +441,7 @@ async function runClaudeQuery(
     settledInputs?: { receipts: Input[]; resumeCheckpoint?: string },
   ) => {
     if (!run) return;
+    run.tools.abort();
     const { id, input, stopKind } = run;
     // A limit is terminal for this input. A replacement worker must not start the expired
     // request again. Inputs submitted later retain their own delivery records.
@@ -1138,7 +1140,7 @@ async function runClaudeQuery(
             if (!previous) throw error;
             return previous;
           }),
-        signal: allSignals,
+        signal: AbortSignal.any([allSignals, current.tools.signal]),
         earlierMaterial: (currentId, earlierId) => earlierRoleMaterial(db, key, currentId, earlierId),
         openingBrief: (original) => openingQuestionBrief(db, key, original),
         pauseApproval: async (effectId) => {
@@ -1328,6 +1330,7 @@ async function runClaudeQuery(
         const stoppedId = i.payload.runId ?? run?.id;
         if (stoppedId) {
           if (stoppedId === run?.id) {
+            run.tools.abort();
             previewPrompt = undefined;
             await discardPreview();
           }

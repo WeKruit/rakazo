@@ -479,7 +479,7 @@ export async function openClaudePeer(scope: PeerScope) {
           archivedAt: r.archivedAt,
         }));
     },
-    async restoreRole(roleId: string) {
+    async restoreRole(roleId: string, run: { id: string; signal: AbortSignal }) {
       if (!home) throw new Error("A role can be restored from Kruit.");
       const scope = archivedRecruitingRoles(actor);
       const role = await prisma.recruitingRole.findFirst({
@@ -491,6 +491,7 @@ export async function openClaudePeer(scope: PeerScope) {
         select: { revision: true, sourceThread: { select: { groupId: true } } },
       });
       if (!role) throw new Error("The selected role conversation is unavailable.");
+      run.signal.throwIfAborted();
       const saved = await setRecruitingRoleArchived(
         prisma,
         { ...actor, email: "", isDeploymentOwner: false },
@@ -499,6 +500,7 @@ export async function openClaudePeer(scope: PeerScope) {
           roleId,
           expectedRevision: role.revision,
         },
+        { runId: run.id, threadId, botId },
       );
       return {
         status: "open",

@@ -591,6 +591,30 @@ describe("product tools on the Claude SDK", () => {
     }
   });
 
+  it("rejects a late restore after permission when its run stops", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      const controller = new AbortController();
+      f.run.signal = controller.signal;
+      const args = { roleId: "saved" };
+      const tool = "mcp__recruiting__restore_role";
+      expect(await f.before(f.id, { tool_name: tool, tool_input: args })).toMatchObject({
+        permissionDecision: "allow",
+      });
+      controller.abort();
+      expect(await f.endpoint.resumePermission(
+        tool, args, f.id, "native-session", new AbortController().signal,
+      )).toBeUndefined();
+      await expect(f.client.callTool({
+        name: "restore_role", arguments: args, _meta: { "claudecode/toolUseId": f.id },
+      })).rejects.toThrow();
+      expect(f.restoreRole).not.toHaveBeenCalled();
+      expect(f.run.showRole).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
   it("lets Kruit find an archived role and restore its original chat while keeping the tool out of role chats", async () => {
     const name = "restore_role";
     const main = await fixture(undefined, undefined, "kruit");
@@ -614,6 +638,7 @@ describe("product tools on the Claude SDK", () => {
         });
         expect(result.content).toEqual([{ type: "text", text: expect.stringContaining("saved") }]);
       }
+      expect(main.restoreRole).toHaveBeenCalledWith("saved", main.run);
       expect(main.run.showRole).toHaveBeenCalledWith(
         { groupId: "original", title: "Seattle" },
         "restore-role:run:original",
@@ -801,7 +826,10 @@ describe("product tools on the Claude SDK", () => {
         details: { status: "queued_for_individual_approval", effectId: "second-effect", sent: false },
         terminate: false,
       } as never);
+      const controller = new AbortController();
+      f.run.signal = controller.signal;
       expect(await f.before("toolu_second")).toMatchObject({ permissionDecision: "allow" });
+      controller.abort();
       expect((await f.send("toolu_second")).content).toEqual([
         { type: "text", text: '{"status":"queued_for_individual_approval","sent":false}' },
       ]);
@@ -933,6 +961,22 @@ describe("product tools on the Claude SDK", () => {
       });
       expect(f.runApproved).not.toHaveBeenCalled();
     } finally { await f.client.close(); }
+  });
+
+  it("returns a saved decline after stop without replaying the decision into another turn", async () => {
+    const f = await fixture({ toolCallId: "toolu_original", effectId: "declined-effect", approved: false });
+    try {
+      const controller = new AbortController();
+      f.run.signal = controller.signal;
+      await f.before(f.id);
+      controller.abort();
+      expect((await f.send(f.id)).content).toMatchObject([{ text: expect.stringContaining("recruiter_declined") }]);
+      expect(f.run.recordRecruiterDecision).not.toHaveBeenCalled();
+      expect(f.run.ended).not.toHaveBeenCalled();
+      expect(f.runApproved).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
   });
 
   it("returns the closed card's own decision on cancel without dispatching", async () => {

@@ -102,6 +102,19 @@ async function fixture() {
   return { open, wake, role, message, prisma, earlierInput };
 }
 
+it("does not start a restore transaction if the run stopped during the archived role read", async () => {
+  const f = await fixture();
+  const lead = await f.open("lead-thread");
+  const controller = new AbortController();
+  f.prisma.recruitingRole.findFirst.mockImplementationOnce(async () => {
+    controller.abort();
+    return { ...f.role, revision: 1 };
+  });
+  await expect(lead.restoreRole(f.role.id, { id: "run", signal: controller.signal }))
+    .rejects.toMatchObject({ name: "AbortError" });
+  expect(f.prisma.$transaction).not.toHaveBeenCalled();
+});
+
 it("delivers role updates with source evidence and without appending the private ledger", async () => {
   const f = await fixture();
   const role = await f.open("role-thread");
