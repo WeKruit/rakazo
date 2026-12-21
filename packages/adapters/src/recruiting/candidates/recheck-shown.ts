@@ -25,7 +25,7 @@ export async function recheckShownPeople(
   const { notStarted, running, finishedWithoutResult } = await shownPeopleRecheck(prisma, scope);
   const hard = new Set(notStarted);
   const preferred = await rolePreferredCriteria(prisma, roleId);
-  const preferences = (await shownPeopleMissingPreferences(prisma, roleId, preferred.map(p => p.id)))
+  const preferences = (await shownPeopleMissingPreferences(prisma, roleId, preferred))
     .filter(key => !hard.has(key));
   // Text kept on a saved page is re-read, not searched for again; a page that cannot be read is
   // reported, never sent to the paid search in its place.

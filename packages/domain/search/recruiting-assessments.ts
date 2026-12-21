@@ -1,4 +1,5 @@
 import { pendingRoundDirections } from "./recruiting-round-direction.js";
+import { rolePreferredCriteria } from "./recruiting-account-pool.js";
 import { recruitingCriterionText } from "@rakazo/contracts";
 import type {
   ExaAssessmentEvidence,
@@ -640,16 +641,17 @@ export async function shownPeopleNeedingRecheck(db: Db, roleId: string): Promise
 
 /**
  * People in the role's Results graded under the current hard requirements whose saved findings do
- * not yet cover every current nice-to-have: a preference the recruiter adds mid-search is read for
+ * not yet cover every current nice-to-have, word for word (a criterion keeps its id when its words
+ * are edited): a preference the recruiter adds mid-search is read for
  * the people already found too, so the result comes back as one list for the whole ask (user
  * 12-19 00:00, card closed 00:28: "Re-check for preferences too"). Posted people come first.
  */
 export async function shownPeopleMissingPreferences(
   db: Db,
   roleId: string,
-  preferredIds: readonly string[],
+  preferred: readonly { id: string; statement: string }[],
 ): Promise<string[]> {
-  if (!preferredIds.length) return [];
+  if (!preferred.length) return [];
   const current = await roleHardRequirementsSnapshot(db, { roleId });
   const rows = await db.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
     SELECT p."candidateKey"
@@ -658,11 +660,11 @@ export async function shownPeopleMissingPreferences(
       AND a."requirementsRevision"=${current.revision}
       AND jsonb_typeof(a."exaEvidence"->'hardCriteria')='array'
     WHERE p."roleId"=${roleId}
-      AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(${JSON.stringify(preferredIds)}::jsonb) id
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements(${JSON.stringify(preferred)}::jsonb) k
         WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(
           CASE WHEN jsonb_typeof(a."exaEvidence"->'preferredCriteria')='array'
             THEN a."exaEvidence"->'preferredCriteria' ELSE '[]'::jsonb END) f
-          WHERE f->>'id'=id))
+          WHERE f->>'id'=k->>'id' AND f->>'statement'=k->>'statement'))
     ORDER BY (SELECT min(c.round * 1000 + k.position) FROM recruiting_calibration_rounds c
         CROSS JOIN LATERAL unnest(c."candidateKeys") WITH ORDINALITY AS k(key, position)
         WHERE c."roleId"=${roleId} AND k.key=p."candidateKey") NULLS LAST,
@@ -673,23 +675,31 @@ export async function shownPeopleMissingPreferences(
 /**
  * Adds the judge's nice-to-have findings to each person's assessment under these requirements.
  * Their hard findings and grade stay as they were (P2: one grade until a hard requirement changes).
+ * A nice-to-have edit keeps the hard revision, so findings are saved only while the role still
+ * holds the nice-to-haves that were read (`preferred`); a read of older words saves nothing.
  */
 export async function savePreferenceFindings(
-  db: Db,
+  prisma: Pick<PrismaClient, "$transaction">,
   roleId: string,
   revision: number,
+  preferred: readonly { id: string; statement: string }[],
   people: readonly { candidateKey: string; findings: ExaAssessmentEvidence["hardCriteria"] }[],
 ): Promise<number> {
   if (!people.length) return 0;
-  const rows = await db.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
-    UPDATE recruiting_assessments a
-    SET "exaEvidence" = jsonb_set(a."exaEvidence", '{preferredCriteria}', f.findings),
-      "updatedAt" = CURRENT_TIMESTAMP
-    FROM jsonb_to_recordset(${JSON.stringify(people)}::jsonb) AS f("candidateKey" text, findings jsonb)
-    WHERE a."roleId"=${roleId} AND a."candidateKey"=f."candidateKey"
-      AND a."requirementsRevision"=${revision} AND a."exaEvidence" IS NOT NULL
-    RETURNING a."candidateKey"`);
-  return rows.length;
+  return prisma.$transaction(async (db) => {
+    // A role edit moves currentRevisionId on this row; the lock orders this save after it.
+    await db.$queryRaw`SELECT id FROM recruiting_roles WHERE id=${roleId} FOR UPDATE`;
+    if (JSON.stringify(await rolePreferredCriteria(db, roleId)) !== JSON.stringify(preferred)) return 0;
+    const rows = await db.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
+      UPDATE recruiting_assessments a
+      SET "exaEvidence" = jsonb_set(a."exaEvidence", '{preferredCriteria}', f.findings),
+        "updatedAt" = CURRENT_TIMESTAMP
+      FROM jsonb_to_recordset(${JSON.stringify(people)}::jsonb) AS f("candidateKey" text, findings jsonb)
+      WHERE a."roleId"=${roleId} AND a."candidateKey"=f."candidateKey"
+        AND a."requirementsRevision"=${revision} AND a."exaEvidence" IS NOT NULL
+      RETURNING a."candidateKey"`);
+    return rows.length;
+  });
 }
 
 /**

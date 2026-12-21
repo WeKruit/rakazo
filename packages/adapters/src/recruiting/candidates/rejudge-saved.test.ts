@@ -76,7 +76,7 @@ describe("savedProfileTexts", () => {
     expect([...texts]).toEqual([["linkedin:/in/ada", "Ada full profile"]]);
     // One read of the saved page for everyone on it; no contents read is paid for.
     expect(get).toHaveBeenCalledTimes(1);
-    expect([...unreadable]).toEqual(["linkedin:/in/dee"]);
+    expect([...unreadable].sort()).toEqual(["linkedin:/in/bo", "linkedin:/in/cy", "linkedin:/in/dee"]);
     const notice = preferenceCheckNotice(["linkedin:/in/dee"], texts, [], unreadable);
     expect(notice).toContain("not read: the saved profile page could not be read");
   });

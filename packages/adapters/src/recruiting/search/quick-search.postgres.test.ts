@@ -428,6 +428,38 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(preference.payload).toMatchObject({ text: expect.not.stringContaining("authorized sourcing") });
     expect(await recruiting.roleRequestProgress(prisma, scope)).toMatchObject({ target: 2, remaining: 0 });
 
+    // Read A waits on the judge while edit B replaces the nice-to-have under the same hard
+    // revision and is read first. A's late answer is for words the role no longer holds.
+    let release!: () => void;
+    let reached!: () => void;
+    const judging = new Promise<void>((resolve) => { reached = resolve; });
+    const stale = vi.fn(async (_state: Record<string, unknown>, questions: readonly { id: string }[]) => {
+      reached();
+      await new Promise<void>((resolve) => { release = resolve; });
+      return new Map(questions.map((q) => [q.id, { level: "strong" as const, confidence: 0.9, against: 0, evidence: "A" }]));
+    });
+    const preferenceRead = (criteria: typeof rejudge, invocationId: string) => rejudgeSavedPeople(
+      { ...deps, judge: { resolve: async () => ({ criteria }) } },
+      { ...request, preferencesOnly: true, requirementsRevision: latest.revision, candidateKeys: ["linkedin:/in/ada"], invocationId },
+    );
+    const readA = preferenceRead(stale, "preference-a");
+    await judging;
+    await recruiting.reviseRecruitingRole(prisma, actor, {
+      roleId, expectedRevision: changed.revision + 3, title: "SRE", sourceRefs: [ref],
+      preferences: ["Prefer tracing experience"], definitionQuestions: [], criteria: criteriaNow,
+    });
+    expect((await recruiting.roleSearchRequirementsSnapshot(prisma, scope)).revision).toBe(latest.revision);
+    await preferenceRead(rejudge, "preference-b");
+    const noticesAfterB = await noticesNow();
+    release();
+    await readA;
+    const ada = await prisma.recruitingAssessment.findFirstOrThrow({
+      where: { roleId, candidateKey: "linkedin:/in/ada", requirementsRevision: latest.revision },
+    });
+    expect((ada.exaEvidence as { preferredCriteria: { statement: string }[] }).preferredCriteria.map((f) => f.statement))
+      .toEqual(["Prefer tracing experience"]);
+    expect(await noticesNow()).toBe(noticesAfterB);
+
     // A late quick result still belongs to the active request, even after criteria changed.
     await prisma.recruitingSearchRequest.updateMany({ where: { roleId }, data: { target: 20 } });
     const late = await prisma.externalEffect.create({

@@ -279,11 +279,14 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       createdAt: new Date().toISOString(), requestId: f.message.id, sourceUrls: ["https://example.test/profile"],
       hardCriteria: [confirmed],
     });
-    expect(await recruiting.shownPeopleMissingPreferences(prisma, roleId, ["video"])).toEqual([graded]);
+    expect(await recruiting.shownPeopleMissingPreferences(prisma, roleId, preferred.slice(0, 1))).toEqual([graded]);
     const video = { id: "video", statement: "Video generation", status: "confirmed" as const, evidence: "Sora team",
       sourceUrls: ["https://example.test/profile"] };
-    expect(await recruiting.savePreferenceFindings(prisma, roleId, revision, [{ candidateKey: graded, findings: [video] }])).toBe(1);
-    expect(await recruiting.shownPeopleMissingPreferences(prisma, roleId, ["video"])).toEqual([]);
+    expect(await recruiting.savePreferenceFindings(prisma, roleId, revision, preferred, [{ candidateKey: graded, findings: [video] }])).toBe(1);
+    expect(await recruiting.shownPeopleMissingPreferences(prisma, roleId, preferred.slice(0, 1))).toEqual([]);
+    // The recruiter rewords the criterion; its id stays, and the old finding no longer covers it.
+    expect(await recruiting.shownPeopleMissingPreferences(prisma, roleId, [{ id: "video", statement: "Image generation" }]))
+      .toEqual([graded]);
     const saved = await prisma.recruitingAssessment.findUniqueOrThrow({
       where: { roleId_candidateKey_requirementsRevision: { roleId, candidateKey: graded, requirementsRevision: revision } },
     });

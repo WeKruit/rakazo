@@ -125,14 +125,12 @@ export async function savedProfileTexts(
     for (const row of pending) {
       const entry = entries.get(row.rowIndex);
       const person = record(entry?.row);
+      if (entry?.sourceEffectId !== row.profileSourceEffectId || linkedinPersonKey(person?.linkedin_url) !== row.candidateKey) {
+        failed.add(row.candidateKey);
+        continue;
+      }
       const text = person?._profile_text;
-      if (
-        entry?.sourceEffectId === row.profileSourceEffectId &&
-        linkedinPersonKey(person?.linkedin_url) === row.candidateKey &&
-        typeof text === "string" &&
-        text.trim()
-      )
-        texts.set(row.candidateKey, text);
+      if (typeof text === "string" && text.trim()) texts.set(row.candidateKey, text);
     }
   }
   for (const key of failed) if (!texts.has(key)) saved.unreadable?.add(key);
@@ -371,10 +369,10 @@ async function rejudgePreferences(
   preferred: readonly { id: string; statement: string }[],
 ): Promise<void> {
   const log = getLogger();
-  const creationKey = `rejudge-preferences:${scope.roleId}:${revision}:${createHash("sha256").update(`${payload.invocationId ?? payload.runId}|${[...payload.candidateKeys].sort().join(",")}|${preferred.map((p) => p.id).join(",")}`).digest("hex").slice(0, 24)}`;
+  const creationKey = `rejudge-preferences:${scope.roleId}:${revision}:${createHash("sha256").update(`${payload.invocationId ?? payload.runId}|${[...payload.candidateKeys].sort().join(",")}|${JSON.stringify(preferred)}`).digest("hex").slice(0, 24)}`;
   let keys = payload.candidateKeys;
   if (payload.automatic) {
-    const missing = new Set(await shownPeopleMissingPreferences(deps.prisma, scope.roleId, preferred.map(p => p.id)));
+    const missing = new Set(await shownPeopleMissingPreferences(deps.prisma, scope.roleId, preferred));
     keys = keys.filter(key => missing.has(key));
     if (!keys.length) return tellRole(deps, run, scope, creationKey, payload, payload.candidateKeys);
   }
@@ -393,10 +391,14 @@ async function rejudgePreferences(
       return answer ? [{ candidateKey, findings: quickFindings([...preferred], answer, url) }] : [];
     }),
   );
+  // The run stopped while the judge read: nothing is saved or told.
+  if (await runCancelled(deps.prisma, run.id)) return;
   const read = findings.flat();
-  // Preserve missing evidence as a finding so an automatic refresh does not repeat the read.
+  // Only a person with no saved full profile is marked missing evidence, so an automatic refresh
+  // does not repeat the read. A page that could not be read now or a judge without an answer
+  // leaves the person unread for the next check (P11).
   const unread = keys
-    .filter((candidateKey) => !read.some((person) => person.candidateKey === candidateKey))
+    .filter((candidateKey) => !texts.has(candidateKey) && !unreadable.has(candidateKey))
     .map((candidateKey) => ({
       candidateKey,
       findings: preferred.map(({ id, statement }) => ({
@@ -408,7 +410,7 @@ async function rejudgePreferences(
         sourceUrls: [],
       })),
     }));
-  const saved = await savePreferenceFindings(deps.prisma, scope.roleId, revision, [...read, ...unread]);
+  const saved = await savePreferenceFindings(deps.prisma, scope.roleId, revision, preferred, [...read, ...unread]);
   log.info("recruiting.rejudge.preferences_saved", { ...payload, people: payload.candidateKeys.length, saved });
   if (!run.botId || !saved) return;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
@@ -478,7 +480,7 @@ async function tellRole(
       const preferred = await rolePreferredCriteria(tx, scope.roleId);
       const pending = await shownPeopleRecheck(tx, scope);
       if (pending.notStarted.length || pending.running.length ||
-        (await shownPeopleMissingPreferences(tx, scope.roleId, preferred.map((item) => item.id))).length)
+        (await shownPeopleMissingPreferences(tx, scope.roleId, preferred)).length)
         return null;
       text = `The automatic checks of saved profiles for this role have finished in Results. Hard checks without a result: ${pending.finishedWithoutResult.length}.`;
     } else {
