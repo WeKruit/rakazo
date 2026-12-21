@@ -1,6 +1,7 @@
 import { tmpdir } from "node:os";
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import type { SkillRecord } from "@rakazo/core";
+import { recordTypedCardAnswers } from "@rakazo/domain/conversations";
 import { afterEach, expect, it, vi } from "vitest";
 import * as attachments from "../input/message-attachments.js";
 import { driveClaudeRecruitingSession } from "./claude-driver.js";
@@ -1474,6 +1475,18 @@ it("steers a message typed during a held card into an automatic SDK resume witho
   expect(native.delivered.mock.calls.map((call) => call[2])).toContain(steer.id);
 });
 
+it.each([false, true])("keeps unread text when the prior tool errors before resume (interrupted=%s)", async (interruptedBeforeDeferral) => {
+  const steer = { ...human, messageId: "reply", payload: { text: "Only Seattle" } };
+  const state = new Map<string, unknown>([["deferred", {
+    id: "ask", name: "mcp__recruiting__ask_user", runId: "earlier", interruptedBeforeDeferral,
+  }]]);
+  await worker([steer], async function* () {
+    yield { ...success("earlier"), is_error: true, terminal_reason: "api_error", result: "API Error: 503 Service unavailable" };
+  }, state);
+  expect(native.capturedInput).not.toHaveBeenCalled();
+  expect(native.delivered.mock.calls.map(c => c[2])).not.toContain(steer.id);
+});
+
 it("keeps a typed message pending when another card defers the resume before the SDK echoes it", async () => {
   const steer = { ...human, messageId: "message-about-other-work", payload: { text: "Use the other mailbox" } };
   const state = new Map<string, unknown>([
@@ -1491,7 +1504,18 @@ it("keeps a typed message pending when another card defers the resume before the
   );
   expect(native.delivered.mock.calls.map((call) => call[2])).not.toContain(steer.id);
   expect(state.get("deferred")).toHaveProperty("id", "ask");
-  // The next worker hands the same typed reply, with its own words, to the card now waiting.
+  // The next worker delivers the message independently. It predates this second card.
+  state.set("runRows", { [steer.id]: { status: "waiting_input" } });
+  native.opened.mockClear();
+  vi.mocked(recordTypedCardAnswers).mockClear();
+  // A further interruption gives the waiting run its own ID. The same message still
+  // cannot be the answer to any question published during that run.
+  state.set("deferred", { ...(state.get("deferred") as object), interruptedBeforeDeferral: true });
+  await worker([steer], async function* (_stop, next) {
+    expect(await next()).toBe(steer.id);
+    yield { ...success(steer.id), user_message_uuids: [], deferred_tool_use: { id: "ask", name: "mcp__recruiting__ask_user" } };
+  }, state);
+  expect(native.delivered.mock.calls.map((call) => call[2])).not.toContain(steer.id);
   native.capturedInput.mockClear();
   await worker(
     [steer],
@@ -1507,6 +1531,8 @@ it("keeps a typed message pending when another card defers the resume before the
     },
     state,
   );
+  expect(native.opened.mock.calls[0]?.[0]).not.toBe(steer.id);
+  expect(recordTypedCardAnswers).not.toHaveBeenCalled();
   expect(native.delivered.mock.calls.map((call) => call[2])).toContain(steer.id);
 });
 

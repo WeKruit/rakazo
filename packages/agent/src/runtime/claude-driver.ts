@@ -939,7 +939,9 @@ async function runClaudeQuery(
     // A crash after persisting a native deferral but before acknowledging the originating
     // input is recoverable: the durable card proves this exact input has already run.
     // A typed reply the SDK never journaled did not run, even when its resume published the card.
-    const runOriginal = deferred?.runId && queued.find((i) => i.id === deferred.runId);
+    const runOriginal = deferred?.runId && queued.find((i) =>
+      i.id === deferred.runId ||
+      (i.kind === "message" && i.messageId && i.messageId === deferred.sourceMessageId));
     const parkedOriginal = runOriginal &&
       !(runOriginal.kind === "message" && humanForCard(runOriginal) && !(await inTranscript([runOriginal])).length)
       ? runOriginal : undefined;
@@ -1019,7 +1021,9 @@ async function runClaudeQuery(
               toolCallId: deferred.id,
               effectId: deferred.effectId,
               text: first.payload.text,
-              typed: true,
+              // A suspended resume can publish another card before reading this message.
+              // Its words predate that card and cannot answer it.
+              typed: first === runOriginal ? "before_card" : true,
               ...(first.messageId ? { messageId: first.messageId } : {}),
             };
       if (
@@ -1105,7 +1109,7 @@ async function runClaudeQuery(
             subject: draft.subject,
           };
       }
-      if (answer.typed && !answer.effectId && answer.text) {
+      if (answer.typed === true && !answer.effectId && answer.text) {
         const seq = await recordTypedCardAnswers(db, key, {
           text: answer.text,
           toolCallIds: [deferred.id],
@@ -1132,7 +1136,7 @@ async function runClaudeQuery(
         await setValue("deferred", { ...deferred, mailInputId, resumingInputId: first.id });
       const recruiterSource = await source(first);
       const resumedQuestion =
-        endpoint.title === "kruit" && !withdrawn && recruiterSource && answer.typed &&
+        endpoint.title === "kruit" && !withdrawn && recruiterSource && answer.typed === true &&
         !answer.effectId && deferred.runId && original === prefix + "ask_user"
           ? await typedRoleQuestion(db, key, recruiterSource.messageId, {
               runId: deferred.runId,
@@ -1141,7 +1145,8 @@ async function runClaudeQuery(
           : undefined;
       const resumed = await start({
         mailInputId,
-        id: first.id,
+        // Starting a distinct run settles the waiting row in the projection.
+        id: first === runOriginal ? randomUUID() : first.id,
         input: first,
         source: resumedQuestion ? { ...recruiterSource!, ...resumedQuestion } : recruiterSource,
         answer,
@@ -1150,7 +1155,7 @@ async function runClaudeQuery(
         await saveReturn({ ...owed, runId: resumed.id });
       }
       await forwardedReturn(first, resumed.id);
-      if (!withdrawn && answer.typed && deferred.effectId && first.messageId) {
+      if (!withdrawn && answer.typed === true && deferred.effectId && first.messageId) {
         await offerCardConfirmation(db, key, {
           runId: resumed.id,
           messageId: first.messageId,
@@ -2501,6 +2506,7 @@ async function runClaudeQuery(
             effectId: card.approvalEffectId,
             mailInputId,
             runId: id,
+            sourceMessageId: run.input?.messageId,
             cursor,
           });
         }
@@ -2516,11 +2522,10 @@ async function runClaudeQuery(
         const acknowledgements = consumed.flatMap((uuid) =>
           submitted.has(uuid) ? [submitted.get(uuid)!] : [],
         );
-        // Another card can suspend the resume before the SDK reads a typed reply. Without
-        // an echo or a transcript entry, the reply stays pending for the next card.
+        // An error or another card can interrupt the resume before the SDK reads a reply.
         if (
           resumeInput &&
-          (!held || resumeInput.kind !== "message" || humanDecisionConsumed ||
+          ((!held && !error) || resumeInput.kind !== "message" || humanDecisionConsumed ||
             consumed.includes(resumeInput.id) || (await inTranscript([resumeInput])).length)
         )
           acknowledgements.push(resumeInput);

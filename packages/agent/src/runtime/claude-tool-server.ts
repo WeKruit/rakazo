@@ -122,7 +122,7 @@ const ALWAYS_LOADED = new Set([
 
 export interface ClaudeCardAnswer {
   stopReceiptId?: string;
-  typed?: boolean;
+  typed?: boolean | "before_card";
   /** The recruiter's message that answered the card by typing. */
   messageId?: string;
   toolCallId?: string;
@@ -555,7 +555,11 @@ export function createClaudeToolServer(
     } = { name, args, run };
     const answer = run.answer;
     if (answer?.toolCallId === id) {
-      if (answer.effectId && !answer.approved) {
+      if (answer.typed === "before_card") {
+        item.result = {
+          content: [{ type: "text", text: JSON.stringify({ toolCallId: id, cardStatus: "unanswered" }) }],
+        };
+      } else if (answer.effectId && !answer.approved) {
         // The tool returns the actual human decision; no dispatch function runs on this path.
         item.result = {
           content: [

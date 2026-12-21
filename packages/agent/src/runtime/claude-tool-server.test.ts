@@ -1094,6 +1094,24 @@ describe("product tools on the Claude SDK", () => {
     }
   });
 
+  it("keeps a later question unanswered when delivering a message written before its card", async () => {
+    const f = await fixture({ toolCallId: "toolu_original", typed: "before_card", text: "Only Seattle" });
+    try {
+      const args = { question: "Which date?" };
+      await f.before(f.id, { tool_name: "mcp__recruiting__ask_user", tool_input: args });
+      const reply = await f.client.callTool({
+        name: "ask_user", arguments: args, _meta: { "claudecode/toolUseId": f.id },
+      });
+      expect(f.run.recordRecruiterDecision).toHaveBeenCalledOnce();
+      expect(JSON.parse((reply.content as { text: string }[])[0]!.text)).toEqual({
+        toolCallId: f.id, cardStatus: "unanswered",
+      });
+      expect(f.runApproved).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
   it("delivers an independent recruiter request in chat while a clarification is open", async () => {
     const words = "Show me the original for the other candidate.";
     const f = await fixture({ toolCallId: "toolu_original", typed: true, text: words });
