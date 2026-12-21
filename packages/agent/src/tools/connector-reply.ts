@@ -8,15 +8,15 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { MailReply } from "@rakazo/contracts";
 import { MailReplySchema } from "@rakazo/contracts";
-import { boundDirectApprovalDetails, boundDirectApprovalRequest } from "@rakazo/core";
+import { boundDirectApprovalRequest } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { findSameMailReply, mailReplyState, publishMailReplyCard, recordRoleGmailOriginal } from "@rakazo/domain/mail";
+import { findSameMailReply, publishMailReplyCard, recordRoleGmailOriginal, settleMailReply } from "@rakazo/domain/mail";
 import { connectorRead } from "@rakazo/adapters/modules/campaign-send-card";
 import { FILE_LINK_FIELD, type FileLinks, type LinkedFile, linkRoleFile } from "@rakazo/adapters/modules/file-link";
 import { describeReplyToEmail } from "@rakazo/adapters/modules/instantly-native-writes";
 import { classifyInstantlyReplyReceipt } from "@rakazo/adapters/modules/instantly-reply";
 import { gmailReplyRoute, mailReplyFromKnownAnchor, readGmailReplyCard } from "@rakazo/adapters/modules/mail-reply";
-import { mcpObject } from "@rakazo/adapters/modules/recruiting/search/research";
+import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { openQuestionsForEmail, takeOpenQuestions } from "@rakazo/adapters/modules/reply-open-questions";
 import {
   calendarConnected,
@@ -278,39 +278,20 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       const saved = object(evidence);
       const draft = MailReplySchema.safeParse(saved?.mailReplyApproval).data;
       if (!draft) return outcome;
-      const effect = await deps.prisma.externalEffect.findFirst({
-        where: { id: effectId, spaceId: call.scope.spaceId },
-      });
-      if (!effect) return outcome;
-      // An official reply's provider result is a message record, not proof by itself: it must
-      // match the original email it answers (classifyInstantlyReplyReceipt).
-      if (
-        outcome.status === "sent" &&
-        tool.route?.connectorId === "mcp" &&
-        tool.route.toolName === "reply_to_email" &&
-        effect.status === "completed"
-      ) {
-        const args = boundDirectApprovalDetails(effect.request, MARKER)?.args ?? {};
-        const receipt = classifyInstantlyReplyReceipt(
-          args,
-          saved?.replyAnchor,
-          mcpObject(outcome.result),
-        );
-        await deps.prisma.externalEffect.updateMany({
-          where: { id: effectId, status: "completed" },
-          data:
-            receipt.status === "unknown"
-              ? { status: "uncertain", result: { providerResult: outcome.result } as never }
-              : { result: { ...receipt, providerResult: outcome.result } as never },
-        });
-        if (receipt.status === "unknown") outcome = { status: "unknown", result: outcome.result };
-      }
-      const current = await deps.prisma.externalEffect.findFirst({ where: { id: effectId } });
-      const state = current ? mailReplyState(draft, current) : undefined;
+      const settled = await settleMailReply(
+        deps.prisma, call.scope, effectId, draft,
+        outcome.status === "sent" && tool.route?.connectorId === "mcp" && tool.route.toolName === "reply_to_email"
+          ? (args, response) => classifyInstantlyReplyReceipt(args, saved?.replyAnchor, mcpObject(response))
+          : undefined,
+      );
+      if (!settled) return outcome;
+      const { state, uncertain } = settled;
+      if (outcome.status === "sent" && uncertain)
+        outcome = { status: "unknown", result: outcome.result };
       // The times the sent reply offered are held on the recruiter's calendar (calendar-holds.ts).
       const context = await deps.context(call.scope, call);
       const calendarHolds =
-        state?.status === "sent" && draft.proposedTimes?.length && draft.inReplyTo.roleId && draft.to[0]
+        state.status === "sent" && draft.proposedTimes?.length && draft.inReplyTo.roleId && draft.to[0]
           ? await placeCalendarHolds(
               deps,
               context,
@@ -326,7 +307,7 @@ export function createReplySteps(deps: ReplyStepsDeps) {
           : undefined;
       await publishMailReplyCard(deps.prisma, call.scope, effectId).catch(() => undefined);
       const answered =
-        state?.status === "sent"
+        state.status === "sent"
           ? await openQuestionsForEmail(deps.prisma, {
               spaceId: call.scope.spaceId,
               threadId: call.scope.threadId,
@@ -334,8 +315,8 @@ export function createReplySteps(deps: ReplyStepsDeps) {
             })
           : [];
       const replyCard = {
-        status: state?.status ?? "unknown",
-        ...(state?.status === "sent" ? { sentBody: state.body } : {}),
+        status: state.status,
+        ...(state.status === "sent" ? { sentBody: state.body } : {}),
         ...(answered.length ? { answeredOpenQuestions: answered } : {}),
         ...(calendarHolds ? { calendarHolds } : {}),
       };

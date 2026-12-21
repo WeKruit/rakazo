@@ -138,6 +138,38 @@ type Effect = {
   result: Prisma.JsonValue | null;
   updatedAt: Date;
 };
+
+/** Classify the original provider response once. A concurrent caller can already see the saved receipt. */
+export async function settleMailReply(
+  prisma: Pick<PrismaClient, "externalEffect">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  effectId: string,
+  draft: MailReply,
+  classify?: (args: unknown, providerResult: unknown) =>
+    { status: "unknown" } | { status: "sent_recorded" | "scheduled"; receipt: JsonValue },
+) {
+  const { spaceId, userId } = actor;
+  const where = { id: effectId, spaceId, run: { spaceId, userId } };
+  const read = () => prisma.externalEffect.findFirst({ where });
+  let effect = await read();
+  if (!effect) return;
+  const saved = object(effect.result);
+  const recorded = saved?.receipt && "providerResult" in saved &&
+    (saved.status === "sent_recorded" || saved.status === "scheduled");
+  if (classify && effect.status === "completed" && !recorded) {
+    const providerResult = effect.result;
+    const receipt = classify(boundDirectApprovalDetails(effect.request, marker)?.args, providerResult);
+    await prisma.externalEffect.updateMany({
+      where: { ...where, status: "completed", result: { equals: providerResult ?? Prisma.AnyNull } },
+      data: receipt.status === "unknown"
+        ? { status: "uncertain", result: { providerResult } }
+        : { result: { ...receipt, providerResult } },
+    });
+    effect = await read();
+  }
+  if (effect) return { state: mailReplyState(draft, effect), uncertain: effect.status === "uncertain" };
+}
+
 export function mailReplyState(draft: MailReply, effect: Effect): MailReply {
   const result = object(effect.result);
   const provider = object(result?.providerResult) ?? result;

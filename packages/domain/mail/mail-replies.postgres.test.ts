@@ -15,6 +15,7 @@ import {
   publishMailReplyCard,
   recruitingSendReceipts,
   roleRepliesCampaignMailbox,
+  settleMailReply,
 } from "./mail-replies.js";
 import { createThreadMessage } from "../../db/src/messages.js";
 import { provisionMessagingIdentity } from "../conversations/messaging.js";
@@ -147,6 +148,7 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     const actor: Actor = { userId, spaceId, email: "owner@example.test", isDeploymentOwner: false };
     return {
       effect,
+      draft,
       message,
       run,
       actor,
@@ -217,8 +219,13 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     ).toBe(1);
     await prisma.externalEffect.update({
       where: { id: f.effect.id },
-      data: { status: "completed", result: { status: "sent_recorded" } },
+      data: { status: "completed", result: { message: "provider" } },
     });
+    expect(await settleMailReply(prisma, f.actor, f.effect.id, f.draft, (args, result) => {
+      expect(args).toMatchObject({ body_text: answer.body });
+      expect(result).toEqual({ message: "provider" });
+      return { status: "sent_recorded", receipt: { emailId: "outgoing" } };
+    })).toMatchObject({ state: { status: "sent", body: answer.body }, uncertain: false });
     const event = await publishMailReplyCard(prisma, f.actor, f.effect.id);
     expect(event?.type).toBe("thread.message.updated");
     const stored = await prisma.message.findUniqueOrThrow({ where: { id: f.message.id } });
@@ -234,6 +241,21 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       mailReply: { status: "sent", canAnswer: false },
     });
     expect(await prisma.message.count({ where: { runId: f.run.id } })).toBe(1);
+  });
+  it("keeps an unverified reply uncertain and scoped to its owner", async () => {
+    const f = await fixture(false, identity.botId, randomUUID());
+    const where = { id: f.effect.id };
+    const providerResult = { content: [] };
+    await prisma.externalEffect.update({ where, data: { status: "completed", result: providerResult } });
+    const settle = (userId: string) => settleMailReply(prisma, { ...f.actor, userId }, f.effect.id,
+      f.draft, () => ({ status: "unknown" }));
+    expect(await settle(randomUUID())).toBeUndefined();
+    expect(await settle(f.actor.userId)).toMatchObject({
+      state: { status: "unknown", error: "delivery_unconfirmed" }, uncertain: true,
+    });
+    expect(await prisma.externalEffect.findUniqueOrThrow({ where })).toMatchObject({
+      status: "uncertain", result: { providerResult },
+    });
   });
   it("projects a continued send only onto the original card whose approval the recruiter answered", async () => {
     const f = await fixture(false, identity.botId, randomUUID());

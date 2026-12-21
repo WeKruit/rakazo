@@ -17,8 +17,8 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { MessageBlock } from "@rakazo/contracts";
-import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
-import { createDb, createThreadMessage, conversationWork, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db"
+import { boundDirectApprovalRequest, GMAIL_MCP_ENDPOINT } from "@rakazo/core";
+import { createDb, createThreadMessage, conversationWork, createThreadMessageInTransaction, type Prisma, type PrismaClient } from "@rakazo/db"
 import { getRecruitingWorkspace } from "@rakazo/domain/roles";
 import { roleTool } from "../recruiting/role.js";
 import { answerRunInput, createGroupRepos } from "@rakazo/domain/conversations"
@@ -1652,6 +1652,41 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       ),
     ).rejects.toThrow("no card was shown");
     expect(execute.mock.calls.map(([c]) => c.tool)).toEqual(["native_gmail_sender"]);
+  });
+
+  it.each([
+    ["sent_recorded", "sent", "sent"],
+    ["scheduled", "sent", "unknown"],
+    [null, "unknown", "unknown"],
+  ])("settles a reply with stored receipt %s without another send", async (status, outcome, card) => {
+    const current = await run();
+    const { connector, services, execute } = harness(() => []);
+    const route = { connectorId: "mcp", resourceId: "mail", resourceRevision: 1, toolName: "reply_to_email" };
+    const draft = {
+      from: "sender@example.test", to: ["candidate@example.test"], cc: [], bcc: [],
+      subject: "Reply", body: "Approved", status: "sending", sentAt: null,
+      inReplyTo: { emailId: "original", sourceId: "mail", threadId: "thread", subject: null, sender: null },
+    };
+    const providerResult = { content: [] };
+    const result = status ? {
+      status, providerResult, receipt: { emailId: "sent", replyToEmailId: "original", threadId: "thread" },
+    } : providerResult;
+    const effect = await p.externalEffect.create({ data: {
+      spaceId: id, runId: current.id, kind: "reply_to_email", idempotencyKey: randomUUID(),
+      request: boundDirectApprovalRequest(route, { body_text: draft.body }, "__rakazoCatalogTool") as Prisma.InputJsonValue,
+      status: "completed", result,
+    } });
+    const replies = createReplySteps({ prisma: p, connector, context: async () => ({
+      spaceId: id, userId: id, operationId: current.id, traceId: id, signal: new AbortController().signal,
+    }) });
+    expect(await replies.sent(call(services, current.id), { name: effect.kind, route }, effect.id,
+      { mailReplyApproval: draft }, { status: "sent", result })).toMatchObject({
+      status: outcome, result: { replyCard: { status: card } },
+    });
+    expect(await p.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).toMatchObject(
+      status ? { status: "completed", result } : { status: "uncertain", result: { providerResult } },
+    );
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("a provider answer that arrives after another caller stored unknown is kept", async () => {
