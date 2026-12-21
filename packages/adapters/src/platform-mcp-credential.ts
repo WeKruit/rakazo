@@ -28,6 +28,19 @@ export function platformMcpCredential(
   return undefined;
 }
 
+/**
+ * ContactOut and LeadMagic are deployment credentials for the same email lookup.
+ * A missing key skips that source. It is never a connection the recruiter configures.
+ */
+export function deploymentContactKeys(): { contactout?: string; leadmagic?: string } {
+  const contactout = process.env.CONTACTOUT_API_KEY?.trim();
+  const leadmagic = process.env.LEADMAGIC_API_KEY?.trim();
+  return {
+    ...(contactout ? { contactout } : {}),
+    ...(leadmagic ? { leadmagic } : {}),
+  };
+}
+
 /** Connection readiness only; never return deployment credentials to product clients. */
 export function hasPlatformMcpCredential(
   server: Pick<McpServer, "secretId" | "transport" | "endpoint">,

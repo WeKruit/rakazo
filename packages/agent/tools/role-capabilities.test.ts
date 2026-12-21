@@ -19,6 +19,10 @@ describe("role capability contract", () => {
       "email_sending",
     ]);
     for (const capability of ROLE_CAPABILITIES) {
+      expect(capability.selfFill.trim().length).toBeGreaterThan(20);
+      expect(capability.onPartial.trim().length).toBeGreaterThan(20);
+      expect(capability.receipt.trim().length).toBeGreaterThan(10);
+      expect(capability.card.trim().length).toBeGreaterThan(10);
       expect(capability.failures.length).toBeGreaterThan(0);
       for (const failure of capability.failures) {
         expect(failure.nextStep.trim().length).toBeGreaterThan(20);

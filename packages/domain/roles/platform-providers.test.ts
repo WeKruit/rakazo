@@ -18,13 +18,20 @@ describe("product provisioning lifecycle", () => {
     expect(recruitingMcpServiceSlugs("https://crm.example/mcp")).toContain("recruiting-crm");
   });
 
-  it.each(PROVISIONING_LIFECYCLE.map((item) => [item.state, item] as const))(
-    "%s has one action",
-    (_state, item) => {
+  it("covers first entry, restart, revocation, catalog update, timeout, and retry", () => {
+    expect(PROVISIONING_LIFECYCLE.map((item) => item.state)).toEqual([
+      "first_entry",
+      "restart",
+      "revocation",
+      "catalog_update",
+      "timeout",
+      "retry",
+    ]);
+    for (const item of PROVISIONING_LIFECYCLE) {
       expect(item.action.length).toBeGreaterThan(0);
       expect(item.when.length).toBeGreaterThan(20);
-    },
-  );
+    }
+  });
 
   it("grants on first entry, skips a restart, and keeps a revocation", () => {
     const open = {

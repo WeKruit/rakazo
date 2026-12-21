@@ -101,9 +101,17 @@ export const INSTANTLY_MCP_ENDPOINT = "https://mcp.instantly.ai/mcp";
 /** Native source read for a message observed on this exact mailbox. */
 export function recruitingMailSourceRead(endpoint: string | null, providerMessageId: string) {
   if (endpoint === GMAIL_MCP_ENDPOINT)
-    return { provider: "gmail" as const, tool: "get_message" as const, arguments: { messageId: providerMessageId } };
+    return {
+      provider: "gmail" as const,
+      tool: "get_message" as const,
+      arguments: { messageId: providerMessageId },
+    };
   if (endpoint === INSTANTLY_MCP_ENDPOINT)
-    return { provider: "instantly" as const, tool: "get_email" as const, arguments: { id: providerMessageId } };
+    return {
+      provider: "instantly" as const,
+      tool: "get_email" as const,
+      arguments: { id: providerMessageId },
+    };
   return null;
 }
 
@@ -227,12 +235,6 @@ export function toolRequiresExplicitApproval(
   args?: Record<string, unknown>,
   serverEndpoint?: string | null,
 ): boolean {
-  if (
-    route?.connectorId === "mcp" &&
-    route.toolName === "native_instantly_ensure_sender" &&
-    (args?.operation === "confirm" || args?.operation === "select")
-  )
-    return true;
   if (
     EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName) ||
     (route?.connectorId === "mcp" && EXPLICIT_APPROVAL_MCP_OPERATIONS.has(route.toolName))
@@ -391,9 +393,7 @@ export async function unattendedMemoryWrite(input: {
   // A reply check-in's own prompt carries the candidate's mail or calendar answer.
   const conversation = CONVERSATION_TRIGGERS.has(input.trigger);
   if (!conversation && !(await input.readExternalText())) return undefined;
-  return conversation
-    ? { confirm: true }
-    : { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL };
+  return conversation ? { confirm: true } : { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL };
 }
 
 function categoryMatches(

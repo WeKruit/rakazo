@@ -1,3 +1,5 @@
+import { EMAIL_LOOKUP_FAILURES } from "@rakazo/core";
+
 /**
  * What a role can invoke. Tool folders and connector discovery stay the executors.
  * This list is the names, recovery and card rule the role is allowed to be taught.
@@ -88,19 +90,9 @@ export const ROLE_CAPABILITIES: readonly RoleCapability[] = [
       "When a lookup is still running or unconfirmed, read the original job before another paid call.",
     card: "No card. Finding an address is not an outside send.",
     failures: [
-      {
-        code: "no_role",
-        nextStep: "Open the saved role or pass the selected people.",
-      },
-      {
-        code: "over_monthly_limit",
-        nextStep:
-          "Report the unchecked count and next month's reset, and continue with addresses already held.",
-      },
-      {
-        code: "unconfirmed",
-        nextStep: "Check the original lookup receipt before another lookup.",
-      },
+      EMAIL_LOOKUP_FAILURES.no_role,
+      EMAIL_LOOKUP_FAILURES.over_monthly_limit,
+      EMAIL_LOOKUP_FAILURES.unconfirmed,
     ],
   },
   {

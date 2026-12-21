@@ -22,6 +22,10 @@ const fail = (message) => {
 
 const seen = new Map();
 for (const capability of ROLE_CAPABILITIES) {
+  for (const field of ["selfFill", "onPartial", "receipt", "card"]) {
+    if (!capability[field] || capability[field].trim().length < 10)
+      fail(`${capability.id} is missing ${field}`);
+  }
   if (!capability.failures.length) fail(`${capability.id} has no failure recovery`);
   for (const failure of capability.failures) {
     if (!failure.nextStep || failure.nextStep.trim().length < 20)
@@ -51,7 +55,7 @@ for (const entry of readdirSync(skillRoot, { withFileTypes: true })) {
 }
 
 const leak =
-  /(?:\b(?:EXA|INSTANTLY|FULLENRICH|CONTACTOUT|LEADMAGIC)_API_KEY\b|\b(?:sk-|exa-)[A-Za-z0-9]{12,}\b|configure\s+(?:your\s+)?(?:Exa|Instantly|FullEnrich|ContactOut|LeadMagic)|paste\s+(?:your\s+)?(?:API\s+)?key|\b(?:Exa|FullEnrich|ContactOut|LeadMagic|Instantly)\b)/;
+  /(?:\b(?:EXA|INSTANTLY|FULLENRICH|CONTACTOUT|LEADMAGIC)_API_KEY\b|\b(?:sk-|exa-)[A-Za-z0-9]{12,}\b|configure\s+(?:your\s+)?(?:Exa|Instantly|FullEnrich|ContactOut|LeadMagic)|paste\s+(?:your\s+)?(?:API\s+)?key|\b(?:Exa|FullEnrich|ContactOut|LeadMagic|Instantly)\b|As Outreach,|specialist returns|Sourcer's request)/;
 const scanned = [
   "packages/agent/skills",
   "packages/agent/prompts",
