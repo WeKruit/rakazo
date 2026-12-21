@@ -167,7 +167,7 @@ describe("development standard", () => {
     expect(at("packages/db/src/x.ts", 'WHERE s.first_round > q."afterRound"')).toEqual(["count-source"]);
     expect(at("apps/api/src/x.ts", "if (row.creditedRequestId === id) total++;")).toEqual(["count-source"]);
     // The count module, a test and an exception pass.
-    expect(at("packages/db/src/recruiting-request-count.ts", 'facts.candidates.get(key)?.state === "verified"')).toEqual([]);
+    expect(at("packages/domain/search/recruiting-request-count.ts", 'facts.candidates.get(key)?.state === "verified"')).toEqual([]);
     expect(at("packages/db/src/x.test.ts", 'p.state === "verified"')).toEqual([]);
     expect(
       rules({
