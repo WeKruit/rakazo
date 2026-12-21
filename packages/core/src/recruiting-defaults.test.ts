@@ -144,6 +144,8 @@ describe("maintained recruiting defaults", () => {
     expect(RECRUITING_DEFAULT_BOTS.find(bot => bot.key === "main")?.instructions)
       .toContain("Keep the role chat about this role alone");
     expect(RECRUITING_DEFAULT_BOTS.find(bot => bot.key === "main")?.instructions)
+      .toContain("updates to results you already reported");
+    expect(RECRUITING_DEFAULT_BOTS.find(bot => bot.key === "main")?.instructions)
       .toContain("A missing sibling role in your view says nothing about its status");
     // 12-20 liveAM: a first delegated note was filed as a brief field instead of role memory.
     expect(RECRUITING_DEFAULT_BOTS.find(bot => bot.key === "main")?.instructions)
