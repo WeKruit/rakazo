@@ -16,6 +16,18 @@ import {
   testEmailRequest,
 } from "./instantly-test-email.js";
 
+it("keeps an existing test label once, including on a reply with no subject", () => {
+  const drafts = [
+    { subject: "[TEST] Hello", body: "One" },
+    { subject: "", body: "Two" },
+    { subject: "[Test] A second note", body: "Three" },
+  ];
+  const emails = composeTestEmails({ campaign: undefined, binding: null, drafts });
+  expect(emails.map(email => email.subject)).toEqual([
+    "[TEST] Hello", "[Test] Re: Hello", "[Test] A second note",
+  ]);
+});
+
 it("prepares a complete test draft without a campaign, mailbox setup or lead lookup", async () => {
   const roles = fakeRoleCampaigns();
   const senders = fakeSendingMailboxes();

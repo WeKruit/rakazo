@@ -498,7 +498,7 @@ export const nativeInstantlyWrites = [
     "send_test_email",
     SendTestEmailInput,
     false,
-    "Request confirmation for the given test addresses only. This sends via the platform outreach_mailbox. A usable sender here does not establish a connected personal inbox. Check any sender restriction before requesting the card. Subjects always start with [Test]. Complete drafts use the role's mailbox or its existing confirmed default without setup or campaign changes. Saved emails, merge fields and as_person require the role's campaign. For a preview alone, show the copy in chat.",
+    "Request confirmation for the given test addresses only. This sends via the platform outreach_mailbox. A usable sender here does not establish a connected personal inbox. Check any sender restriction before requesting the card. The test copy adds [Test] unless the subject already starts with that label in any case. Complete drafts use the role's mailbox or its existing confirmed default without setup or campaign changes. Saved emails, merge fields and as_person require the role's campaign. For a preview alone, show the copy in chat.",
   ),
   tool(
     "email_interview_guests",
