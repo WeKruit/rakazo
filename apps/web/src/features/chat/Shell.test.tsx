@@ -1077,6 +1077,23 @@ it("allows shortlisting when a recruiter opens the profile while saved results r
   await vi.waitFor(() => expect(shellApi.recruiting.setCandidateShortlist).toHaveBeenCalledTimes(1));
 });
 
+it("sends role instructions with the selected keys as ordinary human messages", async () => {
+  const recruiting = vi.spyOn(await import("./useShellRecruiting"), "useShellRecruiting");
+  const view = await renderFeedbackShell("group", undefined, { openFeedback: false });
+  const selection = { roleId: view.candidate.roleId, candidateKeys: [view.candidate.candidateKey] };
+  shellApi.send.mockResolvedValue({ runId: null, seq: 1 });
+  await act(async () => {
+    expect(await recruiting.mock.results.at(-1)!.value.sendRoleText("Remove", selection)).toBe(true);
+  });
+  expect(shellApi.send).toHaveBeenCalledExactlyOnceWith({
+    groupId: "group-1",
+    text: "Remove",
+    recruitingContext: { selection },
+    clientNonce: expect.any(String),
+  });
+  expect(shellApi.followUp).not.toHaveBeenCalled();
+});
+
 it("reads the role's calibration round once per change, shared by the chat and its views", async () => {
   shellApi.recruiting.calibrationRound.mockResolvedValue({
     roleId: "role-1",

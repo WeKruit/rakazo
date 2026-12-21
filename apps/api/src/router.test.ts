@@ -5109,7 +5109,9 @@ describe("threads.followUp", () => {
     let lockTail = Promise.resolve();
     const waitingRun = { id: "run-1", status: "waiting_input" };
     const artifactFindMany = vi.fn().mockResolvedValue([]);
+    const submit = vi.fn(async (..._args: unknown[]) => [{ id: "input-1", seq: 1 }]);
     const tx = {
+      conversationSession: { createMany: vi.fn(async () => ({ count: 1 })) },
       artifact: { findMany: artifactFindMany },
       thread: {
         update: vi.fn().mockResolvedValue({ nextMessageSeq: 2, nextEventSeq: 2 }),
@@ -5204,6 +5206,7 @@ describe("threads.followUp", () => {
             ...tx,
             $queryRaw: async (...args: unknown[]) => {
               if (!Array.isArray(args[0])) return [{ id: "role-1" }];
+              if (args[0].join("?").includes("INSERT INTO session_inputs")) return submit(...args);
               // Model the row lock, not the whole transaction: pre-lock reads can race.
               const previous = lockTail;
               lockTail = new Promise<void>((resolve) => {
@@ -5224,7 +5227,7 @@ describe("threads.followUp", () => {
     const handler = new RPCHandler(
       createRouter({
         prisma,
-        events: { notify, sendUserMessage },
+        events: { notify, sendUserMessage, wakeSessions: vi.fn() },
         jobs: { enqueue },
         env: { sandboxProvider: "fake" },
       } as unknown as RouterDeps),
@@ -5237,6 +5240,7 @@ describe("threads.followUp", () => {
     } satisfies Actor;
     return {
       tx,
+      submit,
       artifactFindMany,
       waitingRun,
       lockGroup,
@@ -5261,6 +5265,33 @@ describe("threads.followUp", () => {
         ),
     };
   }
+
+  it.each([true, false])(
+    "keeps group feedback immediate and plain follow-ups separate (feedback %s)",
+    async (feedback) => {
+      const { call, submit } = fixture({ active: true });
+      const { response } = await call({
+        mentions: ["bot-2"],
+        recruitingFeedback: feedback
+          ? {
+              roleId: "role-1",
+              roleRevisionId: "revision-1",
+              expectedRoleRevision: 1,
+              candidateKeys: ["candidate-1"],
+              choice: "skip",
+            }
+          : undefined,
+      });
+      expect(response.status).toBe(200);
+      expect(submit).toHaveBeenCalledOnce();
+      expect(submit.mock.calls[0]!.slice(4)).toEqual([
+        "message",
+        "message-1",
+        JSON.stringify({ text }),
+        feedback ? "user" : "follow_up",
+      ]);
+    },
+  );
 
   it.each(["bot", "group"] as const)(
     "rejects a foreign saved file before writing a %s follow-up",

@@ -460,7 +460,7 @@ export function conversations_threadsRoutes(host: any) {
               },
               {
                 kind: "message",
-                trigger: "follow_up",
+                trigger: input.recruitingFeedback ? "user" : "follow_up",
                 messageId: message.id,
                 payload: { text: prompt },
               },

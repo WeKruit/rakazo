@@ -1859,6 +1859,7 @@ describe("sendUserMessage", () => {
         data: expect.objectContaining({ payload: expect.objectContaining({ role: "system" }) }),
       }),
     );
+    expect(sessionInputs(tx.$queryRaw)[0]?.trigger).toBe("follow_up");
     expect(sessionInputs(tx.$queryRaw)[0]?.payload).toEqual({
       text: "Review the event",
       internal: true,
@@ -1904,6 +1905,9 @@ describe("sendUserMessage", () => {
       ],
     };
     await sendUserMessage(prisma as unknown as PrismaClient, feedback);
+    expect(sessionInputs(tx.$queryRaw)).toMatchObject([
+      { kind: "message", trigger: "user", messageId: "message-1" },
+    ]);
     expect(tx.message.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ blocks: feedback.blocks }) }),
     );

@@ -552,6 +552,7 @@ export async function sendUserMessage(
         blocks: input.blocks,
         clientNonce: input.clientNonce,
       });
+      let trigger = input.trigger;
       for (const block of input.blocks) {
         if (block.kind !== "text") continue;
         if (block.recruitingContext?.selection)
@@ -570,6 +571,7 @@ export async function sendUserMessage(
           block.recruitingFeedback,
           message.id,
         );
+        if (!input.internal && input.queueMode !== "follow_up") trigger = "user";
       }
       // The agent's session takes the message: its lane answers it now when idle, steers it into
       // the live run otherwise, and keeps a follow-up until that run ends. No run is made here;
@@ -587,7 +589,7 @@ export async function sendUserMessage(
               },
               {
                 kind: input.queueMode === "follow_up" ? "followUp" : "message",
-                trigger: input.trigger,
+                trigger,
                 messageId: message.id,
                 payload: {
                   text: input.prompt,
