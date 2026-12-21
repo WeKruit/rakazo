@@ -408,7 +408,7 @@ export function AccountInbox({
         className={`${mobileDetail && !fullWidth ? "hidden @3xl/inbox:flex" : "flex"} min-h-0 min-w-0 flex-col bg-muted/20 ${fullWidth ? "" : "@3xl/inbox:border-r"}`}
       >
         <div className="shrink-0 space-y-2 border-b bg-card px-3 py-2">
-          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+          <div className="flex flex-wrap items-center gap-1 pb-0.5">
             {(
               [
                 ["all", t`All`],
