@@ -1,5 +1,7 @@
 import type { AdapterContext, ConnectorProvider, ConnectorTool } from "@rakazo/adapter-kit";
+import { parseConnectorToolArgs } from "@rakazo/adapters/modules/lazy-tool-catalog";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/adapters/modules/mcp-connector";
+import { FindEmailsInput, parseFindEmailsInput } from "@rakazo/adapters/modules/recruiting/candidates/contact-lookup";
 import { withGmailOutreachRoute } from "@rakazo/adapters/modules/own-mailbox-sends";
 import { callPeopleSearchRun } from "@rakazo/adapters/modules/recruiting/search/people-search-runs";
 import {
@@ -11,6 +13,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import type { ConfirmationDecision } from "../../../tools/_kit/contract.js";
 import { buildOperations } from "../../../tools/_kit/factory.js";
+import { parametersFor } from "../../../tools/_kit/parameters.js";
 import { z } from "zod";
 import type { AdapterContextDeps } from "../adapter-context.js";
 import { adapterContextFor } from "../adapter-context.js";
@@ -29,6 +32,26 @@ const tool = (toolName: string, extra: Partial<ConnectorTool> = {}): ConnectorTo
   inputSchema: { type: "object" },
   route: { connectorId: "mcp", toolName, resourceId: "server" },
   ...extra,
+});
+
+it("keeps find_emails name length limits at the SDK boundary", () => {
+  const { description, ...inputSchema } = z.toJSONSchema(FindEmailsInput, { io: "input" });
+  const parameters = { ...parametersFor(tool("contacts__find_emails", { description, inputSchema })), type: "object" };
+  for (const length of [0, 1, 200, 201]) {
+    const args = { people: [{ name: "x".repeat(length), linkedin_url: "https://example.test/profile" }] };
+    if (length === 0 || length === 201) {
+      expect(() => parseFindEmailsInput(args)).toThrow(/name/);
+      expect(() => parseConnectorToolArgs(parameters, args)).toThrow(/name/);
+    } else {
+      expect(parseConnectorToolArgs(parameters, args)).toEqual(parseFindEmailsInput(args));
+    }
+  }
+});
+
+it("does not import remote patterns when projecting string bounds", () => {
+  const inputSchema = { type: "object", properties: { value: { type: "string", minLength: 0, maxLength: 4, pattern: "[" } } };
+  const parameters = parametersFor(tool("lookup", { inputSchema }));
+  expect(parameters.properties).toEqual({ value: { type: "string", minLength: 0, maxLength: 4 } });
 });
 
 // The effect class comes from the structured lists in core/action-approval.ts; a write no list

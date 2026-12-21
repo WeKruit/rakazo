@@ -327,5 +327,13 @@ export function jsonField(spec: unknown): ReturnType<typeof Type.String> {
     return Type.Array(jsonField(definition.items), arrayOptions) as never;
   }
   if (type === "object") return jsonSchemaParameters(definition, options) as never;
+  if (type === "string") {
+    const bounds: { minLength?: number; maxLength?: number } = {};
+    for (const key of ["minLength", "maxLength"] as const) {
+      const value = definition[key];
+      if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) bounds[key] = value;
+    }
+    return Type.String({ ...options, ...bounds });
+  }
   return Type.String(options);
 }
