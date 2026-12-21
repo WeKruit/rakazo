@@ -150,7 +150,7 @@ describe("run facts", () => {
           kind: "message",
           trigger: "routine",
           messageId: null,
-          payload: { text: "x", routineId: "r" },
+          payload: { text: "x", routineId: "r", scheduledFor: "2026-12-20T00:00:00Z" },
         },
         {
           id: "c",
@@ -177,7 +177,7 @@ describe("run facts", () => {
     );
     expect(facts.kinds).toEqual([
       "person",
-      "routine",
+      "scheduled_routine",
       "teammate_or_server",
       "card_answer",
       "job_result",
@@ -185,6 +185,27 @@ describe("run facts", () => {
     expect(runFactsText(facts)).toContain(
       "This run started from: the person's message; a scheduled routine; a teammate or the server, not the person; the person's answer to a card; a background job's result.",
     );
+  });
+
+  it("distinguishes Run now and legacy routines from a person using the same words", async () => {
+    const routine = { ...person("b"), trigger: "routine", messageId: null };
+    const payload = { ...routine.payload, routineId: "r" };
+    const deps = fakeDeps({ inputs: [
+      person("a"),
+      { ...routine, payload: { ...payload, runNow: true } },
+      { ...routine, id: "c", payload },
+    ] });
+    const facts = await loadRunFacts(deps, scope, prompt("a", "b", "c"), new AbortController().signal);
+    expect(runFactsText(facts)).toContain("the person's message; a manually started routine; a routine.");
+  });
+
+  it("retains the admitted source if the rest of the facts cannot be rendered", async () => {
+    const deps = fakeDeps({});
+    deps.roleState = async () => ({ count: 1n });
+    const input = { ...person("a"), trigger: "routine", messageId: null, payload: { routineId: "r", runNow: true } };
+    const message = await runFactsFor(deps, scope)(prompt("a"), new AbortController().signal, input);
+    expect(JSON.stringify(message)).toContain("This run started from: a manually started routine.");
+    expect(JSON.stringify(message)).toMatch(/could not be read/i);
   });
 
   it("reuses the durable input already admitted by the SDK only for its exact prompt", async () => {
@@ -598,7 +619,8 @@ describe("run facts", () => {
     deps.prisma.sessionInput.findMany = (async () => {
       throw new Error("database down");
     }) as never;
-    const message = await runFactsFor(deps, scope)(prompt("a"), new AbortController().signal);
+    const message = await runFactsFor(deps, scope)(prompt("a"), new AbortController().signal, person("b"));
+    expect(JSON.stringify(message)).not.toContain("This run started from:");
     expect(JSON.stringify(message)).toContain("could not be read");
     expect(JSON.stringify(message)).toContain("Current date and time:");
   });

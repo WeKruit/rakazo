@@ -21,6 +21,8 @@ export interface SessionInputPayload {
   materialRef?: string;
   /** The routine whose saved prompt this is. */
   routineId?: string;
+  /** An explicit Run now request, including one without a client nonce. */
+  runNow?: true;
   /** For a routine's scheduled wake: the occurrence it fired for (ISO time). */
   scheduledFor?: string;
   /** Model chosen by the sender (a routine or a native inbound sender). */

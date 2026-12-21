@@ -569,6 +569,7 @@ export async function runRoutineNow(
       botId: bot.id,
       prompt: routine.prompt,
       model,
+      runNow: true,
       ...(input.clientNonce ? { wakeKey: `routine-test:${input.clientNonce}` } : {}),
     });
   });

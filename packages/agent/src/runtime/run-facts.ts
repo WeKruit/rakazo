@@ -10,7 +10,7 @@ import {
 import type { PrismaClient } from "@rakazo/db"
 import type { RoleActivity } from "@rakazo/domain/mail";
 import { accountSpend } from "@rakazo/domain/billing"
-import { heldOpenQuestions, waitingCardBlocks } from "@rakazo/domain/conversations";
+import { heldOpenQuestions, waitingCardBlocks, type SessionInputPayload } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { formatCurrentTimeInstruction } from "@rakazo/adapters/modules/current-time";
 import { accountSendRoute } from "@rakazo/adapters/modules/instantly-senders";
@@ -27,7 +27,7 @@ import { senderNames } from "../tools/card-sender-names.js";
 // question about the dates, and the reply listed them (gate 5e7c736, lone-question-mark).
 
 /** Why the run started, from the input row's structured fields (never its words). */
-export type RunKind = "person" | "card_answer" | "routine" | "teammate_or_server" | "job_result";
+export type RunKind = "person" | "card_answer" | "routine" | "scheduled_routine" | "manual_routine" | "teammate_or_server" | "job_result";
 
 export interface RunFacts {
   kinds: RunKind[];
@@ -93,10 +93,13 @@ export interface RunInputFacts {
 }
 
 export function runKindOf(input: RunInputFacts): RunKind {
-  const payload = (input.payload ?? {}) as { internal?: unknown; routineId?: unknown };
+  const payload = (input.payload ?? {}) as Partial<SessionInputPayload>;
   if (input.kind === "cardAnswer") return "card_answer";
   if (input.kind === "followUp") return "job_result";
-  if (typeof payload.routineId === "string") return "routine";
+  if (typeof payload.routineId === "string") {
+    if (payload.runNow === true) return "manual_routine";
+    return typeof payload.scheduledFor === "string" && payload.scheduledFor ? "scheduled_routine" : "routine";
+  }
   if (payload.internal === true || !input.messageId) return "teammate_or_server";
   return "person";
 }
@@ -104,7 +107,9 @@ export function runKindOf(input: RunInputFacts): RunKind {
 const KIND_TEXT: Record<RunKind, string> = {
   person: "the person's message",
   card_answer: "the person's answer to a card",
-  routine: "a scheduled routine",
+  routine: "a routine",
+  scheduled_routine: "a scheduled routine",
+  manual_routine: "a manually started routine",
   teammate_or_server: "a teammate or the server, not the person",
   job_result: "a background job's result",
 };
@@ -386,6 +391,10 @@ function inputIdsOf(prompt: readonly AgentMessage[]): string[] {
   });
 }
 
+function matchesPrompt(ids: string[], input: RunInputFacts & { id: string }) {
+  return ids.length === 1 && ids[0] === input.id;
+}
+
 /** Reads the facts of a run whose prompt is these messages. */
 export async function loadRunFacts(
   deps: RunFactsDeps,
@@ -395,7 +404,7 @@ export async function loadRunFacts(
   admittedInput?: RunInputFacts & { id: string },
 ): Promise<RunFacts> {
   const inputIds = inputIdsOf(prompt);
-  const inputs = admittedInput && inputIds.length === 1 && inputIds[0] === admittedInput.id
+  const inputs = admittedInput && matchesPrompt(inputIds, admittedInput)
     ? [admittedInput]
     : inputIds.length
       ? await deps.prisma.sessionInput.findMany({
@@ -688,8 +697,10 @@ export function runFactsFor(deps: RunFactsDeps, scope: RunFactsScope) {
     signal: AbortSignal,
     admittedInput?: RunInputFacts & { id: string },
   ): Promise<AgentMessage | undefined> => {
+    let facts: RunFacts | undefined;
     try {
-      return runFactsMessage(await loadRunFacts(deps, scope, prompt, signal, admittedInput));
+      facts = await loadRunFacts(deps, scope, prompt, signal, admittedInput);
+      return runFactsMessage(facts);
     } catch (error) {
       signal.throwIfAborted();
       getLogger().warn("run_facts.load_failed", {
@@ -697,6 +708,9 @@ export function runFactsFor(deps: RunFactsDeps, scope: RunFactsScope) {
         botId: scope.botId,
         error: error instanceof Error ? error.message : String(error),
       });
+      const kinds = facts?.kinds ?? (admittedInput && matchesPrompt(inputIdsOf(prompt), admittedInput)
+        ? [runKindOf(admittedInput)] : []);
+      if (kinds.length) return runFactsMessage({ kinds, waitingCards: [], unread: ["other run facts"] });
       return {
         role: "user",
         content: [{ type: "text", text: unreadFacts(new Date()) }],
