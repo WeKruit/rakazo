@@ -1,5 +1,5 @@
 import { pendingRoundDirections } from "./recruiting-round-direction.js";
-import { rolePreferredCriteria } from "./recruiting-account-pool.js";
+import { preferredCriteriaForRevision, rolePreferredCriteria } from "./recruiting-account-pool.js";
 import { recruitingCriterionText } from "@rakazo/contracts";
 import type {
   ExaAssessmentEvidence,
@@ -24,6 +24,7 @@ import {
   hardRevision,
   roleHardRequirementsSnapshot,
   roleSearchRequirementsSnapshot,
+  roleSearchRevision,
   roleRequestProgress,
 } from "./recruiting-request-progress.js";
 import {
@@ -922,7 +923,7 @@ export async function historicalExaEvidence(
  * else their latest "not checked" mark. Optionally only the people named.
  */
 export async function readRecruitingAssessments(
-  db: Pick<PrismaClient, "recruitingAssessment" | "$queryRaw" | "recruitingRole">,
+  db: Pick<PrismaClient, "recruitingAssessment" | "$queryRaw">,
   roleId: string,
   candidateKeys?: readonly string[],
 ): Promise<Map<string, PersonAssessment>> {
@@ -931,7 +932,7 @@ export async function readRecruitingAssessments(
 
 /** Both report fields and current evidence come from the same batched read for these people. */
 export async function readRecruitingAssessmentPage(
-  db: Pick<PrismaClient, "recruitingAssessment" | "$queryRaw" | "recruitingRole">,
+  db: Pick<PrismaClient, "recruitingAssessment" | "$queryRaw">,
   roleId: string,
   candidateKeys?: readonly string[],
 ) {
@@ -951,11 +952,8 @@ export async function readRecruitingAssessmentPage(
       locationTag: true,
     },
   });
-  const current = rows.some((row) => row.exaEvidence)
-    ? await roleHardRequirementsSnapshot(db, { roleId })
-    : null;
-  const preferred = rows.some(row => (row.exaEvidence as ExaAssessmentEvidence | null)?.preferredCriteria?.length)
-    ? await rolePreferredCriteria(db, roleId) : [];
+  const current = rows.some(row => row.exaEvidence) ? await roleSearchRevision(db, { roleId }) : null;
+  const preferred = preferredCriteriaForRevision(current?.criteria, current?.preferences);
   const replayed = await historicalExaEvidence(
     db,
     rows
