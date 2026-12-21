@@ -1333,6 +1333,21 @@ describe("recruiting.roleCandidates contract", () => {
 });
 
 describe("recruiting brief drafts", () => {
+  it("keeps search filters within the quick search objective even with a long preference", () => {
+    const brief = contracts.recruitingSearchBriefMarkdown({
+      criteria: [],
+      preferences: ["Remote experience ".repeat(300)],
+      brief: {
+        fields: [],
+        searchFilters: [
+          { id: "location", mode: "include", statement: "Based in the US", origin: "jd", sourceRefIds: [] },
+        ],
+      },
+    });
+    expect(brief.slice(0, 4096)).toContain("include: Based in the US");
+    expect(brief).toContain("Remote experience");
+  });
+
   const field = {
     key: "location",
     value: "Atlanta",
