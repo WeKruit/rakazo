@@ -231,10 +231,10 @@ async function testEmailCard(
     input.route.resourceId,
     roleId,
   );
-  const card = async (from?: string, campaign?: Record<string, unknown>, person?: Person) => {
+  const card = async (from?: string, campaign?: Record<string, unknown>, person?: Person, senderId?: string) => {
     if (!from) throw new Error("This role has no confirmed default sending mailbox. Nothing was sent.");
     const emails = composeTestEmails({ campaign, binding, person, steps: args.steps, drafts: args.drafts });
-    const request = testEmailRequest(input.args, from, emails);
+    const request = testEmailRequest({ ...args, role_id: roleId }, from, emails, senderId);
     const fromName = await sendingAddressName(input.prisma, input.context, from);
     return { request, display: { instantlyTest: testEmailDisplay(request, fromName) } };
   };
@@ -251,11 +251,12 @@ async function testEmailCard(
         spaceId: input.context.spaceId,
         mcpServerId: input.route.resourceId,
       },
-      select: { email: true, defaultAt: true },
+      select: { id: true, email: true, defaultAt: true },
       orderBy: { defaultAt: { sort: "desc", nulls: "last" } },
       take: 2,
     });
-    return card((senders.length === 1 ? senders[0] : senders.find((sender) => sender.defaultAt))?.email);
+    const sender = senders.length === 1 ? senders[0] : senders.find((entry) => entry.defaultAt);
+    return card(sender?.email, undefined, undefined, sender?.id);
   }
   if (!binding)
     throw new Error("This role has no saved campaign for its emails or sample recipients. Nothing was sent.");

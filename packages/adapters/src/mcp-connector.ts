@@ -92,7 +92,7 @@ import {
   runInstantlyWrite,
   SERVICE_ONLY_INSTANTLY_WRITES,
 } from "./instantly-native-writes.js";
-import { TestEmailDispatchError } from "./instantly-test-email.js";
+import { requireTestEmailScope, TestEmailDispatchError } from "./instantly-test-email.js";
 import type { InstantlyEmail } from "./instantly-reply.js";
 import {
   accountOwnsEmail,
@@ -2259,6 +2259,7 @@ export class McpConnector implements ConnectorProvider {
         "native_instantly_reply_to_email",
       ].includes(call.route!.toolName);
       const rest = instantlyRest(safeFetch, credential.key, context.signal);
+      const testEmail = call.route!.toolName === "native_instantly_send_test_email";
       const assertScope = async () => {
         await context.reauthorize?.();
         if (scopedEmailOperation)
@@ -2272,6 +2273,8 @@ export class McpConnector implements ConnectorProvider {
         const current = await this.authorizeInstantlyRest(call, context, redactions);
         if (current.secretId !== credential.secretId || current.digest !== credential.digest)
           throw new IsolationError();
+        if (testEmail)
+          await requireTestEmailScope(this.prisma, context, current.server.id, sharedInstantlyAccount(current.server), call.args);
       };
       if (scopedEmailOperation) await assertScope();
       const apiUrl = this.options.apiUrl;
@@ -2301,7 +2304,7 @@ export class McpConnector implements ConnectorProvider {
         async (method, path, body) => {
           if (method !== "GET") {
             await assertScope().catch(async (error: unknown) => {
-              if (method !== "POST" || path !== "/dfy-email-account-orders") throw error;
+              if (!testEmail && (method !== "POST" || path !== "/dfy-email-account-orders")) throw error;
               const { RefusedBeforeSending } = await import("./send-outcome.js");
               throw new RefusedBeforeSending(error);
             });

@@ -43,7 +43,11 @@ const TestEmail = z.strictObject({
 /** What the card confirms: the tool's input with the exact emails it showed and the sender. */
 const testRequest = () =>
   SendTestEmailInput.extend({
-    test: z.strictObject({ from: Email, emails: z.array(TestEmail).min(1).max(10) }),
+    test: z.strictObject({
+      from: Email,
+      senderId: z.string().min(1).optional(),
+      emails: z.array(TestEmail).min(1).max(10),
+    }),
   });
 type TestRequest = z.output<ReturnType<typeof testRequest>>;
 
@@ -290,6 +294,41 @@ export class TestEmailDispatchError extends Error {
   }
 }
 
+/** Recheck after the live mailbox read and between steps. A new default never changes the card. */
+export async function requireTestEmailScope(
+  prisma: Pick<PrismaClient, "run" | "recruitingSendingMailbox">,
+  context: { userId: string; spaceId: string; runId?: string },
+  mcpServerId: string,
+  shared: boolean,
+  args: unknown,
+) {
+  const { role_id, test } = confirmedTestRequest(args);
+  const owner = { userId: context.userId, spaceId: context.spaceId };
+  if (role_id) {
+    const run = context.runId && await prisma.run.findFirst({
+      where: {
+        id: context.runId,
+        ...owner,
+        thread: { activeRecruitingRole: { id: role_id, ...owner, archivedAt: null } },
+      },
+      select: { id: true },
+    });
+    if (!run) throw new IsolationError("The approved role is no longer active in this conversation.");
+  }
+  // A private campaign can use its connected mailbox without an account sender record.
+  if (!shared && !test.senderId) return;
+  const sender = await prisma.recruitingSendingMailbox.findFirst({
+    where: {
+      ...owner,
+      mcpServerId,
+      email: { equals: test.from, mode: "insensitive" },
+      ...(test.senderId ? { id: test.senderId } : {}),
+    },
+    select: { id: true },
+  });
+  if (!sender) throw new IsolationError("The approved sending mailbox is no longer assigned to this account.");
+}
+
 /** Sends the confirmed test emails, one provider test send each, from the role's mailbox. */
 export async function sendTestEmails(
   rest: InstantlyRest,
@@ -328,10 +367,11 @@ export function testEmailRequest(
   args: Record<string, unknown>,
   from: string,
   emails: z.output<typeof TestEmail>[],
+  senderId?: string,
 ) {
   const input = SendTestEmailInput.parse(args);
   requireInternalRecipients(input.to);
-  return testRequest().parse({ ...input, test: { from, emails } });
+  return testRequest().parse({ ...input, test: { from, emails, ...(senderId ? { senderId } : {}) } });
 }
 
 export type InstantlyEmailChangeDisplay = {

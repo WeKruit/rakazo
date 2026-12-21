@@ -3,6 +3,7 @@ import { IsolationError } from "@rakazo/db";
 import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support";
 import { InstantlyEmulator } from "@rakazo/providers/instantly";
 import { prepareSendCard } from "./send-cards.js";
+import { createInstantlyMailboxFixture, logicalHref, threadHistoryRoute } from "./testing/mcp-connector-fixture.js";
 import { requireActiveSendingMailbox } from "./instantly-senders.js";
 import { GmailSendInput } from "./gmail-send.js";
 import { campaignFieldRefusal } from "./campaign-send-card.js";
@@ -41,7 +42,7 @@ it("prepares a complete test draft without a campaign, mailbox setup or lead loo
   const from = "team@example.test";
   senders.seed({ ...owner, email: from, displayName: "Team" });
   const ready = await card();
-  expect(ready?.request).toMatchObject({ test: { from, emails: [{ subject: "[Test] Hello" }] } });
+  expect(ready?.request).toMatchObject({ role_id: "role", test: { from, senderId: expect.any(String), emails: [{ subject: "[Test] Hello" }] } });
   expect(ready?.display?.instantlyTest).toMatchObject({ from, fromName: "Team", emails: [{ body: drafts[0]!.body }] });
   const mail = new InstantlyEmulator([{ email: from }]);
   const rest = instantlyRest((url, init) => mail.fetch(url, init), "test", new AbortController().signal);
@@ -61,6 +62,72 @@ it("prepares a complete test draft without a campaign, mailbox setup or lead loo
   expect((await card())?.display?.instantlyTest?.from).toBe(from);
   await expect(card({ drafts, role_id: "role" }, null)).rejects.toThrow(/conversation/);
   expect(execute).not.toHaveBeenCalled();
+});
+
+it.each(["shared", "private"])("rechecks the approved sender and role before every %s test POST", async (connection) => {
+  const f = createInstantlyMailboxFixture();
+  vi.stubEnv("INSTANTLY_API_KEY", connection === "shared" ? f.state.key : "");
+  try {
+    const owner = { userId: f.context.userId, spaceId: f.context.spaceId, mcpServerId: f.server.id };
+    const route = { ...threadHistoryRoute, toolName: "native_instantly_send_test_email" };
+    const context = { ...f.context, operationId: "run", runId: "run", traceId: "trace" };
+    for (const change of ["revoked", "replaced", "other-role", "archive", "after-first", "default", "bound"]) {
+      const from = "team@example.test";
+      const to = "reader@example.test";
+      const mail = new InstantlyEmulator([{ email: from }]);
+      const senders = fakeSendingMailboxes();
+      const roles = fakeRoleCampaigns();
+      if (change === "bound")
+        roles.seed(`instantly-role-campaign:${f.server.id}:role`, { campaignId: "campaign", eaccount: from }, owner);
+      if (change !== "bound" || connection === "shared")
+        senders.seed({ ...owner, id: "approved", email: from, displayName: "Team" });
+      let active = "role";
+      let archived = false;
+      Object.assign(f.prisma, {
+        recruitingSendingMailbox: senders.delegate,
+        recruitingRoleCampaign: roles.delegate,
+        sendingMailboxAssignment: { findFirst: async () => null },
+        $queryRaw: async () => [],
+        run: {
+          findFirst: vi.fn(async ({ where }) => {
+            const role = where.thread.activeRecruitingRole;
+            return role.id === active && !(archived && role.archivedAt === null) ? { id: context.runId } : null;
+          }),
+        },
+      });
+      const prepared = await prepareSendCard({
+        prisma: f.prisma as never, connector: f.connector, context, threadId: "thread", roleId: "role",
+        executionId: "review", route, args: { to: [to], drafts: ["One", "Two"].map(subject => ({ subject, body: "Hi" })) },
+      });
+      f.rest.mockImplementation(async (input, init) => {
+        const response = await mail.fetch(new URL(logicalHref(input, init)), init);
+        if (change === "other-role") active = "another-role";
+        if (change === "archive") archived = true;
+        if (change === "revoked" || (change === "after-first" && mail.recipientMailbox(to).length)) senders.rows.length = 0;
+        if (change === "replaced") senders.rows[0]!.id = "unrelated";
+        if (change === "default" && senders.rows.length === 1)
+          senders.seed({ ...owner, email: "new@example.test", defaultAt: new Date() });
+        return response;
+      });
+      const [result] = await f.collect(prepared!.request, route, context);
+      const accepted = change === "bound" || change === "default" ? 2 : change === "after-first" ? 1 : 0;
+      expect(mail.recipientMailbox(to).map((row) => row.from), change).toEqual(Array(accepted).fill(from));
+      if (accepted < 2) {
+        const steps = [{ step: 1 }, { step: 2 }];
+        expect(result).toMatchObject({
+          type: "result",
+          data: {
+            error: expect.any(String),
+            structuredContent: { result: { sent: steps.slice(0, accepted), unknown: [], notSent: steps.slice(accepted) } },
+          },
+        });
+      }
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    await f.connector.close();
+  }
 });
 
 it("checks the exact confirmed sender before the first test step", async () => {
