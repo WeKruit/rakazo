@@ -162,34 +162,6 @@ function keyedVariants(schema: Record<string, unknown>, args: Record<string, unk
   }) as Record<string, unknown>[];
 }
 
-type Variant = { properties?: Record<string, { const?: unknown; enum?: unknown[] }> } | null;
-const fixedValues = (variant: Record<string, unknown>) =>
-  Object.fromEntries(
-    Object.entries((variant as Variant)?.properties ?? {})
-      .filter(([, field]) => field && "const" in field)
-      .map(([key, field]) => [key, field.const]),
-  );
-/** Variants whose fixed keys the call either matches or leaves out, and whose operation fits it. */
-function variantsAcceptingCall(schema: Record<string, unknown>, args: Record<string, unknown>) {
-  const variants = schema.oneOf ?? schema.anyOf;
-  if (!Array.isArray(variants)) return [];
-  return variants.filter((variant: Variant) => {
-    const properties = variant?.properties ?? {};
-    const fixed = Object.entries(properties).filter(([, field]) => field && "const" in field);
-    const operation = properties.operation;
-    const operationFits =
-      args.operation === undefined ||
-      (operation !== undefined &&
-        ("const" in operation ? operation.const === args.operation : operation.enum?.includes(args.operation) === true));
-    return (
-      fixed.length > 0 &&
-      operationFits &&
-      fixed.some(([key]) => !(key in args)) &&
-      fixed.every(([key, field]) => !(key in args) || args[key] === field.const)
-    );
-  }) as Record<string, unknown>[];
-}
-
 // Zod summarizes failed union branches as "Invalid input". Return the declared field shape
 // at that path so an agent can correct the call without guessing its nested argument names.
 function toolArgumentDiagnostic(error: z.ZodError, schema: Record<string, unknown>, root: Record<string, unknown>) {
@@ -241,32 +213,23 @@ export function parseConnectorToolArgs(
   )
     parsed = schema.safeParse(withoutKeys(args, parsed.error.issues));
   if (!parsed.success) {
-    // Diagnostics must not preempt the union-key inference below (e.g. an omitted target).
-    const match = operationParameterVariants(inputSchema).filter(item =>
-      item.name === args.operation && item.variant.additionalProperties === false &&
-      Object.keys(fixedValues(item.variant)).every(key => key in args),
-    );
+    // An explicit operation can identify its target (e.g. pass → candidate).
+    // Other constants may be decisions or consent, never defaults.
+    const match = operationParameterVariants(inputSchema).filter(item => item.name === args.operation);
     if (match.length === 1) {
       const { signature, variant } = match[0]!;
-      const selected = z.fromJSONSchema({ ...variant, $defs: inputSchema.$defs } as never).safeParse(args);
-      if (!selected.success)
-        throw new Error(`Expected ${signature}. ${toolArgumentDiagnostic(selected.error, variant, inputSchema)}`);
-    }
-    // A union keyed by another field (a const such as target): the variant the call names says
-    // which of its fields failed, where the union alone only reports "Invalid input".
-    let keyed = keyedVariants(inputSchema, args);
-    // A union key the call left out that only one variant can have (its operation names the
-    // variant) is filled in, never a refused call (prod 12-19: "Drop those four" came back
-    // "Invalid input" for a missing target:"candidate" and the recruiter's drop was never saved).
-    if (!keyed.length) {
-      const fitting = variantsAcceptingCall(inputSchema, args);
-      if (fitting.length === 1) {
-        const filled = { ...fixedValues(fitting[0]!), ...args };
-        const retried = z.fromJSONSchema({ ...fitting[0], $defs: inputSchema.$defs } as never).safeParse(filled);
+      const target = variant.properties?.target?.const;
+      if (!("target" in args) && variant.required?.includes("target") && typeof target === "string") {
+        const retried = schema.safeParse({ ...args, target });
         if (retried.success) return retried.data as Record<string, unknown>;
-        keyed = fitting;
+      }
+      if (variant.additionalProperties === false) {
+        const selected = z.fromJSONSchema({ ...variant, $defs: inputSchema.$defs } as never).safeParse(args);
+        if (!selected.success)
+          throw new Error(`Expected ${signature}. ${toolArgumentDiagnostic(selected.error, variant, inputSchema)}`);
       }
     }
+    const keyed = keyedVariants(inputSchema, args);
     if (keyed.length === 1) {
       const selected = z.fromJSONSchema({ ...keyed[0], $defs: inputSchema.$defs } as never).safeParse(args);
       if (!selected.success)

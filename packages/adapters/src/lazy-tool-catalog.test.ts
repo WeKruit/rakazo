@@ -102,7 +102,19 @@ it("accepts a call that left out a union key only one variant can have", () => {
     candidateRevisions: [{ candidateKey: "linkedin:/in/a", expectedRevision: 0 }],
     expectedRoleRevision: 1,
   };
-  expect(parseConnectorToolArgs(schema, pass)).toMatchObject({ target: "candidate", operation: "pass" });
+  for (const operation of ["pass", "hold", "resume", "review"]) {
+    expect(parseConnectorToolArgs(schema, { ...pass, operation })).toEqual({ ...pass, operation, target: "candidate" });
+  }
+  expect(() => parseConnectorToolArgs(schema, { ...pass, target: "round" })).toThrow();
+  expect(() => parseConnectorToolArgs(schema, { target: "role", intent: pass.intent })).toThrow();
+});
+
+it("does not infer consent from an operation", () => {
+  const schema = { anyOf: [{
+    type: "object", properties: { operation: { const: "send" }, confirmed: { const: true } },
+    required: ["operation", "confirmed"], additionalProperties: false,
+  }] };
+  expect(() => parseConnectorToolArgs(schema, { operation: "send" })).toThrow();
 });
 
 function tools(count: number, group = "source"): ConnectorTool[] {

@@ -46,6 +46,7 @@ describe("tool snapshot", () => {
       target: "candidate", candidateKeys: ["candidate-1"], removeFromRole: true,
       intent: { basis: "direct", quote: "Take them off" },
     };
+    expect(() => parseConnectorToolArgs(schema, args)).toThrow();
     expect(parseConnectorToolArgs(schema, { ...args, operation: "pass" })).toMatchObject(args);
     for (const operation of ["review", "hold", "resume"]) {
       expect.soft(() => parseConnectorToolArgs(schema, { ...args, operation }), operation).toThrow();
