@@ -688,35 +688,55 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 2 });
     await qualify(scope.roleId, "a");
     await show(["a", "b", ...Array.from({ length: 8 }, (_, i) => `pending-${i}`)]);
-    expect(await roleRequestProgress(prisma, scope)).toMatchObject({ counted: 1, remaining: 1 });
-    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("acceptance");
+    // The first ten are shown and the review is recorded. It is not a search precondition
+    // (P6, maintainer 2026-12-19): the gate asks only for the place still open.
+    expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+      counted: 1,
+      remaining: 1,
+      awaitingFirstTenReview: true,
+    });
+    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({
+      requestId: req.requestId,
+      counted: 1,
+      remaining: 1,
+      maxPeople: 1,
+      target: 2,
+      stopped: false,
+    });
     await approved();
     expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 1, maxPeople: 1 });
     await qualify(scope.roleId, "b");
     expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 0 });
+    // Each "2 more" is its own request. The target is the role total: everyone who
+    // already counts, plus the new ask. a and b stay one count.
     const second = await target(role, 2, 2);
-    expect(second).toMatchObject({ counted: 0, target: 2 });
+    expect(second).toMatchObject({ counted: 2, remaining: 2, target: 4 });
     expect(second.requestId).not.toBe(req.requestId);
-    // A legacy repeated presentation cannot contribute twice.
+    // Showing b again cannot contribute a second time; c counts once.
     await show(["b", "c"]);
     await qualify(scope.roleId, "c");
     expect(await target(role, 2, 2)).toMatchObject({
       requestId: second.requestId,
-      counted: 1,
+      counted: 3,
       remaining: 1,
+      target: 4,
     });
     const third = await target(role, 3, 2);
     expect(third.requestId).not.toBe(second.requestId);
+    expect(third.requestId).not.toBe(req.requestId);
     await show(["d", "e"]);
     await qualify(scope.roleId, "d");
     await prisma.recruitingCandidate.update({
       where: { roleId_candidateKey: { roleId: scope.roleId, candidateKey: "d" } },
       data: { verdict: { fit: "not_fit" } },
     });
+    // d is ruled out and e has no evidence, so the earlier three still count once
+    // and the two newly asked places stay open.
     expect(await roleRequestProgress(prisma, scope)).toMatchObject({
       requestId: third.requestId,
-      counted: 0,
+      counted: 3,
       remaining: 2,
+      target: 5,
     });
     await stopRoleDiscovery(prisma, { ...actor, threadId: role.threadId });
     await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("stopped");
@@ -765,19 +785,33 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       counted: 0,
       remaining: null,
     });
-    // No unaffiliated stock was already attributed to a request. The first request takes all of
-    // it, beyond its number too (recruiter 12-09: people found beyond N are posted and count).
+    // Nothing was credited before a human request. The person already shown counts in the
+    // role total. The two verified people not yet shown are credited once, past the asked
+    // number, and count toward the target before a chat list presents them (P5; user 12-19).
+    // Stored `counted` keeps the presented person; the other two stay verifiedAwaitingPresentation.
     const first = await target(role, 1, 1);
-    expect(first).toMatchObject({ counted: 0, remaining: 0, verifiedAwaitingPresentation: 2 });
+    expect(first).toMatchObject({
+      counted: 1,
+      remaining: 0,
+      target: 1,
+      verifiedAwaitingPresentation: 2,
+    });
+    // "1 more" is everyone who counts now plus one. Credits follow that single role total.
     const second = await target(role, 2, 1);
-    expect(second).toMatchObject({ counted: 0, remaining: 1 });
+    expect(second).toMatchObject({
+      counted: 1,
+      remaining: 1,
+      target: 4,
+      verifiedAwaitingPresentation: 2,
+    });
+    expect(second.requestId).not.toBe(first.requestId);
     const owners = () => prisma.$queryRaw<
       { candidateKey: string; creditedRequestId: string }[]
     >`SELECT "candidateKey","creditedRequestId" FROM recruiting_candidates
       WHERE "roleId"=${role.roleId} AND "creditedRequestId" IS NOT NULL ORDER BY "candidateKey"`;
     expect(await owners()).toEqual([
-      { candidateKey: "free-a", creditedRequestId: first.requestId },
-      { candidateKey: "free-b", creditedRequestId: first.requestId },
+      { candidateKey: "free-a", creditedRequestId: second.requestId },
+      { candidateKey: "free-b", creditedRequestId: second.requestId },
     ]);
     const previousSettings = await prisma.deploymentSettings.findUnique({
       where: { id: "default" },
@@ -812,9 +846,9 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       for (const result of [a, b]) {
         expect(result).toMatchObject({
           requestId: third.requestId,
-          counted: 0,
+          counted: 1,
           remaining: 0,
-          verifiedAwaitingPresentation: 1,
+          verifiedAwaitingPresentation: 3,
         });
         expect(result.limit).toBeUndefined();
       }
@@ -855,7 +889,14 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
         where: { roleId_candidateKey: { roleId: role.roleId, candidateKey: "waiting" } },
         data: { verdict: Prisma.DbNull },
       });
-      expect(await roleRequestProgress(prisma, scope)).toMatchObject({ remaining: 1 });
+      // The new hard requirement drops everyone whose saved evidence does not cover it,
+      // so the role total is open again.
+      expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+        requestId: third.requestId,
+        counted: 0,
+        remaining: 4,
+        limit: "account",
+      });
       const url = "https://evidence.example.test/maintainer";
       await qualify(role.roleId, "waiting", 2, [
         {
@@ -866,9 +907,11 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
           sources: [{ url, scope: "finding" }],
         },
       ]);
-      // Old receipts keep their evidence. Recording an unchanged requirement's ordinary
-      // verification method should reuse it without a new provider call or assessment.
-      expect(await roleRequestProgress(prisma, scope)).toMatchObject({ remaining: 1 });
+      // A confirmed finding with no recorded verification method does not count yet.
+      expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+        remaining: 4,
+        limit: "account",
+      });
       const classified = await prisma.recruitingRoleRevision.create({
         data: {
           roleId: role.roleId,
@@ -893,9 +936,11 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
         data: { currentRevisionId: classified.id, revision: 3 },
       });
       expect((await roleHardRequirementsSnapshot(prisma, scope)).revision).toBe(2);
+      // The same receipt now counts, before any chat list shows the person.
       expect(await roleRequestProgress(prisma, scope)).toMatchObject({
         requestId: third.requestId,
-        remaining: 0,
+        counted: 0,
+        remaining: 3,
         verifiedAwaitingPresentation: 1,
       });
       expect(await owners()).toHaveLength(3);
