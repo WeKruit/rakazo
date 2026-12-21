@@ -606,11 +606,6 @@ async function runClaudeQuery(
         const input = next.uuid ? submitted.get(next.uuid) : undefined;
         previewPrompt = endpoint.recruiting && isRecruiterMessage(input) && !input?.payload.answeredCardId
           ? next.uuid : undefined;
-        // A forwarded recruiter message steers the role just like one typed there.
-        if (next.uuid && submitted.get(next.uuid)?.trigger === "user") {
-          postedAtStop.clear();
-          stoppedDraft = undefined;
-        }
         yield next;
         if (next.uuid) {
           inputWritten.get(next.uuid)?.();
@@ -745,9 +740,17 @@ async function runClaudeQuery(
     };
     // The SDK may pull the next prompt before consuming it. Its first frame names
     // the opening batch. Later steers can reach the native journal between tool rounds.
+    const acceptedPrompt = (current: Run, id: string) => current.promptIds?.has(id) ?? id === current.input?.id;
+    // The SDK can prefetch the next turn. Only a newly consumed steer supersedes a stopped answer.
+    const clearSupersededAnswer = (current: Run, ids: readonly string[]) => {
+      if (ids.some(id => !acceptedPrompt(current, id) && submitted.get(id)?.trigger === "user")) {
+        postedAtStop.clear();
+        stoppedDraft = undefined;
+      }
+    };
     const turnPrompts = async (current: Run) => {
       const prompts = [...submitted.values()];
-      const accepted = (input: Input) => current.promptIds?.has(input.id) ?? input.id === current.input?.id;
+      const accepted = (input: Input) => acceptedPrompt(current, input.id);
       const recorded = await inTranscript(prompts.filter(input => !accepted(input)));
       return prompts.filter(input => accepted(input) || recorded.includes(input));
     };
@@ -2101,6 +2104,7 @@ async function runClaudeQuery(
           m.session_id === endpoint.nativeSessionId && !m.parent_tool_use_id) {
           const ids = promptIds(m);
           if (ids.length) {
+            clearSupersededAnswer(run, ids);
             run.promptIds ??= new Set();
             for (const uuid of ids) run.promptIds.add(uuid);
           }
@@ -2363,6 +2367,7 @@ async function runClaudeQuery(
         // A missing filing is a fact the Stop hook already gave the role; the answer still goes out.
         if (mailProgress?.error)
           getLogger().warn("recruiting.mail.disposition_missing", { runId: id, error: mailProgress.error.message });
+        clearSupersededAnswer(run, consumed);
         const stoppedEntry = m.subtype === "success" ? postedAtStop.get(m.result) : undefined;
         const answerId = stoppedEntry ??
           (m.subtype === "success" && lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid);

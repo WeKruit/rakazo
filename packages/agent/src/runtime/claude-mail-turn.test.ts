@@ -681,19 +681,20 @@ it("posts a reply shown before a backgrounded continuation once when the termina
   expect(native.post.mock.calls.filter((call) => call[1] === reply)).toHaveLength(1);
 });
 
-it("drops a stopped draft when a new recruiter message steers the silent continuation", async () => {
+it.each([true, false])("keeps a stopped draft unless the silent continuation consumed the steer (consumed=%s)", async (consumed) => {
   native.openRequest.mockResolvedValueOnce("Two remaining.");
   const input = { ...human, id: "role-copy", messageId: "role-copy", payload: { text: "向候选人确认", forwarded: true } };
   const steer = { ...human, id: "steer", messageId: "second", payload: { text: "Stop, use another template" } };
   await worker([input, steer], async function* (stop, next) {
     const id = await next();
-    yield { type: "assistant", uuid: "draft", message: { content: [{ type: "text", text: "Stale draft." }] } };
+    yield { type: "assistant", session_id: "native", user_message_uuids: [id], uuid: "draft", message: { content: [{ type: "text", text: "Draft." }] } };
     expect(await stop()).toMatchObject({ decision: "block" });
     const second = await next();
     yield { type: "assistant", uuid: "silent", message: { content: [{ type: "text", text: "NO_RESPONSE" }] } };
-    yield { ...success(id), result: "NO_RESPONSE", user_message_uuids: [id, second] };
+    yield { ...success(id), result: "NO_RESPONSE", user_message_uuids: consumed ? [id, second] : [id] };
+    if (!consumed) yield success(second);
   });
-  expect(native.post.mock.calls.map((call) => call[1])).not.toContain("Stale draft.");
+  expect(native.post.mock.calls.map((call) => call[1])).toEqual(consumed ? [] : ["Draft.", "Done"]);
 });
 
 // open-zh 12-20: the continuation wrote no new reply, so the result carried the same
@@ -715,6 +716,7 @@ it("posts a reply given before a Stop-hook continuation once, when the result re
 // A projection is persisted once per message UUID, including across reconnects.
 it.each([
   ["an echo", "Searching for two more.", false, ["first"]],
+  ["a prefetched request", "Searching for two more.", "prefetched", ["first", "later"]],
   ["changed progress", "One more found.", false, ["first", "next"]],
   ["the same answer to a new steer", "Searching for two more.", "typed", ["first", "next"]],
   ["the same answer to a forwarded steer", "Searching for two more.", "forwarded", ["first", "next"]],
@@ -730,10 +732,12 @@ it.each([
     yield { type: "assistant", uuid: "first", message: { id: "r1", content: [{ type: "text", text: "Searching for two more." }] } };
     yield { type: "user", message: { content: [] } };
     expect(await stop()).toMatchObject({ decision: "block" });
-    const consumed = steer ? [id, await next()] : [id];
-    yield { type: "assistant", uuid: "next", message: { id: "r2", content: [{ type: "text", text }] } };
+    const second = steer ? await next() : undefined;
+    const consumed = second && steer !== "prefetched" ? [id, second] : [id];
+    yield { type: "assistant", session_id: "native", user_message_uuids: consumed, uuid: "next", message: { id: "r2", content: [{ type: "text", text }] } };
     await stop({ stop_hook_active: true });
     yield { ...success(id), result: text, user_message_uuids: consumed };
+    if (second && steer === "prefetched") yield { ...success(second), uuid: "later" };
   });
   expect([...new Set(native.post.mock.calls.map((call) => call[2]))]).toEqual(entries);
 });
