@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   armSendingMailboxWait,
   SENDING_MAILBOX_POLL_MS,
+  sendingMailboxUnclearPrompt,
   waitForSendingMailbox,
 } from "./sending-mailbox-wait.js";
 
@@ -16,7 +17,15 @@ const payload = {
   since: new Date(now - 60_000).toISOString(),
 };
 
-function fixture(options: { usable?: boolean; woken?: boolean; member?: boolean } = {}) {
+function fixture(
+  options: {
+    usable?: boolean;
+    woken?: boolean;
+    member?: boolean;
+    unclear?: boolean;
+    senderEmail?: string;
+  } = {},
+) {
   const submitted: Array<{ kind: string; payload: { text: string; wakeKey?: string } }> = [];
   const tx = {
     thread: { updateMany: vi.fn(async () => ({ count: 1 })) },
@@ -54,12 +63,22 @@ function fixture(options: { usable?: boolean; woken?: boolean; member?: boolean 
   const connector = {
     async *execute(call: { tool: string; args: unknown }, context: { botId?: string }) {
       calls.push({ ...call, context });
+      if (options.unclear) {
+        yield { type: "error" as const, message: "provider status unavailable" };
+        return;
+      }
       yield {
         type: "result" as const,
         data: {
           structuredContent: {
             result: {
-              senders: [{ email, usable: options.usable ?? false, state: "provisioning" }],
+              senders: [
+                {
+                  email: options.senderEmail ?? email,
+                  usable: options.usable ?? false,
+                  state: "provisioning",
+                },
+              ],
             },
           },
         },
@@ -78,6 +97,7 @@ function fixture(options: { usable?: boolean; woken?: boolean; member?: boolean 
     events,
     calls,
     submitted,
+    tx,
   };
 }
 
@@ -156,5 +176,82 @@ describe("sending mailbox wait", () => {
       expect(f.submitted).toEqual([]);
       expect(f.jobs.enqueue).not.toHaveBeenCalled();
     }
+  });
+
+  it("wakes the originating conversation when a newly provisioned address is active", async () => {
+    const f = fixture({ usable: true, senderEmail: "Outreach@product.test" });
+    f.prisma.thread.findUnique.mockImplementation((async (query: { where: { id: string } }) => ({
+      id: query.where.id,
+      spaceId: "space",
+      userId: "user",
+      botId: null,
+      groupId: "group",
+    })) as never);
+    await waitForSendingMailbox(
+      f.deps,
+      {
+        ...payload,
+        threadId: "worker-thread",
+        originThreadId: "origin-thread",
+        originBotId: "kruit",
+        provisioned: true,
+      },
+      now,
+    );
+    expect(f.tx.thread.updateMany).toHaveBeenCalledWith({
+      where: { id: "origin-thread", spaceId: "space" },
+      data: { nextEventSeq: { increment: 0 } },
+    });
+    expect(f.submitted[0]?.payload.wakeKey).toBe(`sending-mailbox:${email}:active`);
+    expect(f.calls.every((call) => call.tool === "native_instantly_ensure_sender")).toBe(true);
+  });
+
+  it("arms a wait for a newly provisioned address, not only an inactive send", async () => {
+    const f = fixture();
+    await armSendingMailboxWait(
+      f.deps,
+      { spaceId: "space", userId: "user", botId: "kruit", runId: "run-1" },
+      "mail",
+      email,
+      now,
+      { provisioned: true, originThreadId: "origin-thread", originBotId: "kruit" },
+    );
+    expect(f.jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          provisioned: true,
+          originThreadId: "origin-thread",
+          originBotId: "kruit",
+        }),
+      }),
+    );
+  });
+
+  it("surfaces an unclear mailbox and does not send again", async () => {
+    const f = fixture({ unclear: true });
+    await waitForSendingMailbox(f.deps, payload, now);
+    expect(f.submitted).toEqual([
+      {
+        kind: "followUp",
+        payload: expect.objectContaining({
+          text: sendingMailboxUnclearPrompt(email),
+          wakeKey: `sending-mailbox:${email}:unconfirmed`,
+        }),
+      },
+    ]);
+    expect(f.jobs.enqueue).toHaveBeenCalledTimes(1);
+    expect(f.jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "sending_mailbox.wait" }),
+    );
+    expect(f.calls).toEqual([
+      expect.objectContaining({
+        tool: "native_instantly_ensure_sender",
+        args: { operation: "read" },
+      }),
+    ]);
+    const again = fixture({ unclear: true, woken: true });
+    await waitForSendingMailbox(again.deps, payload, now);
+    expect(again.submitted).toEqual([]);
+    expect(again.events.wakeSessions).not.toHaveBeenCalled();
   });
 });

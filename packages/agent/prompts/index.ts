@@ -266,6 +266,9 @@ export function userTurnInstructions(parts: {
 }): (string | undefined)[] {
   return [
     parts.recruitingSharedInstructions,
+    parts.recruitingSharedInstructions
+      ? "Page numbers and which page is open come from a tool read. Never reply that you cannot see the recruiter's screen. Report a returned background result; use NO_RESPONSE only when it adds nothing new."
+      : undefined,
     parts.botInstructions,
     toolUsageLine(parts),
     parts.taskCatalogInstruction,

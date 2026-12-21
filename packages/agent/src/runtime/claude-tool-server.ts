@@ -30,6 +30,7 @@ import { formatAgentSkillsListing, skillNameAtLocation, skillsForAgent } from "@
 import { pausedApprovalEffectId } from "@rakazo/adapters/modules/approval-effect";
 import { parseConnectorToolArgs } from "@rakazo/adapters/modules/lazy-tool-catalog";
 import type { openClaudePeer } from "./claude-peers.js";
+import { forwardRoleCardNonce } from "./role-return.js";
 import type { ApprovedCallOutcome } from "./session-host.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
 import { senderNames } from "../tools/card-sender-names.js";
@@ -777,7 +778,7 @@ export function createClaudeToolServer(
           // role, as delegate_work shows one after giving work (AGENTS.md: acknowledge and open
           // that role's full conversation; stage 12-15: 4 roles shared one name).
           const card = delivered && (await peer.roleCard(to));
-          if (card) await item.run.showRole(card, `forward-role:${delivered}`);
+          if (card) await item.run.showRole(card, forwardRoleCardNonce(card.groupId));
         }
       }
       return {

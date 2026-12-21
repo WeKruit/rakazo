@@ -401,7 +401,7 @@ describe("product tools on the Claude SDK", () => {
       expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({ address: "role-1", ready: true, assignmentDispatched: true, roleRequestNow: { target: 5, counted: 4, remaining: 1, searching: false, stopped: false } }) }]);
       expect(f.deliverRecruiterMessage).toHaveBeenCalledExactlyOnceWith("role-1", expect.any(String), { messageId: "human" });
       // Stage 12-15: the role answered a forwarded tag request where the recruiter had no way in.
-      expect(f.run.showRole).toHaveBeenCalledExactlyOnceWith({ groupId: "group-1", title: "Role 1" }, "forward-role:forward-1");
+      expect(f.run.showRole).toHaveBeenCalledExactlyOnceWith({ groupId: "group-1", title: "Role 1" }, "forward-role:group-1");
     } finally {
       await f.client.close();
     }

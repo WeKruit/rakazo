@@ -27,6 +27,15 @@ const obj = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : {};
 
+const emailKey = (value: unknown) => (typeof value === "string" ? value.trim().toLowerCase() : "");
+const sameEmail = (left: unknown, email: string) => emailKey(left) === email && email.includes("@");
+const includesEmail = (list: unknown, email: string) =>
+  Array.isArray(list) && list.some((item) => sameEmail(item, email));
+const recordValue = (record: Record<string, unknown>, email: string) => {
+  const key = Object.keys(record).find((item) => sameEmail(item, email));
+  return key === undefined ? undefined : record[key];
+};
+
 /** Project a real approval and its per-person provider receipts. A batch can have mixed outcomes. */
 export function approvedOutreachWork(card: Card): Work[] {
   const result = obj(card.result);
@@ -47,8 +56,8 @@ export function approvedOutreachWork(card: Card): Work[] {
   const items = Array.isArray(result.emails) ? result.emails.map(obj) : [];
   const drafts = Array.isArray(request.emails) ? request.emails.map(obj) : [request];
   return [...new Set(recipients)].map((recipient) => {
-    const draft = drafts.find((item) => Array.isArray(item.to) && item.to.includes(recipient));
-    const person = items.find((item) => item.to === recipient);
+    const draft = drafts.find((item) => includesEmail(item.to, recipient));
+    const person = items.find((item) => sameEmail(item.to, recipient));
     const receipt = obj(obj(person ? person.result : result).structuredContent);
     let state: Work["state"] = "unconfirmed";
     if (
@@ -57,7 +66,7 @@ export function approvedOutreachWork(card: Card): Work[] {
       ["denied", "revoked", "cancelled"].includes(card.effectStatus)
     )
       state = "closed";
-    else if (card.cardStatus === "pending" && card.effectStatus === "intended") state = "approval";
+    else if (card.cardStatus === "pending") state = "approval";
     else if (
       person?.status === "not_sent" ||
       person?.status === "failed" ||
@@ -66,22 +75,20 @@ export function approvedOutreachWork(card: Card): Work[] {
       state = "not_sent";
     else if (
       receipt.sent === true &&
-      receipt.to === recipient &&
+      sameEmail(receipt.to, recipient) &&
       typeof receipt.messageId === "string"
     )
       state = "sent";
     else if (
       activation &&
-      Array.isArray(native.emailed) &&
-      native.emailed.includes(recipient) &&
-      typeof obj(native.emailedAt)[recipient] === "string"
+      includesEmail(native.emailed, recipient) &&
+      typeof recordValue(obj(native.emailedAt), recipient) === "string"
     )
       state = "sent";
     else if (
       activation &&
       native.activated === true &&
-      Array.isArray(native.notEmailedYet) &&
-      native.notEmailedYet.includes(recipient)
+      includesEmail(native.notEmailedYet, recipient)
     )
       state = "queued";
     else if (card.effectStatus === "approved" || card.effectStatus === "executing")

@@ -27,6 +27,11 @@ import { gmailDelivery } from "./recruiting-gmail-send-records.js";
 import { readGmailOriginals } from "./recruiting-gmail-original.js";
 import { IsolationError } from "@rakazo/db";
 
+const sameEmail = (left: unknown, right: unknown): boolean =>
+  typeof left === "string" &&
+  typeof right === "string" &&
+  left.trim().toLowerCase() === right.trim().toLowerCase();
+
 const object = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -50,9 +55,8 @@ export function editMailReplyRequest(
   if (route.connectorId === "mcp" && route.toolName === "reply_to_email") {
     if (
       args.reply_to_uuid !== draft.inReplyTo.emailId ||
-      typeof args.eaccount !== "string" ||
-      args.eaccount.trim().toLowerCase() !== draft.from ||
-      args.to !== draft.to[0] ||
+      !sameEmail(args.eaccount, draft.from) ||
+      !sameEmail(args.to, draft.to[0]) ||
       args.subject !== draft.subject
     )
       throw new IsolationError();
@@ -64,8 +68,7 @@ export function editMailReplyRequest(
   } else if (route.connectorId === "mcp" && route.toolName === "native_instantly_reply_to_email") {
     if (
       args.reply_to_uuid !== draft.inReplyTo.emailId ||
-      (args.eaccount !== undefined &&
-        (typeof args.eaccount !== "string" || args.eaccount.trim().toLowerCase() !== draft.from)) ||
+      (args.eaccount !== undefined && !sameEmail(args.eaccount, draft.from)) ||
       (args.subject !== undefined && args.subject !== draft.subject)
     )
       throw new IsolationError();
@@ -79,7 +82,7 @@ export function editMailReplyRequest(
     route.connectorId === "composio" &&
     route.toolName.toUpperCase() === "GMAIL_REPLY_TO_THREAD"
   ) {
-    if (args.thread_id !== draft.inReplyTo.threadId || args.recipient_email !== draft.to[0])
+    if (args.thread_id !== draft.inReplyTo.threadId || !sameEmail(args.recipient_email, draft.to[0]))
       throw new IsolationError();
     args.message_body = answer.body;
     args.is_html = false;
@@ -167,7 +170,7 @@ export function mailReplyState(draft: MailReply, effect: Effect): MailReply {
     typeof payload.id === "string" &&
     payload.id !== draft.inReplyTo.emailId &&
     (draft.inReplyTo.threadId === null || payload.thread_id === draft.inReplyTo.threadId) &&
-    payload.eaccount === draft.from &&
+    sameEmail(payload.eaccount, draft.from) &&
     sameAddresses(payload.to_address_email_list, draft.to) &&
     sameAddresses(payload.cc_address_email_list ?? "", draft.cc) &&
     payload.subject === draft.subject;

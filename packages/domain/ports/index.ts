@@ -746,6 +746,20 @@ export interface BackgroundJobPayloads {
     serverId: string;
     email: string;
     since: string;
+    /** The conversation that asked, when it is not the thread that armed the wait. */
+    originThreadId?: string;
+    originBotId?: string;
+    /** A newly provisioned address, not only one that already existed and was inactive. */
+    provisioned?: true;
+  };
+  /** Tell the originating conversation once when a delayed email lookup is stored. */
+  "email_lookup.wait": {
+    threadId: string;
+    botId: string;
+    spaceId: string;
+    userId: string;
+    effectId: string;
+    since: string;
   };
   /** Project facts from one newly saved candidate page; authorization is re-read by the worker. */
   "recruiting_profile.project": { pageEffectId: string };

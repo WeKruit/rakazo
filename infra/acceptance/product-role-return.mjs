@@ -540,7 +540,7 @@ try {
     );
   } else if (cardMode) {
     const { submitConversationWakeOnce, wakeSessions } = await import(
-      "../../packages/db/src/session-inputs.ts"
+      "../../packages/domain/conversations/session-inputs.ts"
     );
     const lookup = async () =>
       (await rpc("threads/messages", { groupId: global.id, includePeerRuns: true })).messages

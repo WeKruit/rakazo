@@ -80,7 +80,7 @@ export async function cancelStoppedMailApprovals(tx: Prisma.TransactionClient, s
   const matched = candidates.filter((effect) => {
     const queued = (effect.result as { queuedApproval?: { evidence?: unknown } } | null)?.queuedApproval;
     const recipients = approvedMailRecipients(queued?.evidence ?? effect.result, effect.request);
-    return recipients.length === 1 && recipients[0] === email;
+    return recipients.length === 1 && recipients[0] === email.trim().toLowerCase();
   });
   const closed: string[] = [];
   const advances = new Map<string, (typeof matched)[number]["run"]>();

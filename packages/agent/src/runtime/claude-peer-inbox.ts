@@ -89,6 +89,22 @@ export async function recordSupervisorInput(
     select: { sessionId: true, value: true },
   });
   const sent = source?.value as PeerReturn | null;
+  // A restarted worker can journal the same result under a new native message id.
+  // The stored return for this run and body is the one already delivered.
+  if (source && sent?.runId) {
+    const replay = await tx.sessionInput.findFirst({
+      where: {
+        sessionId,
+        AND: [
+          { payload: { path: ["nativePeer", "sourceSession"], equals: source.sessionId } },
+          { payload: { path: ["nativePeer", "sourceRun"], equals: sent.runId } },
+          { payload: { path: ["nativePeer", "sender"], equals: peer.title } },
+          { payload: { path: ["text"], equals: origin.body } },
+        ],
+      },
+    });
+    if (replay) return replay;
+  }
   const sourceCall = sent && sourceCallForReceipt(sent, origin.msg_id, peerBodyHash(origin.body));
   const binding =
     source && sent?.runId && sourceCall

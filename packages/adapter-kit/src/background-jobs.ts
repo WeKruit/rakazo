@@ -93,6 +93,17 @@ const payloadSchemas = {
     serverId: z.string().min(1),
     email: z.email(),
     since: z.iso.datetime({ offset: true }),
+    originThreadId: z.string().min(1).optional(),
+    originBotId: z.string().min(1).optional(),
+    provisioned: z.literal(true).optional(),
+  }),
+  "email_lookup.wait": z.object({
+    threadId: z.string().min(1),
+    botId: z.string().min(1),
+    spaceId: z.string().min(1),
+    userId: z.string().min(1),
+    effectId: z.string().min(1),
+    since: z.iso.datetime({ offset: true }),
   }),
   "mailbox.order": z.object({ userId: z.string().min(1) }),
   "recruiting_outreach.sync": z.object({
@@ -400,6 +411,20 @@ export function recruitingAgentRunWaitJob(
   };
 }
 
+/** One wait per stored lookup. A later arm keeps the waiting one, and the wake key admits it once. */
+export function emailLookupWaitJob(
+  payload: BackgroundJobPayloads["email_lookup.wait"],
+  availableAt: Date,
+): BackgroundJob {
+  return {
+    name: "email_lookup.wait",
+    payload,
+    replaceKey: `email_lookup.wait:${payload.effectId}`,
+    keepExisting: true,
+    availableAt,
+  };
+}
+
 /** One wait per conversation and mailbox: a later failed send keeps the waiting one and its start. */
 export function sendingMailboxWaitJob(
   payload: BackgroundJobPayloads["sending_mailbox.wait"],
@@ -408,7 +433,7 @@ export function sendingMailboxWaitJob(
   return {
     name: "sending_mailbox.wait",
     payload,
-    replaceKey: `sending_mailbox.wait:${payload.threadId}:${payload.email}`,
+    replaceKey: `sending_mailbox.wait:${payload.originThreadId ?? payload.threadId}:${payload.email.trim().toLowerCase()}`,
     keepExisting: true,
     availableAt,
   };

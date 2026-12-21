@@ -105,6 +105,21 @@ describe("maintained recruiting defaults", () => {
     }
   });
 
+  it("drops the retired sender handoff, Gmail read, and silent background result", () => {
+    const text = [
+      RECRUITING_SHARED_INSTRUCTIONS,
+      RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
+      ...RECRUITING_DEFAULT_SKILLS.map((skill) => skill.body),
+    ].join("\n");
+    expect(text).not.toContain("Gmail get_message");
+    expect(text).not.toContain("No sending address (the product had none left");
+    expect(text).not.toContain("with nothing new for the recruiter, the whole reply is exactly NO_RESPONSE");
+    expect(text).toContain("could not be found online");
+    expect(text).toContain("cannot see their screen");
+    expect(text).toContain("verified findings or receipts");
+    expect(text).toContain("a new address is set up");
+  });
+
   it("keeps supplier names out of the public agent and skill descriptions", () => {
     const texts = [
       ...RECRUITING_DEFAULT_BOTS.map((bot) => bot.description),
