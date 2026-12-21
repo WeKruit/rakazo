@@ -67,7 +67,6 @@ image = (
     .add_local_file(ROOT / "pnpm-lock.yaml", "/app/pnpm-lock.yaml", copy=True)
     .add_local_file(ROOT / "pnpm-workspace.yaml", "/app/pnpm-workspace.yaml", copy=True)
     .add_local_file(ROOT / ".npmrc", "/app/.npmrc", copy=True)
-    .add_local_dir(ROOT / "patches", "/app/patches", copy=True)
     .run_commands("pnpm fetch --frozen-lockfile")
     .add_local_dir(
         ROOT,

@@ -33,6 +33,11 @@
     "zod": "4.6.2"
   },
   "devDependencies": {
+    "@prisma/adapter-pg": "7.10.0",
+    "@rakazo/agent": "workspace:*",
+    "@rakazo/providers": "workspace:*",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.0",
     "typescript": "7.0.2",
     "vitest": "4.1.11"
   }

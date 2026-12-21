@@ -10,11 +10,6 @@ overrides:
   proxy-addr@<2.0.8: 2.0.8
   e2b>undici8: npm:undici@8.10.2
 
-patchedDependencies:
-  app-builder-lib@26.15.3:
-    hash: etbhenc3wnsl43rdtwvgrimboq
-    path: patches/app-builder-lib@26.15.3.patch
-
 importers:
 
   .:
@@ -943,6 +938,21 @@ importers:
         specifier: 4.6.2
         version: 4.6.2
     devDependencies:
+      '@prisma/adapter-pg':
+        specifier: 7.10.0
+        version: 7.10.0
+      '@rakazo/agent':
+        specifier: workspace:*
+        version: link:../agent
+      '@rakazo/providers':
+        specifier: workspace:*
+        version: link:../providers
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      pg:
+        specifier: 8.23.0
+        version: 8.23.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -18784,7 +18794,7 @@ snapshots:
       normalize-path: 3.0.0
       picomatch: 2.3.2
 
-  app-builder-lib@26.15.3(patch_hash=etbhenc3wnsl43rdtwvgrimboq)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3):
+  app-builder-lib@26.15.3(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3):
     dependencies:
       '@electron/asar': 3.4.1
       '@electron/fuses': 1.8.0
@@ -20022,7 +20032,7 @@ snapshots:
 
   dmg-builder@26.15.3(electron-builder-squirrel-windows@26.15.3):
     dependencies:
-      app-builder-lib: 26.15.3(patch_hash=etbhenc3wnsl43rdtwvgrimboq)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)
+      app-builder-lib: 26.15.3(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)
       builder-util: 26.15.3
       fs-extra: 10.1.0
       js-yaml: 4.3.1
@@ -20142,7 +20152,7 @@ snapshots:
 
   electron-builder-squirrel-windows@26.15.3(dmg-builder@26.15.3):
     dependencies:
-      app-builder-lib: 26.15.3(patch_hash=etbhenc3wnsl43rdtwvgrimboq)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)
+      app-builder-lib: 26.15.3(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)
       builder-util: 26.15.3
       electron-winstaller: 5.4.0
     transitivePeerDependencies:
@@ -20151,7 +20161,7 @@ snapshots:
 
   electron-builder@26.15.3(electron-builder-squirrel-windows@26.15.3):
     dependencies:
-      app-builder-lib: 26.15.3(patch_hash=etbhenc3wnsl43rdtwvgrimboq)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)
+      app-builder-lib: 26.15.3(dmg-builder@26.15.3)(electron-builder-squirrel-windows@26.15.3)
       builder-util: 26.15.3
       builder-util-runtime: 9.7.0
       chalk: 4.1.2

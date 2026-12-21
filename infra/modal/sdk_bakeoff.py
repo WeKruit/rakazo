@@ -31,7 +31,6 @@ def player_image():
     image = postgres_image().apt_install("procps", "bubblewrap")
     for file in ("package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", ".npmrc"):
         image = image.add_local_file(ROOT / file, f"/app/{file}", copy=True)
-    image = image.add_local_dir(ROOT / "patches", "/app/patches", copy=True)
     for manifest in sorted((ROOT / "packages").glob("*/package.json")) + [ROOT / "apps/sdk-proto/package.json"]:
         image = image.add_local_file(manifest, "/app/" + str(manifest.relative_to(ROOT)), copy=True)
     image = image.run_commands("pnpm --filter @rakazo/sdk-proto... install --frozen-lockfile")
