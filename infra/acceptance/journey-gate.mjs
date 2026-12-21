@@ -623,14 +623,15 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
   const requests = new Map();
   for (const entry of timeline ?? [])
     for (const state of entry.roles ?? [])
-      if (state.savedFindRequest) requests.set(state.savedFindRequest, { request: state.savedFindRequest, target: state.target, counted: state.counted, remaining: state.remaining, pausedByRecruiter: state.pausedByRecruiter, at: entry.readAt });
-  if (progress.requestId) requests.set(progress.requestId, { request: progress.requestId, target: progress.target, counted: progress.counted, remaining: progress.remaining, pausedByRecruiter: Boolean(progress.stopped), at: "end" });
+      if (state.savedFindRequest) requests.set(state.savedFindRequest, { request: state.savedFindRequest, target: state.target, counted: state.counted, results: state.countedForRequest, remaining: state.remaining, pausedByRecruiter: state.pausedByRecruiter, at: entry.readAt });
+  if (progress.requestId) requests.set(progress.requestId, { request: progress.requestId, target: progress.target, counted: progress.counted, results: people.countedForRequest, remaining: progress.remaining, pausedByRecruiter: Boolean(progress.stopped), at: "end" });
   const first = [...requests.values()][0];
-  const firstCounted = first && first.request !== progress.requestId ? first.counted : (people.countedForRequest ?? progress.counted ?? null);
+  const firstCounted = (first ? first.results : people.countedForRequest) ?? null;
   return {
     asked: journey.findN,
     observed: true,
     countedForRequest: firstCounted,
+    recordedCount: first?.counted ?? progress.counted ?? null,
     met: (firstCounted ?? 0) >= journey.findN,
     ...(requests.size > 1 ? { requests: [...requests.values()] } : {}),
     verifiedNotShownInChat: people.qualifyingNotShownInChat ?? role.notPostedInChat?.length ?? null,
@@ -641,12 +642,12 @@ export function findNOutcome(journey, roles, timeline = [], settledState = null)
   };
 }
 
-/** The failures the records alone establish: verified people a finished search never posted (P16). */
+/** P22 measures distinct people in Results. A chat list is optional. */
 export function findNProblems(outcome) {
-  if (!outcome?.observed) return [];
-  // While the first ten wait for the recruiter's review the product keeps the rest in Results (P6).
-  return outcome.verifiedNotShownInChat > 0 && !outcome.searching && outcome.delivery !== "pending" && !outcome.waitingForFirstTenReview
-    ? [`records: ${outcome.verifiedNotShownInChat} verified people were never posted in the chat after the search finished`]
+  if (!outcome?.observed || outcome.searching || outcome.delivery === "pending") return [];
+  if (outcome.countedForRequest == null) return ["records: Results count unobserved for this request"];
+  return outcome.recordedCount > outcome.countedForRequest
+    ? [`records: ${outcome.recordedCount - outcome.countedForRequest} counted people missing from Results`]
     : [];
 }
 
@@ -738,12 +739,10 @@ export function rpcCallRates(rpcCalls, top = 5) {
     .slice(0, top);
 }
 
-/** Whether every role's find request has settled at one measured moment: no search run, no
- * search result waiting to be delivered, and no verified person left unposted (P22 counts people
- * verified after the turn ends, so the judge reads the count once this holds). */
+/** A search settles independently of how many Results rows have been repeated in chat. */
 export function requestsSettled(roles, quietSeconds = 0) {
   return roles.length > 0 && roles.every((role) =>
-    !role.searching && role.searchDelivery !== "pending" && !(role.verifiedNotShownInChat > 0) &&
+    !role.searching && role.searchDelivery !== "pending" &&
     // A request below its target and not stopped keeps going (P6), one run after another with
     // gaps of minutes between them (round BI: no run at most reads while 49 → 58 arrived), so it
     // is settled only once its people have stopped changing for a while.
@@ -776,12 +775,12 @@ export function conditionsThatNeverArose(journey, verdict) {
 /** A find-N play whose time ran out while its request was still going (the play's wait for
  * the request to settle hit its cap) has not tested whether the job finishes: its finish goal is
  * reported apart, not as a product failure (round BF: a confirmed-only request at 56/60, still
- * searching). A verified person left unposted is still the product's failure (findNProblems). */
+ * searching). */
 export function unfinishedFindGoal(journey, outcome) {
   if (!journey.finishGoal || !outcome?.observed || outcome.met) return [];
   // Not settled at the cap: still searching, or still changing between runs.
   const timedOut = outcome.requestSettle?.settled === false;
-  return timedOut && !(outcome.verifiedNotShownInChat > 0) ? [journey.finishGoal] : [];
+  return timedOut ? [journey.finishGoal] : [];
 }
 
 /**

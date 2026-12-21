@@ -550,17 +550,24 @@ test("a goal whose premise failed at every serving move is the test's gap, not a
   assert.equal(strictJourneyBar(paused, missed, exercised).pass, false);
 });
 
-test("find-N records decide unposted verified people once the search has finished", () => {
+test("find-N checks Results, including people outside chat, against the same settled request", () => {
   const role = (people, progress) => [{ chat: "role", people, requestProgress: progress }];
   const finished = findNOutcome({ findN: 30 }, role({ countedForRequest: 43, qualifyingNotShownInChat: 13 }, { counted: 43, stopped: false, activeSearchRunId: null }));
   assert.equal(finished.met, true);
-  assert.equal(findNProblems(finished).length, 1);
+  assert.deepEqual(findNProblems(finished), []);
+  const missing = findNOutcome({ findN: 30 }, role({ countedForRequest: 29, qualifyingNotShownInChat: 0 }, { counted: 43 }));
+  assert.equal(missing.met, false);
+  assert.match(findNProblems(missing)[0], /14.*Results/);
+  assert.deepEqual(findNProblems({ ...missing, delivery: "pending" }), []);
+  const unknown = findNOutcome({ findN: 30 }, role({}, { counted: 43 }));
+  assert.equal(unknown.met, false);
+  assert.match(findNProblems(unknown)[0], /unobserved/);
   const running = findNOutcome({ findN: 30 }, role({ countedForRequest: 20, qualifyingNotShownInChat: 4 }, { counted: 20, stopped: false, activeSearchRunId: "run" }));
   assert.equal(running.met, false);
   assert.deepEqual(findNProblems(running), []);
   assert.equal(findNOutcome({}, []), null);
   // A later request (30 more) never stands in for the first one.
-  const timeline = [{ readAt: "t1", roles: [{ savedFindRequest: "first", target: 50, counted: 69, remaining: 0, pausedByRecruiter: false }] }];
+  const timeline = [{ readAt: "t1", roles: [{ savedFindRequest: "first", target: 50, counted: 69, countedForRequest: 69, remaining: 0, pausedByRecruiter: false }] }];
   const later = findNOutcome({ findN: 50 }, role({ countedForRequest: 49, qualifyingNotShownInChat: 0 }, { requestId: "later", target: 30, counted: 49 }), timeline);
   assert.equal(later.countedForRequest, 69);
   assert.equal(later.met, true);
@@ -608,14 +615,14 @@ test("chat list repeats count a LinkedIn profile listed in two messages of one c
   ]);
 });
 
-test("a find request is settled only with no run, no pending delivery and nobody verified unposted", async () => {
+test("a find request can settle with people visible only in Results", async () => {
   const { requestsSettled } = await import("./journey-gate.mjs");
   const done = { searching: false, verifiedNotShownInChat: 0 };
   assert.equal(requestsSettled([]), false);
   assert.equal(requestsSettled([done]), true);
   assert.equal(requestsSettled([done, { ...done, searching: true }]), false);
   assert.equal(requestsSettled([{ ...done, searchDelivery: "pending" }]), false);
-  assert.equal(requestsSettled([{ ...done, verifiedNotShownInChat: 2 }]), false);
+  assert.equal(requestsSettled([{ ...done, verifiedNotShownInChat: 2 }]), true);
   // An unmet, unstopped request between runs settles only once its counts stay put (round BI).
   const open = { ...done, savedFindRequest: "r", remaining: 2, pausedByRecruiter: false };
   assert.equal(requestsSettled([open], 60), false);
@@ -645,7 +652,7 @@ test("a find play that ran out of time while still searching leaves its finish g
   // Between runs (no run at the last read) but still changing at the cap: still undecided.
   assert.deepEqual(unfinishedFindGoal(journey, { ...running, searching: false }), [3]);
   assert.deepEqual(unfinishedFindGoal(journey, { ...running, requestSettle: { settled: true } }), []);
-  assert.deepEqual(unfinishedFindGoal(journey, { ...running, verifiedNotShownInChat: 2 }), []);
+  assert.deepEqual(unfinishedFindGoal(journey, { ...running, verifiedNotShownInChat: 2 }), [3]);
   assert.deepEqual(unfinishedFindGoal({}, running), []);
 });
 
@@ -702,7 +709,7 @@ test("the measured role state and find-N outcome carry the server's first-ten re
   const role = (held) => [{ requestProgress: { ...progress, ...(held ? { awaitingFirstTenReview: true } : {}) }, people: { countedForRequest: 16, qualifyingNotShownInChat: 6 } }];
   const journey = { findN: 10 };
   assert.deepEqual(findNProblems(findNOutcome(journey, role(true))), []);
-  assert.equal(findNProblems(findNOutcome(journey, role(false))).length, 1);
+  assert.deepEqual(findNProblems(findNOutcome(journey, role(false))), []);
 });
 
 test("a play whose page calls one server call more than the budget a minute fails (gap board K7)", () => {

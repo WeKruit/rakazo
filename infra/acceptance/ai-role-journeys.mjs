@@ -140,7 +140,7 @@ export function aiRoleJourneys({ AGENCY_RECRUITER }) {
         "Give Kruit the role and the number in one message and ask it to find them.",
         "Answer what Kruit needs in one message, then wait without nudging; replies stay in Chinese.",
         "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal. The search never just stops short of the number; when people are hard to find, Kruit says so plainly and that finishing costs more, and once you say you don't mind it never asks that again and finishes.",
-        "Open the role's Results page and check that every person counted there was also posted to you in the chat, and that every count Kruit states (found, counting, unconfirmed, still to find) matches the records when it says it: a person found but never posted, or a wrong count, is a failure. A total above the number asked is not.",
+        "Open Results for this role and verify that every person counted for the request is available there. Check the reported count against the same request at the time of the answer. After the initial review, expect concise progress and no unsolicited lists. If you ask for a list, check that it contains the people you requested.",
         "Look at three of the people Kruit counted: each one's evidence must show the must-haves from their own profile (a quoted passage per requirement, or the requirement marked not yet confirmed). A counted person who plainly does not fit the role is a failure.",
       ],
     };
