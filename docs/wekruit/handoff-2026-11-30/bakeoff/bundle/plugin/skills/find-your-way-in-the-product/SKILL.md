@@ -1,6 +1,6 @@
 ---
 name: find-your-way-in-the-product
-description: Use when the recruiter asks where something is or to open a page, asks for a reminder or a recurring check, a step is held up by a missing calendar connection, sending address, unreadable file or link, or a service limit, or before telling the recruiter what happens after a change reaches a role.
+description: "Use when the recruiter asks where something is or to open a page, asks for a reminder or a recurring check, a step is held up by a missing calendar connection, sending address, unreadable file or link, or a service limit, or before telling the recruiter what happens after a change reaches a role."
 ---
 
 The product's pages, by the names the recruiter sees:

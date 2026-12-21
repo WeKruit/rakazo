@@ -1,6 +1,6 @@
 ---
 name: automatic-replies-bounces-and-referrals
-description: Use when incoming role mail is an automatic reply or out-of-office notice, a delivery failure, from someone other than the person emailed (a colleague, a referral or a wrong-person notice), or asks about a different opening.
+description: "Use when incoming role mail is an automatic reply or out-of-office notice, a delivery failure, from someone other than the person emailed (a colleague, a referral or a wrong-person notice), or asks about a different opening."
 ---
 
 Read the original and its thread before acting. These messages are not the person's answer to the opportunity, and each is recorded on the person for this role with recruiting_notes.
