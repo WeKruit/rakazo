@@ -187,6 +187,7 @@ function worker(
     },
     sessionInput: { findFirst: async () => null, updateMany: native.bind },
     run: {
+      update: async ({ data }: { data: object }) => state.set("runUpdate", data),
       count: async () => 0,
       findFirst: async () => null,
       findUnique: async ({ where }: { where: { id: string } }) =>
@@ -1485,6 +1486,56 @@ it.each([false, true])("keeps unread text when the prior tool errors before resu
   }, state);
   expect(native.capturedInput).not.toHaveBeenCalled();
   expect(native.delivered.mock.calls.map(c => c[2])).not.toContain(steer.id);
+});
+
+it.each([
+  ["API Error: 402 Payment required", true],
+  ["API Error: 400 invalid model", true],
+  ["API Error: 503 Service unavailable", false],
+])("keeps the card a typed resume never reached when the model fails (%s)", async (result, blocked) => {
+  const { offerCardConfirmation } = await import("@rakazo/adapters/modules/send-confirmation");
+  const typed = { ...human, id: "typed-b", messageId: "message-b", payload: { text: "Yes, send it" } };
+  const state = new Map<string, unknown>([["deferred", { id: "ask-a", name: "mcp__recruiting__ask_user", runId: "earlier" }]]);
+  await worker([typed], async function* (_stop, next, readInput) {
+    // The replayed call hands the typed reply to the SDK; the model call fails before reading it.
+    const written = (await vi.mocked(createClaudeToolServer).mock.lastCall![3]()).recordRecruiterDecision();
+    expect(await next()).toBe(typed.id);
+    void readInput();
+    await written;
+    yield { ...success("earlier"), user_message_uuids: [], is_error: true, terminal_reason: "api_error", result };
+  }, state);
+  expect(native.finish.mock.calls.at(-1)?.[1]?.message).toBe(result);
+  // A blocked model ends this input (no automatic replay); a transient failure leaves it pending.
+  expect(state.get("runUpdate")).toEqual(blocked ? { stopKind: "model_blocked" } : undefined);
+  expect(native.delivered.mock.calls.map((c) => c[2])).toEqual(blocked ? [typed.id] : []);
+  // The SDK never read the reply: the paused card still waits for one.
+  expect(state.get("deferred")).toHaveProperty("id", "ask-a");
+
+  // A later approval card C is now waiting. The next reply resumes it; B's older words cannot approve it.
+  const later = { ...human, id: "reply-d", messageId: "message-d", payload: { text: "Send C" } };
+  state.set("waitingCard", {
+    id: "send-c", effectId: "effect-c", name: "mcp__recruiting__mail__reply_to_email", runId: "run-c",
+    cursor: "pause-c", beforeCard: blocked ? [] : [typed.id],
+  });
+  vi.mocked(offerCardConfirmation).mockClear();
+  vi.mocked(recordTypedCardAnswers).mockClear();
+  native.delivered.mockClear();
+  native.capturedInput.mockClear();
+  await worker(blocked ? [later] : [typed, later], async function* (_stop, next) {
+    const resumed = await vi.mocked(createClaudeToolServer).mock.lastCall![3]();
+    expect(resumed.answer).toMatchObject(blocked ? { typed: true, messageId: later.messageId } : { typed: "before_card" });
+    yield success("run-c");
+    const first = await next();
+    expect(first).toBe(blocked ? later.id : typed.id);
+    yield { type: "assistant", user_message_uuid: first, uuid: "answer", message: { content: [] } };
+    yield success(first);
+  }, state);
+  const confirmations = vi.mocked(offerCardConfirmation).mock.calls.map((c) => c[2]);
+  expect(confirmations).not.toContainEqual(expect.objectContaining({ messageId: typed.messageId, effectIds: ["effect-a"] }));
+  if (blocked) expect(confirmations).not.toContainEqual(expect.objectContaining({ messageId: typed.messageId }));
+  expect(JSON.stringify(vi.mocked(recordTypedCardAnswers).mock.calls)).not.toContain(typed.messageId);
+  expect(native.capturedInput.mock.calls.map(([item]) => item.uuid)).toContain(blocked ? later.id : typed.id);
+  expect(native.delivered.mock.calls.map((c) => c[2])).toContain(blocked ? later.id : typed.id);
 });
 
 it("keeps a typed message pending when another card defers the resume before the SDK echoes it", async () => {

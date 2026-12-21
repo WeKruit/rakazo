@@ -2518,19 +2518,17 @@ async function runClaudeQuery(
           settling = false;
           continue;
         }
+        // An error or another card can interrupt the resume before the SDK reads a reply.
+        // The paused card then still waits for one, so its checkpoint stays.
+        const resumeUnread = resumeInput?.kind === "message" && (held || error) && !humanDecisionConsumed &&
+          !consumed.includes(resumeInput.id) && !(await inTranscript([resumeInput])).length;
         const checkpointReceipt = mailInputId || outcomeInputId || deferred?.interruptedBeforeDeferral;
-        if (!held && deferred && resumeInput && !checkpointReceipt)
+        if (!held && deferred && resumeInput && !checkpointReceipt && !resumeUnread)
           await setValue("deferred", null);
         const acknowledgements = consumed.flatMap((uuid) =>
           submitted.has(uuid) ? [submitted.get(uuid)!] : [],
         );
-        // An error or another card can interrupt the resume before the SDK reads a reply.
-        if (
-          resumeInput &&
-          ((!held && !error) || resumeInput.kind !== "message" || humanDecisionConsumed ||
-            consumed.includes(resumeInput.id) || (await inTranscript([resumeInput])).length)
-        )
-          acknowledgements.push(resumeInput);
+        if (resumeInput && !resumeUnread) acknowledgements.push(resumeInput);
         for (const i of [...incoming, ...observedMailInputs.values()])
           if (!acknowledgements.some((a) => a.id === i.id)) acknowledgements.push(i);
         // Older error/deferral frames omit the UUID. Match only an unambiguous active original.
@@ -2550,7 +2548,7 @@ async function runClaudeQuery(
           (checkpointReceipt || settledReturn || recovered) && !held
             ? {
                 receipts: acknowledgements,
-                resumeCheckpoint: resumeInput && deferred ? deferred.id : undefined,
+                resumeCheckpoint: resumeInput && deferred && !resumeUnread ? deferred.id : undefined,
               }
             : undefined,
         );
