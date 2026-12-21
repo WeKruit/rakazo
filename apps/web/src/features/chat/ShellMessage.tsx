@@ -276,7 +276,7 @@ export const MessageView = memo(function MessageView({
   artifactTarget: ArtifactTarget;
   canAnswer: boolean;
   message: ThreadMessage;
-  onAnswer: (message: ThreadMessage, text: AskAnswer, username?: string, together?: undefined, selection?: RecruitingCandidateSelection) => Promise<void>;
+  onAnswer: (message: ThreadMessage, text: AskAnswer, username?: string, together?: undefined, selection?: RecruitingCandidateSelection, mode?: "single") => Promise<void>;
   onOpenBot: (botId: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
   speakerName?: string;
@@ -894,7 +894,7 @@ export const MessageView = memo(function MessageView({
                 canAnswer && askPanel
                   ? askPanel(message, block, async (text, selection) => {
                       try {
-                        await onAnswer(message, text, undefined, undefined, selection);
+                        await onAnswer(message, text, undefined, undefined, selection, "single");
                         return true;
                       } catch {
                         return false;

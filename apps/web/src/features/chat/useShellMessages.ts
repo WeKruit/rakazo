@@ -196,16 +196,16 @@ export function useShellMessages({
     ) => {
       const botId = activeBotId.current;
       const groupId = activeGroupId.current;
-      if (!botId && !groupId) return;
       const current = snapshotRef.current;
       if (
+        (!botId && !groupId) ||
         validatedThreadEpoch.current !== historyEpoch.current ||
         !current ||
         current.threadId !== message.threadId ||
         (groupId ? current.groupId !== groupId : current.botId !== botId) ||
         !current.messages.some((item) => item.id === message.id && item.runId === message.runId)
       )
-        return;
+        throw new Error(t`Failed to send message`);
       const answered = rpc.threads.answer({
         ...(groupId ? { groupId } : { botId: botId! }),
         runId: message.runId ?? "",
@@ -227,7 +227,7 @@ export function useShellMessages({
       // The server decides what the press does; its events update the card and the run.
       await answered;
     },
-    [],
+    [t],
   );
   const reactToMessage = useCallback(
     async (

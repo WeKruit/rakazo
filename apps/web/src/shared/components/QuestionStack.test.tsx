@@ -6,9 +6,12 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useShellMessages } from "../../features/chat/useShellMessages";
 import { MessageView } from "../../features/chat/ShellMessage";
 import { AskPanelContext, type AskPanel } from "./ask-panel";
 import { QuestionStack } from "./QuestionStack";
+
+vi.mock("../rpc", () => ({ rpc: { threads: { answer: vi.fn() } } }));
 
 vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
@@ -67,13 +70,37 @@ describe("QuestionStack", () => {
         .click();
     });
 
-  it.each([0, 1, 2])("waits for review at index %i and keeps other picks together", async (index) => {
+  it("rejects an answer if the original card lost its validated snapshot while approval was pending", async () => {
+    const page = question("a", "pending");
+    const historyEpoch = { current: 1 };
+    const activeGroupId = { current: "group" as string | undefined };
+    let answer!: ReturnType<typeof useShellMessages>["answerMessage"];
+    function Card() {
+      answer = useShellMessages({
+        activeGroupId, activeBotId: { current: undefined },
+        snapshotRef: { current: { threadId: page.threadId, groupId: "group", messages: [page] } },
+        validatedThreadEpoch: { current: 1 }, historyEpoch,
+      } as Parameters<typeof useShellMessages>[0]).answerMessage;
+      return null;
+    }
+    root = createRoot(document.createElement("div"));
+    act(() => root!.render(<Card />));
+    historyEpoch.current++;
+    await expect(answer(page, "feedback")).rejects.toThrow();
+    historyEpoch.current--;
+    activeGroupId.current = undefined;
+    await expect(answer(page, "feedback")).rejects.toThrow();
+  });
+
+  it.each([0, 1, 2, "skip"] as const)("waits for review %s and keeps other picks together", async (reviewCase) => {
+    const skip = reviewCase === "skip";
+    const index = skip ? 0 : reviewCase;
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
     const pages = ["a", "b", "c"].map(id => question(id, "pending"));
     const submit = vi.fn().mockRejectedValueOnce(new Error("refused")).mockResolvedValue(undefined);
-    const selection = { roleId: "role", candidateKeys: ["second", "first"] };
+    const selection = skip ? undefined : { roleId: "role", candidateKeys: ["second", "first"] };
     let review!: Parameters<AskPanel>[2];
     await act(async () => root!.render(
       <AskPanelContext.Provider value={(_message, _block, answer) => {

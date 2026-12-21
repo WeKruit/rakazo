@@ -18,6 +18,7 @@ vi.mock("../../shared/rpc", () => ({
   rpc: { recruiting: { listCandidates: vi.fn(async () => ({ items: [] })) } },
 }));
 
+import { readCardDraft } from "../../shared/composer-draft";
 import { CalibrationRoundView } from "./CalibrationRound";
 import { reviewFeedbackText } from "./FirstTenReview";
 
@@ -299,7 +300,13 @@ it("reviews the first ten by keyboard and sends the same message as the buttons"
   await press("n");
   await press("s");
   expect(dialog.textContent).toContain("3 of 3 reviewed");
+  onSendFeedback.mockResolvedValueOnce(false);
   await press("Enter", dialog, { ctrlKey: true });
+  expect(readCardDraft("review:role-1:2", null)).toMatchObject({
+    marks: { "person-0": { mark: "good" }, "person-1": { mark: "not_fit" } },
+  });
+  await press("Enter", dialog, { ctrlKey: true });
+  expect(readCardDraft("review:role-1:2", null)).toBeNull();
   expect(onSendFeedback).toHaveBeenCalledWith(
     "My review of these people:\n👍 Person 0 (https://www.linkedin.com/in/person-0)\n👎 Person 1 (https://www.linkedin.com/in/person-1)",
     { roleId: "role-1", candidateKeys: ["person-0", "person-1"] },

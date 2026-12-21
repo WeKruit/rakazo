@@ -13,6 +13,7 @@ type SendAnswer = (
   username?: string,
   together?: readonly StackPick[],
   selection?: RecruitingCandidateSelection,
+  mode?: "single",
 ) => Promise<void>;
 // null marks a single-card answer already accepted before its transcript event arrives.
 type Pick = { answer: AskAnswer; username?: string } | null;
@@ -65,9 +66,10 @@ export function QuestionStack({
       setSending(false);
     }
   };
-  const answerPage: SendAnswer = async (message, answer, username, _together, selection) => {
-    // Selection is authorized against one card. It cannot accompany a batch of answers.
-    if (selection) {
+  const answerPage: SendAnswer = async (message, answer, username, _together, selection, mode) => {
+    // Reviews, including skip, clear their draft only after this card is accepted.
+    const single = mode === "single" || !!selection;
+    if (single) {
       setSending(true);
       try {
         await onAnswer(message, answer, username, undefined, selection);
@@ -75,7 +77,7 @@ export function QuestionStack({
         setSending(false);
       }
     }
-    const next = { ...picks, [message.id]: selection ? null : { answer, username } };
+    const next = { ...picks, [message.id]: single ? null : { answer, username } };
     setPicks(next);
     const later = messages.findIndex(
       (page, at) => at > messages.indexOf(message) && waiting(page) && next[page.id] === undefined,
@@ -83,9 +85,9 @@ export function QuestionStack({
     const anyOpen = messages.findIndex((page) => waiting(page) && next[page.id] === undefined);
     if (anyOpen < 0) {
       // A review never submits unrelated picks. Return to them for confirmation.
-      const remaining = selection && messages.find((page) => waiting(page) && next[page.id]);
+      const remaining = single ? messages.find((page) => waiting(page) && next[page.id]) : undefined;
       setChosenId(remaining?.id ?? null);
-      if (!selection) await sendAll(next);
+      if (!single) await sendAll(next);
       return;
     }
     setChosenId(messages[later >= 0 ? later : anyOpen]!.id);
