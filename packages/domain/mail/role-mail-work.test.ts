@@ -59,3 +59,44 @@ it("reports requests for individual approval and keeps approved mail separate fr
     "closed",
   ]);
 });
+
+it("keeps a pending card off sent even when a receipt is already stored, and matches address case", () => {
+  const pendingReceipt = approvedOutreachWork({
+    ...card,
+    request: { emails: [{ to: ["Admin1@wekruit.com"], subject: "Hello" }] },
+    result: {
+      emails: [
+        {
+          to: "Admin1@wekruit.com",
+          status: "sent",
+          result: {
+            structuredContent: { to: "Admin1@wekruit.com", sent: true, messageId: "provider-1" },
+          },
+        },
+      ],
+    },
+  });
+  expect(pendingReceipt).toEqual([
+    expect.objectContaining({ recipient: "admin1@wekruit.com", state: "approval" }),
+  ]);
+  expect(
+    approvedOutreachWork({
+      ...card,
+      request: { emails: [{ to: ["Admin1@wekruit.com"], subject: "Hello" }] },
+      effectStatus: "completed",
+      cardStatus: "answered",
+      answer: "allow",
+      result: {
+        emails: [
+          {
+            to: "Admin1@wekruit.com",
+            status: "sent",
+            result: {
+              structuredContent: { to: "Admin1@wekruit.com", sent: true, messageId: "provider-1" },
+            },
+          },
+        ],
+      },
+    }).map((row) => [row.recipient, row.state]),
+  ).toEqual([["admin1@wekruit.com", "sent"]]);
+});

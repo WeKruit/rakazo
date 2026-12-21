@@ -2425,6 +2425,27 @@ export class McpConnector implements ConnectorProvider {
               Object.entries(result).filter(([key]) => key !== "__rakazoSequenceObservation"),
             )
           : result;
+      if (
+        call.route!.toolName === "native_instantly_ensure_sender" &&
+        this.options.jobs &&
+        publicResult &&
+        typeof publicResult === "object" &&
+        !Array.isArray(publicResult)
+      ) {
+        const row = publicResult as { email?: unknown; usable?: unknown; state?: unknown };
+        const email = typeof row.email === "string" ? row.email.trim() : "";
+        const provisioning =
+          row.usable === false || row.state === "provisioning" || row.state === "setup_pending";
+        if (email.includes("@") && provisioning)
+          await armSendingMailboxWait(
+            { prisma: this.prisma, jobs: this.options.jobs },
+            context,
+            call.route!.resourceId ?? credential.server.id,
+            email,
+            Date.now(),
+            { provisioned: true },
+          );
+      }
       yield {
         type: "result",
         data: redactConnectorPayload(

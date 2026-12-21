@@ -26,6 +26,7 @@ export function recruitingCandidatesRoutes(host: any) {
           {
             prisma: deps.prisma,
             connectors: deps.connectors,
+            jobs: deps.jobs,
             stillAuthorized: async () => !context.stillAuthorized || context.stillAuthorized(),
             reauthorize: () => resolveThreadTarget(deps.prisma, context.actor, input),
           },

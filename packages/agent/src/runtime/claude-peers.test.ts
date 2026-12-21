@@ -312,6 +312,44 @@ it("binds a supervisor receipt to its verified source, exact body and receiving 
   );
 });
 
+it("does not re-emit a role result already stored for the same run after a restart", async () => {
+  const stored = {
+    id: "stored-input",
+    payload: { text: "verified findings", nativePeer: { sender: "role-A" } },
+  };
+  const tx = {
+    $queryRaw: vi.fn(),
+    sessionInput: {
+      findFirst: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(stored),
+    },
+    sessionValue: {
+      findFirst: vi.fn().mockResolvedValue({
+        sessionId: "role-session",
+        value: { runId: "role-run", replyAddress: "kruit" },
+      }),
+    },
+  } as unknown as Prisma.TransactionClient;
+  const frame = {
+    uuid: "new-prompt",
+    origin: {
+      kind: "peer",
+      name: "role-A",
+      verifiedPeerPid: 4,
+      verifiedLocal: true,
+      msg_id: "restart-message",
+      body: "verified findings",
+    },
+  };
+  await expect(
+    recordSupervisorInput(tx, "session-A", frame, async () => ({
+      title: "role-A",
+      threadId: "role-thread",
+      nativeSessionId: "native",
+    })),
+  ).resolves.toBe(stored);
+  expect(tx.sessionInput.findFirst).toHaveBeenCalledTimes(2);
+});
+
 it("hands a newly opened role the recruiter's original request at once (round G 12-09)", async () => {
   const f = await fixture();
   const lead = await f.open("lead-thread");

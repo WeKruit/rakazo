@@ -5846,7 +5846,9 @@ export async function readRecruitingNativeCorrespondence(
         !candidate ||
         candidate.id !== scope.candidateId ||
         candidate.organization_id !== captured.target.organizationId ||
-        candidate.email !== reply.args.to ||
+        typeof candidate.email !== "string" ||
+        typeof reply.args.to !== "string" ||
+        candidate.email.trim().toLowerCase() !== reply.args.to.trim().toLowerCase() ||
         !Array.isArray(members) ||
         members.some(
           (row) =>
@@ -6008,7 +6010,8 @@ async function nativeReplyContext(
           candidate?.id === args.p_candidate &&
           candidate.organization_id === args.p_org &&
           typeof candidate.email === "string" &&
-          candidate.email === raw!.recipient
+          typeof raw!.recipient === "string" &&
+          candidate.email.trim().toLowerCase() === raw!.recipient.trim().toLowerCase()
         );
       });
   if (!crmProof) throw new IsolationError();
@@ -6020,7 +6023,9 @@ async function nativeReplyContext(
   const candidateId = candidate.id;
   if (
     candidate.organization_id !== bound.target.organizationId ||
-    candidate.email !== raw.recipient
+    typeof candidate.email !== "string" ||
+    typeof raw.recipient !== "string" ||
+    candidate.email.trim().toLowerCase() !== raw.recipient.trim().toLowerCase()
   )
     throw new IsolationError();
   if (saved)

@@ -434,10 +434,11 @@ async function deliver(deps: Deps, job: Job): Promise<void> {
       ? `Job ${job.id} (${childName}) ended: completed.`
       : `Job ${job.id} (${childName}) ended: ${end.status} (${end.detail.slice(0, 300)}).`,
     ...(completed
-      ? [end.answer ? `Its last reply in the job:\n${end.answer}` : "It wrote no reply in the job."]
-      : []),
-    ...(completed && end.answer && !inRoom
-      ? [`That reply is posted in the ${childName}'s own chat, where the recruiter can read it.`]
+      ? [
+          end.answer
+            ? `Verified result for the conversation that asked:\n${end.answer}`
+            : "No verified reply was recorded for this result.",
+        ]
       : []),
   ]
     .join("\n\n")

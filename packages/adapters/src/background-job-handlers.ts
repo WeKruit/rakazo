@@ -54,6 +54,7 @@ import {
   skipRoutineWithoutNewActivity,
 } from "./routine-precondition.js";
 import { syncOutreachPeople } from "./outreach-people-sync.js";
+import { waitForEmailLookup } from "./email-lookup-wait.js";
 import { waitForSendingMailbox } from "./sending-mailbox-wait.js";
 import { refreshRoleInterviews } from "./recruiting/scheduling/interview-refresh.js";
 import { stageDeliveryRestricted } from "./stage-delivery.js";
@@ -266,6 +267,12 @@ export function createBackgroundJobHandlers(deps: {
           notify: (id, seq) => deps.events.notify(id, seq),
           pace: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         },
+        payload,
+      );
+    },
+    "email_lookup.wait": async (payload) => {
+      await waitForEmailLookup(
+        { prisma: deps.prisma, jobs: deps.jobs, events: deps.events },
         payload,
       );
     },
