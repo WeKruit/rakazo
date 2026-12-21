@@ -71,13 +71,16 @@ PLAYS = ",".join([
 
 
 def search_access(settings, enabled, runtime):
+    profile_judge = settings.get("RAKAZO_LAUNCH_PROFILE_JUDGE") == "1"
+    if profile_judge and not (enabled and runtime == "claude" and settings.get("RAKAZO_LAUNCH_TOTAL_TARGETS")):
+        raise ValueError("The profile evaluator requires a bounded Claude search")
     if not enabled:
         return (), []
     if "RAKAZO_LAUNCH_TOTAL_TARGETS" not in settings:
         return SEARCH_ENV, SEARCH_HOSTS + language_hosts(settings)
     # Only the Claude budget proxy accounts for the optional per-profile evaluator.
     hosts = ["mcp.exa.ai", "api.exa.ai"]
-    if runtime == "claude" and settings.get("RAKAZO_LAUNCH_PROFILE_JUDGE") == "1":
+    if profile_judge:
         return SEARCH_ENV, hosts + ["api.typesafe.ai"]
     return ("EXA_API_KEY",), hosts
 
