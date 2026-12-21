@@ -105,12 +105,12 @@ export const RecruitingSourceRefSchema = z
   })
   .readonly();
 export type RecruitingSourceRef = z.infer<typeof RecruitingSourceRefSchema>;
+const sourceRefGuidance =
+  "Full source reference objects, never source ID strings. Copy native anchors and read metadata exactly.";
 const SourceRefs = z
   .array(RecruitingSourceRefSchema)
   .readonly()
-  .describe(
-    "Full source reference objects, never source ID strings. Copy native anchors and read metadata exactly.",
-  );
+  .describe(sourceRefGuidance);
 const Questions = z.array(Text).readonly();
 
 export type RecruitingCriterionExpression =
@@ -916,7 +916,7 @@ const AgentSourceRefs = z.array(z.union([
     anchor: ArtifactAnchor,
     readState: z.literal("read"),
   }).omit({ readAt: true }),
-])).readonly();
+])).readonly().describe(sourceRefGuidance);
 
 /**
  * A requirement as the agent writes it: its id, priority and the requirement word for word. The

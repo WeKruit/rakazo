@@ -301,6 +301,19 @@ describe("jsonSchemaParameters", () => {
     ).toEqual(sourced);
     const { readState: _state, ...withoutState } = source;
     const { readAt: _time, ...withoutTime } = source;
+    // The agent supplies the artifact. The write contract requires the server's read time.
+    const fromAgent = {
+      ...sourced,
+      sourceRefs: [withoutTime],
+      criteria: [{ ...sourced.criteria[0], sourceRefs: [withoutTime] }],
+    };
+    expect(RecruitingRoleToolInputSchema.safeParse(fromAgent).success).toBe(false);
+    expect(
+      validateToolArguments(
+        { name: tool.name, description: tool.description, parameters: wire },
+        { type: "toolCall", id: "cite-jd", name: tool.name, arguments: fromAgent },
+      ),
+    ).toEqual(fromAgent);
     const { locator: _locator, ...withoutLocator } = source.anchor;
     const invalid = [
       {
@@ -312,7 +325,7 @@ describe("jsonSchemaParameters", () => {
       ...[
         source.id,
         withoutState,
-        withoutTime,
+        { ...withoutTime, readState: "unread" },
         { ...source, anchor: withoutLocator, locator: "text" },
         { ...source, anchor: { kind: "artifact", ...source.anchor.artifact, locator: "text" } },
       ].map((badSource) => ({
