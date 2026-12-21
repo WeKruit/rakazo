@@ -11,6 +11,7 @@ import type {
   JsonValue,
   MessageBlock,
   ProductEvent,
+  SidebarBotState,
 } from "@rakazo/contracts";
 import {
   encodeLoginSecret,
@@ -1964,11 +1965,13 @@ export interface SidebarSignal {
 }
 
 const PERSON_FIELDS = ["name", "title", "company", "location", "linkedinUrl", "grade"] as const;
-export type SignalPerson = Partial<Record<(typeof PERSON_FIELDS)[number], string | null>>;
+export type SignalPerson = NonNullable<NonNullable<SidebarBotState["recruiting"]>["person"]>;
 
 function signalPerson(value: unknown): SignalPerson | null {
   if (!value || typeof value !== "object") return null;
   const person: SignalPerson = {};
+  if ("shortlisted" in value && typeof value.shortlisted === "boolean")
+    person.shortlisted = value.shortlisted;
   for (const field of PERSON_FIELDS) {
     const item = (value as Record<string, unknown>)[field];
     if (typeof item === "string" || item === null) person[field] = item;
@@ -2035,6 +2038,7 @@ const sameChange = (a: SidebarSignal | undefined, b: SidebarSignal) =>
   !a.botId &&
   a.roleId === b.roleId &&
   a.table === b.table &&
+  a.person?.shortlisted === b.person?.shortlisted &&
   a.candidateKey === b.candidateKey;
 
 export async function* followSidebar(

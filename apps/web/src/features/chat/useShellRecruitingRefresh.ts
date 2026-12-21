@@ -171,10 +171,10 @@ export function useShellRecruitingRefresh({
   // Any recruiting row written for this account, by the agent, a page or a worker.
   useEffect(
     () =>
-      subscribeRecruitingChanges(({ table }) => {
+      subscribeRecruitingChanges(({ table, person }) => {
         if (!table || table.startsWith("recruiting_crm_")) crmRefreshQueue.current?.request();
         if (!table || INBOX_TABLES.has(table)) inboxRefreshQueue.current?.request();
-        const streamed = Boolean(table && STREAMED_SEARCH_TABLES.has(table));
+        const streamed = Boolean(table && STREAMED_SEARCH_TABLES.has(table) && person?.shortlisted === undefined);
         if (!streamed || table === "memory_documents")
           accountRefreshQueue.current?.request();
         const threadId = snapshotRef.current?.threadId;

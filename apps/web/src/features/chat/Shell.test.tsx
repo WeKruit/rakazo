@@ -1027,6 +1027,17 @@ it("refreshes a failed current-role CRM connection before reading its history", 
   expect(view.getPath()).not.toContain("crmServer");
 });
 
+it("refreshes a shortlist change from another window without waiting for search to go quiet", async () => {
+  const view = await renderRecruiterResults();
+  const reads = shellApi.recruiting.listCandidates;
+  const row = { roleId: view.candidate.roleId, table: "recruiting_candidates", candidateKey: view.candidate.candidateKey };
+  const before = reads.mock.calls.length;
+  await sendAccountFrame({ recruiting: { ...row, person: { grade: "Strong" } } });
+  expect(reads.mock.calls).toHaveLength(before);
+  await sendAccountFrame({ recruiting: { ...row, person: { grade: "Strong", shortlisted: false } } });
+  await vi.waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(before), { timeout: 1800 });
+});
+
 it("allows shortlisting when a recruiter opens the profile while saved results refresh", async () => {
   vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
     await options.loadInitial();

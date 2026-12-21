@@ -955,7 +955,8 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       await prisma.chatGroup.delete({ where: { id: groupId } });
     }
   });
-  it("announces inbox changes and committed Contacts builds only to their owner", async () => {
+  it("announces inbox, shortlist and committed Contacts changes only to their owner", async () => {
+    const candidateKey = `shortlist-signal-${suffix}`;
     const listener = new pg.Client({ connectionString: databaseUrl });
     await listener.connect();
     const notices: unknown[] = [];
@@ -963,7 +964,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       const { topic, payload } = JSON.parse(note.payload ?? "{}");
       if (!topic?.startsWith(`space:${spaceId}:user:`)) return;
       const change = JSON.parse(payload);
-      if (change.table === "recruiting_inbox_messages" || change.table === "recruiting_contact_people_builds")
+      if (change.table === "recruiting_inbox_messages" || change.table === "recruiting_contact_people_builds" || change.candidateKey === candidateKey)
         notices.push({ topic, ...change });
     });
     try {
@@ -995,9 +996,25 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
         expect(notices.splice(0)).toEqual([
           { ...change, table: "recruiting_contact_people_builds", roleId: null },
         ]);
+
+        const key = { roleId: roleId ?? `${suffix}-foreign`, candidateKey };
+        const where = { roleId_candidateKey: key };
+        const shortlisted = owner === otherUserId;
+        await prisma.recruitingCandidate.create({ data: { ...key, shortlisted } });
+        for (const value of [shortlisted, !shortlisted, shortlisted])
+          await prisma.recruitingCandidate.update({ where, data: { grade: "Strong", shortlisted: value } });
+        await listener.query("SELECT 1");
+        const candidate = { ...change, table: "recruiting_candidates", ...key };
+        expect(notices.splice(0)).toEqual([
+          { ...candidate, person: shortlisted ? { grade: null, shortlisted } : { grade: null } },
+          { ...candidate, person: { grade: "Strong" } },
+          { ...candidate, person: { grade: "Strong", shortlisted: !shortlisted } },
+          { ...candidate, person: { grade: "Strong", shortlisted } },
+        ]);
       }
     } finally {
       await listener.end();
+      await prisma.recruitingCandidate.deleteMany({ where: { candidateKey } });
     }
   });
 

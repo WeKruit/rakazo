@@ -60,6 +60,9 @@ BEGIN
             'name', left("row"->>'name', 300), 'title', left("row"->>'title', 300),
             'company', left("row"->>'company', 300), 'location', left("row"->>'location', 300),
             'linkedinUrl', left("row"->>'linkedinUrl', 300))
+          WHEN TG_TABLE_NAME = 'recruiting_candidates'
+            AND "row"->'shortlisted' <> coalesce("old"->'shortlisted', 'false'::jsonb)
+            THEN json_build_object('grade', left("row"->>'grade', 300), 'shortlisted', "row"->'shortlisted')
           WHEN TG_TABLE_NAME = 'recruiting_candidates' THEN json_build_object('grade', left("row"->>'grade', 300))
         END)::text
     )::text);

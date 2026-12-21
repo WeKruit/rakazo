@@ -424,6 +424,8 @@ export const SidebarBotStateSchema = z.object({
           location: z.string().nullable().optional(),
           linkedinUrl: z.string().nullable().optional(),
           grade: z.string().nullable().optional(),
+          /** Present only when the person entered or left the shortlist. */
+          shortlisted: z.boolean().optional(),
         })
         .nullable()
         .optional(),

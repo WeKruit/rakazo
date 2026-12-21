@@ -1,20 +1,7 @@
-/** The saved person's display fields, as the row that changed carries them. */
-export type RecruitingChangedPerson = {
-  name?: string | null;
-  title?: string | null;
-  company?: string | null;
-  location?: string | null;
-  linkedinUrl?: string | null;
-  grade?: string | null;
-};
-/** One recruiting row change as the account stream names it; candidateKey is set for a saved person. */
-export type RecruitingChange = {
-  roleId: string | null;
-  /** The table whose row changed, as the stream names it; null when unknown (a reconnect). */
-  table?: string | null;
-  candidateKey?: string | null;
-  person?: RecruitingChangedPerson | null;
-};
+import type { SidebarBotState } from "@rakazo/contracts";
+
+export type RecruitingChange = NonNullable<SidebarBotState["recruiting"]>;
+export type RecruitingChangedPerson = NonNullable<RecruitingChange["person"]>;
 type Listener = (change: RecruitingChange) => void;
 
 const listeners = new Set<Listener>();

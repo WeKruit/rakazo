@@ -2849,6 +2849,7 @@ describe("sidebar signal", () => {
         JSON.stringify({ type: "recruiting.changed", roleId: "role-1", table, candidateKey, person }),
       );
     await change("recruiting_candidates", "person-a", { grade: "Strong" });
+    await change("recruiting_candidates", "person-a", { grade: "Strong", shortlisted: false });
     await change("recruiting_candidate_pages", null);
     await change("recruiting_candidate_occurrences", "person-b", {
       name: "Person B",
@@ -2858,6 +2859,7 @@ describe("sidebar signal", () => {
     });
     await change("recruiting_candidates", "person-a", { grade: "Promising" });
     for (const [table, candidateKey, person] of [
+      ["recruiting_candidates", "person-a", { grade: "Strong", shortlisted: false }],
       ["recruiting_candidate_pages", null, null],
       [
         "recruiting_candidate_occurrences",
