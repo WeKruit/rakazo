@@ -375,6 +375,79 @@ it("posts the final reply, not a working note, when the Stop hook continues the 
   expect(posted).toContain(reply.message);
 });
 
+it("keeps a provisional search summary private when the continuation updates the count", async () => {
+  native.openRequest.mockResolvedValueOnce("Two remaining.");
+  const input = { ...human, messageId: "typed", payload: { text: "Find ten people" } };
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "open", message: { content: [
+      { type: "text", text: "I'll check the current results." },
+      { type: "tool_use", id: "t1", name: "recruiting_candidates", input: {} },
+    ] } };
+    yield { type: "assistant", uuid: "interim", message: { content: [{ type: "text", text: "Found eight. Two remaining." }] } };
+    expect(await stop()).toMatchObject({ decision: "block" });
+    expect(native.post.mock.calls.map((call) => call[2])).toEqual(["open"]);
+    yield { type: "assistant", uuid: "settled", message: { content: [{ type: "text", text: "All ten found." }] } };
+    yield { ...success(id), result: "All ten found." };
+  });
+  expect(native.post.mock.calls.map((call) => call[2])).toEqual(["open", "settled"]);
+});
+
+// A Stop continuation that starts background work reaches an idle result first; the draft
+// waits for the true terminal result and is not repeated there.
+it.each([
+  ["a silent terminal result", "NO_RESPONSE", [["role-copy", "draft"]]],
+  ["a real replacement", "All ten found.", [["role-copy", "settled"]]],
+] as const)("keeps the stopped draft through background work until %s", async (_case, final, posts) => {
+  native.openRequest.mockResolvedValueOnce("Two remaining.");
+  const input = { ...human, id: "role-copy", messageId: "role-copy", payload: { text: "向候选人确认", forwarded: true } };
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "draft", message: { content: [{ type: "text", text: "Found eight. Draft below." }] } };
+    expect(await stop()).toMatchObject({ decision: "block" });
+    yield { type: "assistant", uuid: "bg", message: { content: [{ type: "tool_use", id: "t1", name: "recruiting_candidates", input: {} }] } };
+    expect(await stop({ stop_hook_active: true, background_tasks: [{ id: "b" }] })).toEqual({});
+    yield { ...success(id), result: "NO_RESPONSE", uuid: "idle" };
+    expect(native.post).not.toHaveBeenCalled();
+    yield { type: "assistant", uuid: "settled", message: { content: [{ type: "text", text: final }] } };
+    expect(await stop({ stop_hook_active: true })).toEqual({});
+    yield { ...success(id), result: final, uuid: "terminal" };
+  });
+  expect(native.post.mock.calls.map((call) => [call[0], call[2]])).toEqual(posts);
+});
+
+it("posts a reply shown before a backgrounded continuation once when the terminal result repeats it", async () => {
+  native.openRequest.mockResolvedValueOnce("Two remaining.");
+  const reply = "Searching for two more.";
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "first", message: { content: [{ type: "text", text: reply }] } };
+    expect(await stop()).toMatchObject({ decision: "block" });
+    yield { type: "assistant", uuid: "bg", message: { content: [{ type: "tool_use", id: "t1", name: "recruiting_candidates", input: {} }] } };
+    expect(await stop({ stop_hook_active: true, background_tasks: [{ id: "b" }] })).toEqual({});
+    yield { ...success(id), result: "NO_RESPONSE", uuid: "idle" };
+    expect(await stop({ stop_hook_active: true })).toEqual({});
+    yield { ...success(id), result: reply, uuid: "terminal" };
+  });
+  expect(native.post.mock.calls.filter((call) => call[1] === reply)).toHaveLength(1);
+});
+
+it("drops a stopped draft when a new recruiter message steers the silent continuation", async () => {
+  native.openRequest.mockResolvedValueOnce("Two remaining.");
+  const input = { ...human, id: "role-copy", messageId: "role-copy", payload: { text: "向候选人确认", forwarded: true } };
+  const steer = { ...human, id: "steer", messageId: "second", payload: { text: "Stop, use another template" } };
+  await worker([input, steer], async function* (stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "draft", message: { content: [{ type: "text", text: "Stale draft." }] } };
+    expect(await stop()).toMatchObject({ decision: "block" });
+    const second = await next();
+    yield { type: "assistant", uuid: "silent", message: { content: [{ type: "text", text: "NO_RESPONSE" }] } };
+    yield { ...success(id), result: "NO_RESPONSE", user_message_uuids: [id, second] };
+  });
+  expect(native.post.mock.calls.map((call) => call[1])).not.toContain("Stale draft.");
+});
+
 // open-zh 12-20: the continuation wrote no new reply, so the result carried the same
 // reply, and the recruiter saw it twice.
 it("posts a reply given before a Stop-hook continuation once, when the result repeats it", async () => {

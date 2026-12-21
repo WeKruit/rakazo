@@ -312,6 +312,7 @@ async function runClaudeQuery(
   let pendingDraft: DraftTarget | undefined;
   let predictionController: AbortController | undefined;
   let lastAnswer: { uuid: string; text: string } | undefined;
+  let stoppedDraft: typeof lastAnswer;
   const shownLive = new Set<string>();
   // A continuation may echo the same reply under a new SDK UUID. Keep the published entry
   // for live frames, the final result and any suggestion until the next recruiter input.
@@ -584,7 +585,10 @@ async function runClaudeQuery(
         const next = queue.shift()!;
         if (requireLease) await verifyStageLease(true, endpoint.stageGateway, key.spaceId);
         // A forwarded recruiter message steers the role just like one typed there.
-        if (next.uuid && submitted.get(next.uuid)?.trigger === "user") postedAtStop.clear();
+        if (next.uuid && submitted.get(next.uuid)?.trigger === "user") {
+          postedAtStop.clear();
+          stoppedDraft = undefined;
+        }
         yield next;
         if (next.uuid) {
           inputWritten.get(next.uuid)?.();
@@ -795,14 +799,13 @@ async function runClaudeQuery(
         const open = await openRequestAtStop(db, key);
         if (open) {
           reasons.push(open);
-          // The text the role stopped with is its answer to this turn; the continuation follows it
-          // and may end with the silent reply (round DC 12-13: a draft and two questions erased).
+          // A continuation can change the answer. Preserve an unpublished draft
+          // for a silent continuation without publishing a provisional count.
           const answer = lastAnswer;
           if (answer && run && !activeMailInput() && !isExactNoResponse(answer.text) && !postedAtStop.has(answer.text)) {
             const { uuid } = answer;
-            postedAtStop.set(answer.text, uuid);
-            withheld = withheld.filter((frame) => frame.uuid !== uuid);
-            if (!shownLive.has(uuid)) await projection.postText(run.id, answer.text, uuid);
+            if (shownLive.has(uuid)) postedAtStop.set(answer.text, uuid);
+            else if (!withheld.some((frame) => frame.uuid === uuid)) stoppedDraft = answer;
           }
         }
       }
@@ -2283,6 +2286,8 @@ async function runClaudeQuery(
             // An approved card's send result is the paused tool call's result; the agent reports
             // it in its own words (Agent SDK, "Handle approvals and user input").
             await projection.postText(id, m.result, answerId);
+          } else if (silentReply && stoppedDraft && !awaitingBackground && !mailInputId && !cardOnlyCancellation) {
+            await projection.postText(id, stoppedDraft.text, stoppedDraft.uuid);
           } else if (silentReply) {
             // Rounds BF: without a reply the tool steps stood alone as an empty-looking message.
             projection.dropSteps(id);
@@ -2290,7 +2295,11 @@ async function runClaudeQuery(
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
-        postedAtStop.clear();
+        // A background idle result is not terminal: the stopped draft waits for the true result.
+        if (held || error || !awaitingBackground) {
+          postedAtStop.clear();
+          stoppedDraft = undefined;
+        }
         // Only the visible result of one human exchange can own a suggestion.
         const prediction =
           draftGrant !== null &&
