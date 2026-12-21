@@ -1538,6 +1538,22 @@ it.each([
   expect(native.delivered.mock.calls.map((c) => c[2])).toContain(blocked ? later.id : typed.id);
 });
 
+it("ends a blocked resume the SDK never pulled without claiming its reply was read", async () => {
+  const typed = { ...human, id: "typed-b", messageId: "message-b", payload: { text: "Yes, send it" } };
+  const state = new Map<string, unknown>([["deferred", { id: "ask-a", name: "mcp__recruiting__ask_user", runId: "earlier" }]]);
+  const result = "API Error: 402 Payment required";
+  // The replay of the prior turn is refused before the SDK pulls the typed reply.
+  await worker([typed], async function* () {
+    yield { ...success("earlier"), user_message_uuids: [], is_error: true, terminal_reason: "api_error", result };
+  }, state);
+  // The recruiter sees the failed run, and the stop is terminal: no automatic replay loop.
+  expect(native.finish.mock.calls.at(-1)?.[1]?.message).toBe(result);
+  expect(state.get("runUpdate")).toEqual({ stopKind: "model_blocked" });
+  expect(native.delivered.mock.calls.map((c) => [c[2], c[3]?.piEntryId])).toEqual([[typed.id, undefined]]);
+  expect(native.capturedInput.mock.calls.map(([item]) => item.uuid)).not.toContain(typed.id);
+  expect(state.get("deferred")).toHaveProperty("id", "ask-a");
+});
+
 it("keeps a typed message pending when another card defers the resume before the SDK echoes it", async () => {
   const steer = { ...human, messageId: "message-about-other-work", payload: { text: "Use the other mailbox" } };
   const state = new Map<string, unknown>([

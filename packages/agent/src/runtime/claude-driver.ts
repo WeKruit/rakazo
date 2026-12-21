@@ -458,7 +458,12 @@ async function runClaudeQuery(
       async (tx) => {
         if (stopKind) {
           await tx.run.update({ where: { id }, data: { stopKind } });
-          if (input) await recordDelivery(tx, input, id);
+          // A resumed reply the SDK never pulled from the queue ends with this stop, but it is
+          // not a transcript frame of this run.
+          if (input && input === resumeInput && input.kind === "message" &&
+            (!humanDecisionSent || queue.some((queued) => queued.uuid === input.id)))
+            await markSessionInputDelivered(tx, lease!, input.id, { operationId: id });
+          else if (input) await recordDelivery(tx, input, id);
         }
         // Persist observed SDK consumption with the terminal run, including failed material
         // checks and recovered cards: a crash after this commit must not repeat a paid turn.
