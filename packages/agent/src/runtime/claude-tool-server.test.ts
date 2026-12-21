@@ -864,6 +864,31 @@ describe("product tools on the Claude SDK", () => {
     }
   });
 
+  it.each(["owner block", "schema change"])("returns only the refusal on typed replay (%s)", async change => {
+    const f = await fixture({ toolCallId: "toolu_original", effectId: "stored-effect", approved: true });
+    try {
+      if (change === "owner block")
+        vi.spyOn(f.config, "checkTool").mockResolvedValue({ reason: "Blocked by the owner." });
+      else
+        Object.assign(f.config.toolSet.tools.find(t => t.name === "send_mail")!.parameters, {
+          properties: { body: { type: "string" }, recipient: { type: "string" } }, required: ["body", "recipient"],
+        });
+      const reason = change === "owner block" ? "Blocked by the owner." : expect.stringContaining("recipient");
+      const denied = { permissionDecision: "deny", permissionDecisionReason: reason };
+      expect(await f.before(f.id)).toMatchObject(denied);
+      f.run.answer = { toolCallId: f.id, effectId: "stored-effect", typed: true, text: "Change the date." };
+      expect(await f.before("other")).toMatchObject(denied);
+      expect(await f.before(f.id)).toMatchObject({ permissionDecision: "allow" });
+      expect(await f.send(f.id)).toMatchObject({ isError: true, content: [{ type: "text", text: reason }] });
+      await expect(f.send(f.id)).rejects.toThrow("no matching permitted call");
+      expect(f.run.started).not.toHaveBeenCalled();
+      expect(f.run.ended).not.toHaveBeenCalled();
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.runApproved).not.toHaveBeenCalled();
+      expect(f.run.recordRecruiterDecision).not.toHaveBeenCalled();
+    } finally { await f.client.close(); }
+  });
+
   it("returns only an unavailable receipt for a typed answer on a withdrawn tool", async () => {
     const withdrawn = { id: "toolu_original", name: "former_tool", reason: "Action unavailable." };
     const f = await fixture({ toolCallId: withdrawn.id, effectId: "stored-effect", typed: true, text: "Stop." }, withdrawn);

@@ -515,21 +515,23 @@ export function createClaudeToolServer(
       permitted.set(id, { name, args, run });
       return decision("allow");
     }
+    const refuse = (run: ClaudeToolRun, reason: string) => {
+      if (event.agent_id || run.answer?.toolCallId !== id || !run.answer.typed)
+        return decision("deny", reason);
+      // A denial has no post-tool hook for the typed reply. Let the SDK consume
+      // only the refusal on this exact replay, never the original action.
+      permitted.set(id, { name, args: {}, run, result: {
+        isError: true, content: [{ type: "text", text: reason }],
+      } });
+      return decision("allow");
+    };
     const t = toolMap.get(name);
     if (!t) {
       if (withdrawn?.name === name && withdrawn.id === id) {
         const run = await active();
         if (run.answer?.toolCallId === id) {
-          if (run.answer.typed) {
-            // A permission denial has no post-tool hook. This retired name can return
-            // only its own error receipt, never the original action.
-            permitted.set(id, { name, args: {}, run, result: {
-              isError: true, content: [{ type: "text", text: withdrawn.reason }],
-            } });
-            return decision("allow");
-          }
-          await run.recordRecruiterDecision();
-          return decision("deny", withdrawn.reason);
+          if (!run.answer.typed) await run.recordRecruiterDecision();
+          return refuse(run, withdrawn.reason);
         }
       }
       return decision("deny", "This agent does not have this tool.");
@@ -541,7 +543,7 @@ export function createClaudeToolServer(
       // The agent knows a sending mailbox only by its sender name; the tool gets its address.
       args = (await names())?.addresses(args) ?? args;
     } catch (error) {
-      return decision("deny", error instanceof Error ? error.message : "Invalid tool input.");
+      return refuse(run, error instanceof Error ? error.message : "Invalid tool input.");
     }
     const guardAt = Date.now();
     const guard = await config.checkTool({
@@ -550,7 +552,7 @@ export function createClaudeToolServer(
       toolName: name,
       args: args as Record<string, JsonValue>,
     });
-    if (guard) return decision("deny", guard.reason);
+    if (guard) return refuse(run, guard.reason);
     const startedAt = Date.now();
     await run.started(name, id, args);
     slowPhases.set(id, { guard: startedAt - guardAt, started: Date.now() - startedAt });
@@ -641,8 +643,8 @@ export function createClaudeToolServer(
     if (!item || typeof id !== "string" || item.name !== request.params.name)
       throw new Error("The SDK tool request has no matching permitted call.");
     permitted.delete(id);
-    // Retired tools have only a receipt. A stop also preserves already committed receipts.
-    if (item.result && (withdrawn?.id === id || item.run.signal.aborted)) return item.result;
+    // Refused replays never started. A stop also preserves already committed receipts.
+    if (item.result && (item.result.isError || item.run.signal.aborted)) return item.result;
     item.run.signal.throwIfAborted();
     if (item.name === "resolve_questions") {
       const parsed = questionResolution.safeParse(item.args);
