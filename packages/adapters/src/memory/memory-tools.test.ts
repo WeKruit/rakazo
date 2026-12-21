@@ -17,6 +17,8 @@ const context = {
 } as AdapterContext;
 const scope = { botId: "bot", groupId: "group", runId: "run", threadId: "thread" };
 
+const roleMemoryPage = "https://example.test/app?view=roles&detail=role";
+
 type Stored = {
   scope: string;
   botId?: string;
@@ -157,11 +159,11 @@ describe("runMemoryCommand", () => {
     const s = store();
     const out = await runMemoryCommand(
       s.memory,
-      scope,
+      { ...scope, roleMemoryPage },
       { command: "create", path: "/memories/account/prefs.md", file_text: "No one at Samsung", expectedRevision: 0, everyRoleQuote: null },
       context,
     );
-    expect(out).toMatchObject({ ok: true, path: "/memories/conversation/preferences.md", savedFor: "this role" });
+    expect(out).toMatchObject({ ok: true, path: "/memories/conversation/preferences.md", savedFor: "this role", revision: 1, roleMemoryPage });
     expect(s.docs).toEqual([
       expect.objectContaining({ scope: "group", groupId: "group", path: "preferences.md", content: "No one at Samsung" }),
     ]);
@@ -341,7 +343,7 @@ describe("runMemoryCommand", () => {
       if (id !== version.id) throw new Error("Artifact unavailable in this role");
       return version;
     });
-    const role = { ...scope, resolveDraftVersion };
+    const role = { ...scope, resolveDraftVersion, roleMemoryPage };
     const path = "/memories/conversation/MEMORY.md";
     const write = (args: Record<string, unknown>) =>
       runMemoryCommand(s.memory, role, args, context);
@@ -365,7 +367,12 @@ describe("runMemoryCommand", () => {
         file_text: "Previously confirmed fact.",
         selectedDraftArtifactId: null,
       }),
-    ).toHaveProperty("revision", 1);
+    ).toEqual({ ok: true, path, revision: 1, roleMemoryPage });
+    expect(await write({ command: "view", path })).toEqual({
+      path, content: "Previously confirmed fact.", revision: 1, roleMemoryPage,
+    });
+    expect(await write({ command: "view", path: "/memories/account/MEMORY.md" }))
+      .not.toHaveProperty("roleMemoryPage");
     expect(
       await write({
         command: "insert",
@@ -391,6 +398,9 @@ describe("runMemoryCommand", () => {
       }),
     ).toHaveProperty("error");
     expect(s.docs[0]?.revision).toBe(2);
+    const renamed = "/memories/conversation/notes.md";
+    expect(await write({ command: "rename", old_path: path, new_path: renamed, expectedRevision: 2 }))
+      .toEqual({ ok: true, path: renamed, revision: 1, roleMemoryPage });
     expect(
       await write({
         ...create,

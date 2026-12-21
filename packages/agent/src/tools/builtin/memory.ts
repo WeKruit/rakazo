@@ -37,6 +37,12 @@ export function memoryTools(services: BuiltinServices): ToolDefinition[] {
             threadId: thread.id,
             ...(thread.activeRecruitingRoleId && thread.groupId
               ? {
+                  ...(services.deps.webOrigin ? {
+                    roleMemoryPage: new URL(
+                      `/app?view=roles&detail=${encodeURIComponent(thread.activeRecruitingRoleId)}`,
+                      services.deps.webOrigin,
+                    ).href,
+                  } : {}),
                   resolveDraftVersion: async (artifactId: string) => {
                     const { prisma, artifacts } = services.deps;
                     if (!artifacts) throw new Error("Artifact storage is unavailable.");

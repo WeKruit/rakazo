@@ -92,8 +92,9 @@ export type MemoryCallScope = {
    * belongs to the same bot leading every role.
    */
   writable?: readonly MemoryDocumentScope[];
-  /** Resolves an immutable, readable text artifact of this recruiting role. */
   accountMemoryPage?: string;
+  roleMemoryPage?: string;
+  /** Resolves an immutable, readable text artifact of this recruiting role. */
   resolveDraftVersion?: (artifactId: string) => Promise<DraftVersion>;
 };
 
@@ -127,6 +128,8 @@ export async function runMemoryCommand(
     target === "group" && !scope.groupId
       ? { error: "Conversation memory exists only in a group conversation." }
       : undefined;
+  const roleLocation = (target: MemoryDocumentScope) =>
+    target === "group" && scope.roleMemoryPage ? { roleMemoryPage: scope.roleMemoryPage } : {};
   const listing = (target: MemoryDocumentScope, docs: Document[], prefix = "") =>
     docs
       .filter((doc) => doc.content.trim() && doc.path.startsWith(prefix))
@@ -193,6 +196,7 @@ export async function runMemoryCommand(
     return {
       ...location,
       path: memoryDisplayPath(parsed.scope, parsed.path),
+      ...(document?.content ? roleLocation(parsed.scope) : {}),
       content: document?.content ?? "",
       revision: document?.revision ?? 0,
     };
@@ -223,8 +227,9 @@ export async function runMemoryCommand(
     if (existing?.content) return { error: "new_path already holds a file" };
     const long = tooLong(to, from.content);
     if (long) return long;
+    let saved;
     try {
-      await commit(to, from.content, existing?.revision ?? 0);
+      saved = await commit(to, from.content, existing?.revision ?? 0);
     } catch (error) {
       return conflict(error, to);
     }
@@ -237,7 +242,11 @@ export async function runMemoryCommand(
         error: `${refused.error} The file was copied to new_path but old_path was left as it is.`,
       };
     }
-    return { ok: true, path: memoryDisplayPath(to.scope, to.path) };
+    return {
+      ok: true,
+      path: memoryDisplayPath(to.scope, to.path),
+      ...(to.scope === "group" && scope.roleMemoryPage ? { revision: saved.revision, ...roleLocation(to.scope) } : {}),
+    };
   }
 
   // The source choice belongs to the agent. A selected version only becomes a durable
@@ -293,6 +302,7 @@ export async function runMemoryCommand(
         ok: true,
         path: memoryDisplayPath(role.scope, saved.path),
         revision: saved.revision,
+        ...roleLocation(role.scope),
         savedFor: "this role",
         notSavedFor: "every role: no everyRoleQuote, the recruiter's words saying it applies to all roles, was given",
       };
@@ -327,6 +337,7 @@ export async function runMemoryCommand(
       ok: true,
       path: memoryDisplayPath(target.scope, saved.path),
       revision: saved.revision,
+      ...roleLocation(target.scope),
       ...(selectedDraft ? { selectedDraft } : {}),
     };
   } catch (error) {
