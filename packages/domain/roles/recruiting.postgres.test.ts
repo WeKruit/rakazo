@@ -805,15 +805,13 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
   it("leaves the role archived when a stopped restore already read its revision", async () => {
     const { role, group } = await roleRunFixture("Archive this role");
     const { run } = await roleRunFixture("Restore the archived role");
-    const roleId = role.role.id;
-    await recruiting.setRecruitingRoleArchived(prisma, actor, {
-      operation: "archive", roleId, expectedRevision: role.role.revision,
+    const { id: roleId, revision } = role.role;
+    const archived = await recruiting.setRecruitingRoleArchived(prisma, actor, {
+      operation: "archive", roleId, expectedRevision: revision,
     });
-    const { revision } = await prisma.recruitingRole.findUniqueOrThrow({ where: { id: roleId } });
-    const input = { operation: "unarchive" as const, roleId, expectedRevision: revision };
-    const restore = (runId: string) => recruiting.setRecruitingRoleArchived(prisma, actor, input, {
-      runId, threadId: run.threadId, botId: run.botId,
-    });
+    const restore = (runId: string) => recruiting.setRecruitingRoleArchived(prisma, actor, {
+      operation: "unarchive", roleId, expectedRevision: archived.role.revision,
+    }, { runId, threadId: run.threadId, botId: run.botId });
     await prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } });
     await expect(restore(run.id)).rejects.toBeInstanceOf(IsolationError);
     expect((await prisma.recruitingRole.findUniqueOrThrow({ where: { id: roleId } })).archivedAt).not.toBeNull();

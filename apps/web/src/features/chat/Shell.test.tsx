@@ -869,41 +869,37 @@ it("maps the current role Contacts to its bound CRM while preserving search resu
   expect(shellApi.createGroup).not.toHaveBeenCalled();
 });
 
-it.each(["feedback"])(
-  "keeps CRM history and the current native %s task in the same role",
-  async (section) => {
-    shellApi.recruiting.crmData.mockResolvedValue({
-      operation: "candidates",
-      source: { serverId: "crm-source", serverRevision: 2, organizationId: "org-1", name: "CRM" },
-      checkedAt: "2026-10-22T00:00:00Z",
-      scope: "legacy_role_labels",
-      selectedRole: {
-        crmRoleId: "crm-role",
-        clientId: "client-1",
-        clientLabel: "Example client",
-        roleLabel: "Existing role",
-        summary: null,
-      },
-      items: [],
-      total: 610,
-      offset: 0,
-      nextOffset: null,
-    });
-    const view = await renderFeedbackShell("group", undefined, {
-      isDeploymentOwner: false,
-      openFeedback: false,
-      initialPath: `/app/g/group-1?view=${section}`,
-      crmTarget: boundCrmTarget,
-    });
-    expect(container?.textContent).not.toContain("Earlier history");
-    if (section === "inbox") expect(shellApi.recruiting.correspondence).toHaveBeenCalled();
-    // The role's own view and its CRM history share one page; there is no source toggle.
-    expect(container?.textContent).not.toContain("Current search");
-    expect(view.getPath()).toContain(`/app/g/group-1?view=${section}`);
-    expect(view.getPath()).not.toContain("crmServer");
-    expect(shellApi.followUp).not.toHaveBeenCalled();
-  },
-);
+it("keeps CRM history and native feedback in the same role", async () => {
+  shellApi.recruiting.crmData.mockResolvedValue({
+    operation: "candidates",
+    source: { serverId: "crm-source", serverRevision: 2, organizationId: "org-1", name: "CRM" },
+    checkedAt: "2026-10-22T00:00:00Z",
+    scope: "legacy_role_labels",
+    selectedRole: {
+      crmRoleId: "crm-role",
+      clientId: "client-1",
+      clientLabel: "Example client",
+      roleLabel: "Existing role",
+      summary: null,
+    },
+    items: [],
+    total: 610,
+    offset: 0,
+    nextOffset: null,
+  });
+  const view = await renderFeedbackShell("group", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+    initialPath: "/app/g/group-1?view=feedback",
+    crmTarget: boundCrmTarget,
+  });
+  expect(container?.textContent).not.toContain("Earlier history");
+  // The role's own view and its CRM history share one page; there is no source toggle.
+  expect(container?.textContent).not.toContain("Current search");
+  expect(view.getPath()).toContain("/app/g/group-1?view=feedback");
+  expect(view.getPath()).not.toContain("crmServer");
+  expect(shellApi.followUp).not.toHaveBeenCalled();
+});
 
 it("titles a bound role workbench with its native role however its reads arrive", async () => {
   let stream!: Parameters<typeof CoreModule.runThreadSubscription>[0];
@@ -1095,6 +1091,7 @@ it("sends role instructions with the selected keys as ordinary human messages", 
 });
 
 it("reads the role's calibration round once per change, shared by the chat and its views", async () => {
+  vi.useFakeTimers();
   shellApi.recruiting.calibrationRound.mockResolvedValue({
     roleId: "role-1",
     round: { round: 1, approvedAt: null, expansionAuthorized: false, candidates: [] },
@@ -1110,17 +1107,17 @@ it("reads the role's calibration round once per change, shared by the chat and i
   });
   const reads = () => shellApi.recruiting.calibrationRound.mock.calls.length;
   await vi.waitFor(() => expect(reads()).toBeGreaterThan(0));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  // Finish each coalescing window before testing the next distinct change.
+  const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  await settle();
   const before = reads();
   for (let i = 0; i < 3; i++) {
     const workspaceReads = shellApi.recruiting.getWorkspace.mock.calls.length;
     await sendAccountFrame({ recruiting: { roleId: "role-1" } });
-    await vi.waitFor(() =>
-      expect(shellApi.recruiting.getWorkspace.mock.calls.length).toBeGreaterThan(workspaceReads),
-    );
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    await settle();
+    expect(shellApi.recruiting.getWorkspace.mock.calls.length).toBeGreaterThan(workspaceReads);
+    expect(reads() - before).toBe(i + 1);
   }
-  expect(reads() - before).toBe(3);
 });
 
 it("keeps an open profile working after a shortlist save refreshes the role", async () => {
