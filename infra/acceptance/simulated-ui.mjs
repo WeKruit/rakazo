@@ -39,6 +39,25 @@ export function roleForStop(groups, chat) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+// First visible content can precede the last loading indicator. Keep the stricter
+// page-ready measurement for acceptance, even when another panel is still busy.
+export function observePageLoad(load, text, busy, content, elapsedMs, totalMs = elapsedMs) {
+  const seconds = Math.round(elapsedMs / 100) / 10;
+  load.loading = busy || /加载中|正在加载|\bLoading\b[^\n]*(…|\.\.\.)/.test(text);
+  load.loadingObserved ||= load.loading;
+  if (content && load.firstContentSeconds == null) {
+    load.firstContentSeconds = seconds;
+    load.loadingAtFirstContent = load.loading;
+  }
+  const ready = content && !load.loading && text.trim().length >= 20;
+  if (ready) {
+    // The judge keeps the entire action, including any preceding role switch.
+    load.loadSeconds ??= Math.round(totalMs / 100) / 10;
+    load.targetReadySeconds ??= seconds;
+  }
+  return ready;
+}
+
 // Account pages a recruiter opens from the sidebar, and the pages inside one role.
 export const ACCOUNT_PAGES = [
   "contacts",
@@ -189,23 +208,24 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   });
   let shots = 0;
   // How long the last page took to show, for the judge (slow or stuck pages are a UX failure).
-  let loadMs = null;
+  let lastLoad = null;
   let clickProblem;
   let openedLink = null;
   let openedDisclosure = null;
   let openedSelect = null;
   let lastPressAt;
-  // The slowest server calls of the last page open, so a slow page shows where its time went.
-  let calls = null;
-  // The longest any of the last page open's calls waited in the test browser before being sent.
-  let queuedMs = 0;
-
-  // The app keeps a live stream open, so the network is never idle: a page has settled when its
-  // text has stopped changing for a second and nothing shows as loading (at most 15 s).
-  const settle = async () => {
+  const briefName = /^(Job brief|岗位需求)$/;
+  const briefPanel = () => page.getByRole("complementary", { name: briefName });
+  const briefContent = () => briefPanel().locator('[data-slot="card-title"]')
+    .filter({ hasText: /^(Must-haves|必须条件|必须有)$/ });
+  // The app streams continuously. Keep waiting for one second of stable text, up to 30 s.
+  const settle = async (load = {}, at = Date.now(), destination, started = at) => {
     let last = "";
     let stableSince = Date.now();
-    let shownAt = null;
+    const brief = destination?.searchParams.get("brief") === "1";
+    const shortlist = destination?.searchParams.get("view") === "shortlist";
+    const directory = page.getByRole("region", { name: /^(Shortlist|候选名单)$/ });
+    const account = page.getByTestId("account-recruiting-view");
     for (const until = Date.now() + 30_000; Date.now() < until; await sleep(300)) {
       // A hidden <main> (the conversation shell under Home) reports its whole textContent from
       // innerText, skeleton included: settle reads the page the recruiter sees (U12, 12-15); on Home (no visible <main>) it reads the page body, as view does.
@@ -214,58 +234,140 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         .first()
         .innerText()
         .catch(() => "");
-      const busy = await page
-        .locator('[aria-busy="true"]:visible, [role="progressbar"]:visible')
-        .count()
-        .catch(() => 0);
-      // "正在加载已发邮件…", "Loading sent emails…": any loading line, not only the bare word.
-      const loading = /加载中|正在加载|\bLoading\b[^\n]*(…|\.\.\.)/.test(text);
-      // Shown: content and nothing loading. A live search keeps changing the text after that,
-      // which is not a slow page (round K: 19-32 s "slow" while rows arrived every second).
-      if (shownAt === null && !busy && !loading && text.trim().length >= 20) shownAt = Date.now();
-      if (text !== last || busy || loading || text.trim().length < 20) {
+      const busy = await page.locator('[aria-busy="true"]:visible, [role="progressbar"]:visible').count();
+      let content = text.trim().length >= 20;
+      if (brief || shortlist) {
+        // A tab label, sidebar or previous view can already have 20 characters.
+        const current = new URL(page.url());
+        const matched = current.origin === destination.origin && current.pathname === destination.pathname &&
+          ["view", "role", "brief"].every(key => current.searchParams.get(key) === destination.searchParams.get(key));
+        if (brief) {
+          if (matched && await briefPanel().locator(':scope > section > p[role="alert"]').isVisible()) {
+            load.targetStatus = "failed";
+            return;
+          }
+          if (matched && await briefPanel().getByText(/^(No role linked yet\. Describe the role in this conversation\.|尚未关联岗位。请在这个对话中描述岗位。)$/).isVisible()) {
+            load.targetStatus = "unavailable";
+            return;
+          }
+          content = matched && await briefContent().isVisible();
+        } else content = matched &&
+          (current.pathname === "/app"
+            ? await account.locator('a[aria-current="page"][href*="view=shortlist"]').isVisible() &&
+              await account.locator('section:not([aria-busy=true]) > ul > li:visible')
+                .or(account.getByText(/^(No roles yet\.|还没有职位。|0 people|0 loaded|0 人|已加载 0 人)$/)).first().isVisible()
+            : await directory.locator("[data-candidate-name]:visible")
+                .or(directory.getByText(/^(No shortlisted candidates (yet|match these filters)\.|暂无入选候选人。|没有符合这些筛选的入选候选人。)$/))
+                .first().isVisible());
+      }
+      const now = Date.now();
+      const ready = observePageLoad(load, text, Boolean(busy), content, now - at, now - started);
+      if (text !== last || !ready) {
         last = text;
         stableSince = Date.now();
-      } else if (Date.now() - stableSince >= 1_000) return shownAt;
+      } else if (Date.now() - stableSince >= 1_000) {
+        if (brief || shortlist) load.targetStatus = "ready";
+        return;
+      }
     }
-    return shownAt;
+    load.settleTimedOut = true;
+    if (brief || shortlist) load.targetStatus = "timed_out";
+    // Preserve the full wait as a lower bound when the page never became ready.
+    load.loadSeconds ??= Math.round((Date.now() - started) / 100) / 10;
   };
-  const open = async (url) => {
+  const open = async (url, link, switchAt) => {
+    lastLoad = null;
     openedLink = null;
     openedDisclosure = null;
     openedSelect = null;
-    const at = Date.now();
+    const destination = new URL(origin + url);
+    const load = { navigation: link ? "link" : "document", firstContentSeconds: null, loadAttribution: "unknown" };
     const seen = [];
     const record = (request) => {
       if (!request.url().includes("/rpc/")) return;
+      const { startTime, requestStart } = request.timing();
+      if (startTime < at) return;
+      const doneMs = Date.now() - at;
       const kind = (request.postData() ?? "").match(/"kind":"(\w+)"/)?.[1];
       const path = new URL(request.url()).pathname.replace("/rpc/", "");
-      seen.push(
-        request
-          .response()
-          .then((response) => ({
-            call: kind ? `${path}#${kind}` : path,
-            doneMs: Date.now() - at,
-            serverMs: Number(response?.headers()["x-envoy-upstream-service-time"]) || null,
-            // Time the call waited in the browser before it was sent: the test browser reaches
-            // the deployment over HTTP/1.1 through the sandbox proxy (6 connections per host,
-            // some held by live streams), which a recruiter's HTTP/2 browser does not wait.
-            queuedMs: Math.max(0, Math.round(request.timing().requestStart)) || 0,
-          }))
-          .catch(() => null),
-      );
+      // Concurrent calls are diagnostics only. Neither requestStart nor a background
+      // RPC's duration establishes how much of the visible wait it caused.
+      seen.push(request.response().then(response => {
+        const upstream = response?.headers()["x-envoy-upstream-service-time"];
+        return {
+          call: kind ? `${path}#${kind}` : path,
+          doneMs,
+          serverMs: /^\d+$/.test(upstream) ? Number(upstream) : null,
+          requestStartMs: requestStart >= 0 ? Math.round(requestStart) : null,
+        };
+      }).catch(() => null));
     };
+    const at = Date.now();
+    if (switchAt !== undefined) load.roleSwitchSeconds = (at - switchAt) / 1000;
     page.on("requestfinished", record);
-    await page.goto(`${origin}${url}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    const shownAt = await settle();
-    page.off("requestfinished", record);
-    // Time until the page showed its content with nothing loading.
-    loadMs = shownAt === null ? Date.now() - at : Math.max(0, shownAt - at);
-    const finished = (await Promise.all(seen)).filter(Boolean);
-    queuedMs = finished.length ? Math.max(...finished.map((call) => call.queuedMs)) : 0;
-    calls = finished
-      .sort((a, b) => b.doneMs - a.doneMs)
-      .slice(0, 8);
+    try {
+      if (link) await link.click({ timeout: 10_000 });
+      else await page.goto(destination.href, { waitUntil: "domcontentloaded", timeout: 60_000 });
+      await settle(load, at, destination, switchAt);
+    } catch (error) {
+      lastLoad = { ...load, targetStatus: "failed" };
+      throw error;
+    } finally {
+      page.off("requestfinished", record);
+    }
+    const calls = (await Promise.all(seen)).filter(Boolean).sort((a, b) => b.doneMs - a.doneMs).slice(0, 8);
+    lastLoad = { ...load, ...(calls.length ? { calls } : {}) };
+    if (load.targetStatus && load.targetStatus !== "ready")
+      throw new Error(`Target view ${load.targetStatus}.`);
+  };
+  // Sidebar role buttons expose names, which can repeat. Directory links expose the exact group.
+  const openBrief = async (path, current) => {
+    lastLoad = null;
+    const switching = current.origin !== origin || current.pathname !== path;
+    if (!switching && current.searchParams.get("brief") === "1") {
+      // Re-reading an open panel is not another navigation or load sample.
+      const state = {};
+      await settle(state, Date.now(), current);
+      lastLoad = { targetStatus: state.targetStatus === "ready" ? "already_open" : state.targetStatus };
+      if (state.targetStatus !== "ready") throw new Error(`Target view ${state.targetStatus}.`);
+      return;
+    }
+    const switchAt = switching ? Date.now() : undefined;
+    const directory = page.getByRole("region", { name: /^(All roles|全部岗位)$/ });
+    try {
+      if (switching) {
+        const roles = page.getByRole("button", { name: /^(Role directory|岗位目录)$/ });
+        if (!await roles.isVisible()) {
+          const menu = page.getByRole("button", { name: /^(Open navigation|Show navigation|打开导航|显示导航)$/ });
+          if (await menu.isVisible()) await menu.click({ timeout: 10_000 });
+        }
+        await roles.click({ timeout: 10_000 });
+        await directory.locator('[aria-live="polite"], [role="alert"]').first().waitFor({ timeout: 30_000 });
+        const role = directory.locator(`a[href=${JSON.stringify(path + "?view=conversation")}]:visible`);
+        const next = directory.getByRole("button", { name: /^(Next|下一步)$/ });
+        while (!await role.count()) {
+          if (await directory.getByRole("alert").count()) throw new Error("Role directory failed to load.");
+          if (!await next.isVisible() || !await next.isEnabled()) {
+            lastLoad = { targetStatus: "unavailable", roleSwitchSeconds: (Date.now() - switchAt) / 1000 };
+            throw new Error("The requested role is not available in the directory.");
+          }
+          const range = directory.locator('p[aria-live="polite"]');
+          const previous = await range.innerText();
+          await next.click({ timeout: 10_000 });
+          await range.filter({ hasNotText: previous }).waitFor({ timeout: 10_000 });
+        }
+        await role.click({ timeout: 10_000 });
+        await page.waitForURL(url => url.origin === origin && url.pathname === path, { timeout: 30_000 });
+      }
+      const link = page.getByRole("link", { name: briefName })
+        .and(page.locator(`a[href^=${JSON.stringify(path + "?")}][href*="brief=1"]:visible`)).first();
+      const href = await link.getAttribute("href", { timeout: 30_000 });
+      if (new URL(href, origin).searchParams.get("brief") !== "1") throw new Error("Invalid job brief link.");
+      await open(href, link, switchAt);
+    } catch (error) {
+      lastLoad ??= { targetStatus: "failed", ...(switching ? { roleSwitchSeconds: (Date.now() - switchAt) / 1000 } : {}) };
+      throw error;
+    }
   };
   // The numbers the page shows for a role, by what each counts (the page marks them): measured
   // against the server's people count at the same moment (gap board K6).
@@ -383,6 +485,11 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     // Closing a dialog or navigating can immediately remove the pressed control.
     const disclosure = await target.evaluate(el => el.tagName === "SUMMARY");
     try {
+      if (!newTab && destination?.origin === new URL(origin).origin &&
+          (destination.searchParams.get("view") === "shortlist" || destination.searchParams.get("brief") === "1")) {
+        await open(destination.pathname + destination.search, target);
+        return true;
+      }
       await target.click({ timeout: 10_000 });
     } catch (error) {
       clickProblem = `Could not press “${name}”. ${error.message}`;
@@ -449,16 +556,22 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     /** Opens a page by name: home, an account page, or a page inside one role's chat. */
     async openPage(name, groupId) {
       if (name === "home") return open("/");
-      const url = groupId && ROLE_PAGES.includes(name)
-        ? `/app/g/${encodeURIComponent(groupId)}?view=${name}`
+      const path = groupId && `/app/g/${encodeURIComponent(groupId)}`;
+      const current = new URL(page.url());
+      if (name === "brief" && path) return openBrief(path, current);
+      const url = path && ROLE_PAGES.includes(name)
+        ? `${path}?view=${name}`
         : ACCOUNT_PAGES.includes(name) ? `/app?view=${name}&role=all` : null;
       if (!url) throw new Error(`no page called ${name}`);
       // Looking at the page already open closes an open menu instead of reloading it, which would
       // drop the page's own choices, such as Contacts' Display columns (tag play 11, 12-15).
-      const current = new URL(page.url());
       if (current.pathname + current.search === url) {
         if (await page.locator('[role="menu"]:visible').count()) await page.keyboard.press("Escape");
         return;
+      }
+      if (name === "shortlist") {
+        const link = page.locator(`nav a[href=${JSON.stringify(url)}]:visible`);
+        if (await link.count() === 1) return open(url, link);
       }
       return open(url);
     },
@@ -688,7 +801,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     },
     /** What the recruiter sees now: the address, the page's text, and the buttons on it. */
     async view(limit = 3500) {
-      await settle();
+      if (!lastLoad?.targetStatus) await settle();
       const panel = await activePanel();
       // The visible <main>: the conversation shell stays mounted, hidden, under Home (U12).
       const surface = panel ?? page.locator("main:visible, body:not(:has(main:visible))").first();
@@ -797,18 +910,11 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         ...(await conversationBeside()),
         ...(openedLink ? { openedLink } : {}),
         ...(openedEvent ? { openedEvent } : {}),
-        ...(loadMs === null ? {} : {
-          loadSeconds: Math.round(loadMs / 100) / 10,
-          // What a recruiter's browser would wait: the show time less the test browser's own queue.
-          loadSecondsWithoutTestQueue: Math.round(Math.max(0, loadMs - queuedMs) / 100) / 10,
-        }),
-        ...(calls?.length ? { calls } : {}),
+        ...lastLoad,
       };
       const counts = await shownCounts();
       if (counts.length) seen.counts = counts;
-      loadMs = null;
-      calls = null;
-      queuedMs = 0;
+      lastLoad = null;
       return seen;
     },
     async shot(label) {

@@ -3,10 +3,88 @@ import { after, test } from "node:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { closeBrowser, dialogMoveProblem, openUi } from "./simulated-ui.mjs";
+import { closeBrowser, dialogMoveProblem, observePageLoad, openUi } from "./simulated-ui.mjs";
 import { candidatePublicDocuments } from "./fixtures/candidate-public-documents.mjs";
 
 after(closeBrowser);
+test("Shortlist timing separates visible content from loading and ignores unrelated RPC timings", () => {
+  const load = { calls: [{ call: "today.read", requestStartMs: 240 }] };
+  const shell = "Candidates · Contacts · Shortlist";
+  assert.equal(observePageLoad(load, shell, false, false, 300), false);
+  assert.equal(load.loadSeconds, undefined);
+  assert.equal(load.firstContentSeconds, undefined);
+  assert.equal(observePageLoad(load, shell + " Ada", true, true, 900), false);
+  assert.equal(load.firstContentSeconds, 0.9);
+  assert.equal(load.loadingAtFirstContent, true);
+  assert.equal(observePageLoad(load, shell + " Ada 加载中…", false, true, 1200), false);
+  assert.equal(load.loadSeconds, undefined);
+  assert.equal(observePageLoad(load, shell + " Ada", false, true, 1800), true);
+  observePageLoad(load, shell + " Ada Lin", false, true, 5100);
+  assert.equal(load.firstContentSeconds, 0.9);
+  assert.equal(load.loadSeconds, 1.8);
+  assert.equal(load.loading, false);
+  assert.equal(load.loadingObserved, true);
+  assert.equal(load.loadSecondsWithoutTestQueue, undefined);
+});
+
+test("Brief timing uses the exact role link, separates switching and waits for requirements", async () => {
+  const ui = await openUi({ origin: "http://127.0.0.1", cookie: "fixture=local" });
+  try {
+    let documents = 0;
+    await ui.page.route("**/*", route => {
+      documents++;
+      return route.fulfill({ contentType: "text/html", body: `<main>
+        <button onclick="history.pushState({}, '', '/app?view=roles'); roles.hidden=false">Role directory</button>
+        <section id="roles" aria-label="All roles" hidden><p aria-live="polite">1–2 of 2</p>
+          <a href="/app/g/role-aa?view=conversation">Open Engineer</a>
+          <a href="/app/g/role-a?view=conversation" onclick="event.preventDefault(); history.pushState({}, '', this.href); setTimeout(()=>brief.hidden=false,300)">Open Engineer</a>
+        </section>
+        <a href="/app/g/role-aa?view=results&brief=1">Job brief</a>
+        <a id="brief" hidden href="/app/g/role-a?view=results&brief=1" onclick="event.preventDefault(); history.pushState({}, '', this.href); panel.hidden=false; setTimeout(()=>criteria.hidden=false,450)">Job brief</a>
+        <aside id="panel" aria-label="Job brief" hidden><h2>Job brief</h2>
+          <div id="criteria" data-slot="card-title" hidden>Must-haves</div>
+        </aside></main>` });
+    });
+    await ui.page.goto("http://127.0.0.1/app/g/role-aa?view=results");
+    await ui.openPage("brief", "role-a");
+    const screen = await ui.view();
+    assert.equal(documents, 1);
+    assert.equal(screen.url, "/app/g/role-a?view=results&brief=1");
+    assert.equal(screen.navigation, "link");
+    assert.ok(screen.roleSwitchSeconds >= 0.3);
+    assert.ok(screen.firstContentSeconds >= 0.4);
+    assert.ok(screen.targetReadySeconds >= screen.firstContentSeconds);
+    assert.ok(screen.loadSeconds >= screen.targetReadySeconds + 0.2);
+    assert.equal(screen.targetStatus, "ready");
+    await ui.openPage("brief", "role-a");
+    const already = await ui.view();
+    assert.equal(already.targetStatus, "already_open");
+    assert.equal(already.loadSeconds, undefined);
+  } finally { await ui.close(); }
+});
+
+test("Brief timing distinguishes an unavailable role from a failed panel without recording a successful load", async () => {
+  const ui = await openUi({ origin: "http://127.0.0.1", cookie: "fixture=local" });
+  try {
+    await ui.page.route("**/*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body: `<main>
+      <button>岗位目录</button><section aria-label="全部岗位"><p aria-live="polite">还没有职位。</p></section>
+      <a href="/app/g/role-a?view=results&brief=1" onclick="event.preventDefault(); history.pushState({}, '', this.href); panel.hidden=false">岗位需求</a>
+      <aside id="panel" aria-label="岗位需求" hidden><section><p role="alert">无法加载招聘，请刷新重试。</p></section></aside>
+    </main>` }));
+    await ui.page.goto("http://127.0.0.1/app/g/role-a?view=results");
+    await assert.rejects(ui.openPage("brief", "role-b"), /not available/);
+    const missing = await ui.view();
+    assert.equal(missing.targetStatus, "unavailable");
+    assert.equal(missing.loadSeconds, undefined);
+    await assert.rejects(ui.openPage("brief", "role-a"), /failed/);
+    const failed = await ui.view();
+    assert.equal(failed.targetStatus, "failed");
+    assert.equal(failed.firstContentSeconds, null);
+    assert.equal(failed.loadSeconds, undefined);
+    assert.equal(failed.roleSwitchSeconds, undefined);
+  } finally { await ui.close(); }
+});
+
 test("a bounded chat observation includes the message in the reopened viewport", async () => {
   const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
   try {
