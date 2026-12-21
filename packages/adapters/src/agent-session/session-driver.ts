@@ -23,6 +23,7 @@ import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "../executor.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { driveClaudeRecruitingSession } from "./claude-driver.js";
+import { driveManagedKruitSession, managedKruitConfig } from "./runtime/managed/managed-driver.js";
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
 import { prismaCatchupSource, roomCatchup, SEEN_SEQ } from "./room-catchup.js";
 import type { RunInput, RunProjectionDeps } from "./run-projection.js";
@@ -289,8 +290,12 @@ export function createSessionDriver(deps: SessionDriverDeps) {
         thread?.activeRecruitingRoleId ||
         thread?.groupId?.startsWith("recruiting-global-") ||
         (bot && recruitingBotKey(bot))
-      )
+      ) {
+        // A deployment that runs Kruit as the account's managed agent (infra/managed-agents/).
+        const managed = managedKruitConfig();
+        if (managed) return driveManagedKruitSession(deps, managed, { ...key, sessionId }, signal);
         return driveClaudeRecruitingSession(deps, { ...key, sessionId }, signal);
+      }
     }
     const secrets = [...(deps.secrets ?? [])];
     const triggers = new Map<string, string>();

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "resources": {
+    "./agents/kruit-stage.md": {
+      "kind": "agent",
+      "id": "agent_01MnvoB62Ey4riECBCDq6oFM",
+      "version": "21",
+      "hash": ""
+    }
+  }
+}

@@ -139,6 +139,8 @@ def render_page(body: dict):
          "MODAL_ENVIRONMENT": MODAL_ENVIRONMENT,
          "RAKAZO_INTERNAL_DELIVERY_ONLY": "true" if TEST_ENVIRONMENT or RELEASE_PROFILE == "staging" else "false",
          "RAKAZO_RELEASE_PROFILE": RELEASE_PROFILE, "RAKAZO_GIT_SHA": SOURCE_REVISION,
+         # The test environment runs Kruit as the Console-built managed agent (infra/managed-agents/).
+         "RAKAZO_MANAGED_KRUIT": "/app/infra/managed-agents/kruit-stage" if TEST_ENVIRONMENT else "",
          # Only the test environment lets the owner inject a network blip for reliability plays.
          "FAULT_INJECTION": "true" if MODAL_ENVIRONMENT == "test" else "false",
          # Parallel plays sign in many test accounts, so the test environment has no sign-in limit.
