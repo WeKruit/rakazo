@@ -1,6 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb } from "@rakazo/db"
+import { endThreadWorkInTransaction } from "@rakazo/domain/jobs";
 import { bindRecruitingRole, createRecruitingRole } from "@rakazo/domain/roles";
 import { roleRequestProgress, setRoleSearchTarget } from "@rakazo/domain/search";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -659,6 +660,70 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     await prisma.$transaction((tx) => setRoleSearchTarget(tx, scope, next, { asked: 40 }));
     await start("c", next.id);
     expect((await workEstimateForRecruiter(prisma, actor, thread.id))?.longSearch).toBe("wait");
+  });
+
+  it.each(["a", "b"])("keeps the request's email choice when wave %s is cancelled and the recruiter resumes", async (wave) => {
+    const { thread, actor, scope, start, finish, save, ref, reconcile, sent } = await searchWaves(wave === "a" ? 1 : 2);
+    if (wave === "b") {
+      await save("a");
+      await finish("a");
+      await start("b");
+    }
+    const stopped = await prisma.$transaction((tx) => endThreadWorkInTransaction(tx, { spaceId, userId, threadId: thread.id }));
+    expect(stopped.searches).toEqual([ref(wave)]);
+    await reconcile();
+    expect(sent()).toHaveLength(0);
+
+    const resume = await prisma.message.create({
+      data: { threadId: thread.id, seq: 1, role: "user", blocks: [{ kind: "text", text: "Resume this search." }] },
+    });
+    await prisma.$transaction((tx) => setRoleSearchTarget(tx, scope, resume, { resume: true }));
+    await start("next");
+    expect.soft((await workEstimateForRecruiter(prisma, actor, thread.id))?.longSearch).toBe("email");
+    await save("next");
+    await finish("next");
+    expect(await roleRequestProgress(prisma, scope)).toMatchObject({ stopped: false, remaining: 0 });
+    await Promise.all([reconcile(), reconcile()]);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("does not announce an earlier completed wave when an unbound search is cancelled", async () => {
+    const { actor, thread, turn } = await roleConversation();
+    const email = new EmailEmulator();
+    await prisma.user.update({ where: { id: userId }, data: { emailVerified: true } });
+    const first = `agent_run_${thread.id}_a`;
+    await startWorkEstimate(prisma, turn, { ref: first, kind: "search", people: 100 });
+    await chooseLongSearch(prisma, actor, thread.id, { choice: "email", remember: false });
+    await finishWorkEstimate(prisma, spaceId, first);
+    await startWorkEstimate(prisma, turn, { ref: `agent_run_${thread.id}_b`, kind: "search", people: 40 });
+    await prisma.$transaction((tx) => endThreadWorkInTransaction(tx, { spaceId, userId, threadId: thread.id }));
+    await reconcileLongSearchEmails({
+      prisma, email, webOrigin: "https://app.example.test", now: new Date(Date.now() + 6 * MINUTE), batchSize: 50,
+    });
+    expect(email.sent.some((mail) => mail.text.includes(`/app/g/${thread.groupId}`))).toBe(false);
+  });
+
+  it("does not count the previous request's pending wave against a newer completed search", async () => {
+    const { thread, role, scope, start, finish, reconcile, sent } = await searchWaves();
+    const next = await prisma.message.create({
+      data: { threadId: thread.id, seq: 1, role: "user", blocks: [{ kind: "text", text: "Start a new search." }] },
+    });
+    await prisma.$transaction((tx) => setRoleSearchTarget(tx, scope, next, { asked: 1 }));
+    await start("b", next.id);
+    await chooseLongSearch(prisma, scope, thread.id, { choice: "email", remember: false });
+    await prisma.recruitingCandidate.create({
+      data: {
+        roleId: role.id, creditedRequestId: next.id, candidateKey: "new-person",
+        assessments: { create: { requirementsRevision: 1, summary: "",
+          exaEvidence: { runId: "b", sourceEffectId: "new-receipt", sourceUrls: ["https://example.test/b"], hardCriteria: [] },
+        } },
+      },
+    });
+    await finish("b");
+    expect(await roleRequestProgress(prisma, scope)).toMatchObject({ requestId: next.id, remaining: 0 });
+    await reconcile();
+    expect.soft(sent()).toHaveLength(1);
+    expect(await workEstimateForRecruiter(prisma, scope, thread.id)).toBeNull();
   });
 
   it("does not email one role's results under another role after a rebind", async () => {

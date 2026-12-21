@@ -519,6 +519,8 @@ export async function roleRequestFacts(
       (q."stoppedAt" IS NULL AND (EXISTS (SELECT 1 FROM external_effects e JOIN runs n ON n.id=e."runId"
         WHERE n."threadId"=r."sourceThreadId" AND e.kind='work_estimate' AND e.status='running'
           AND starts_with(e."idempotencyKey",'work_estimate:agent_run_')
+          AND (e.request->>'requestId' IS NULL OR
+            (e.request->>'roleId'=r.id AND e.request->>'requestId'=q."sourceMessageId"))
           -- A re-check of people already shown finds nobody new, so it is not a search (stage PM14
           -- 12-14: the role told the recruiter "the search is still running" during a re-check).
           AND NOT EXISTS (SELECT 1 FROM external_effects b WHERE b."runId"=e."runId"

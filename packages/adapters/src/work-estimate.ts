@@ -118,7 +118,7 @@ async function sameAsk(
     where: {
       kind: WORK_ESTIMATE_KIND,
       spaceId: run.spaceId,
-      status: { in: ["running", "done"] },
+      status: { in: requestId ? ["running", "done", "cancelled"] : ["running", "done"] },
       ...(requestId ? { request: { path: ["requestId"], equals: requestId } } : { createdAt: { gte: new Date(since) } }),
       run: { threadId: run.threadId },
     },
@@ -324,6 +324,16 @@ export async function currentOpenEstimate(
   for (const row of rows) {
     const open = openEstimate(row);
     if (!open || (open.kind === "emails" && !BUSY.includes(row.run.status))) continue;
+    const request = row.request as Partial<Request>;
+    if (request.requestId && request.roleId) {
+      // A previous provider run remains cancellable but is no longer the current search.
+      const current = await prisma.recruitingSearchRequest.findFirst({
+        where: { roleId: request.roleId, role: { activeThreads: { some: { id: thread.threadId } } } },
+        orderBy: { sourceSeq: "desc" },
+        select: { sourceMessageId: true, stoppedAt: true },
+      });
+      if (current?.sourceMessageId !== request.requestId || current.stoppedAt) continue;
+    }
     if (await finishReached(prisma, row)) continue;
     return open;
   }
@@ -380,7 +390,7 @@ export async function markCountdownReported(
   const { count } = await prisma.externalEffect.updateMany({
     where: {
       id: firstId,
-      status: id === firstId ? "running" : { in: ["running", "done"] },
+      status: id === firstId ? "running" : { in: ["running", "done", "cancelled"] },
       OR: [
         { result: { equals: Prisma.DbNull } },
         { result: { path: ["reported"], lt: originalOnly ? 1 : elapsed } },

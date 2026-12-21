@@ -139,7 +139,8 @@ export async function reconcileLongSearchEmails(deps: {
         SELECT 1 FROM external_effects wave JOIN runs wr ON wr.id = wave."runId"
         WHERE wr."threadId" = r."threadId" AND wave.kind = e.kind
           AND COALESCE(wave.request->>'firstId', wave.id) = f."firstId"
-          AND (wave.status <> 'done' OR (wave."updatedAt", wave.id) > (e."updatedAt", e.id))
+          AND (wave.status = 'running' OR (wave.status = 'cancelled' AND e.request->>'requestId' IS NULL)
+            OR (wave."updatedAt", wave.id) > (e."updatedAt", e.id))
       )
       AND starts_with(e."idempotencyKey", ${`${WORK_ESTIMATE_KIND}:agent_run_`})
       AND e.request->>'kind' = 'search'
