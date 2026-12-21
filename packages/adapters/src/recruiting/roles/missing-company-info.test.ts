@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const flags = vi.hoisted(() => ({ raiseAdminFlag: vi.fn() }));
 vi.mock("../../admin-flags.js", () => flags);
@@ -14,12 +14,21 @@ const base = {
 };
 
 describe("company info nobody found", () => {
+  beforeEach(() => { flags.raiseAdminFlag.mockClear(); });
+
+  it.each([true, false])("does not report delivery without recipients (created=%s)", async (created) => {
+    flags.raiseAdminFlag.mockResolvedValueOnce({ flag: {}, created, notified: [] });
+    expect(
+      await flagMissingCompanyInfo({ prisma: {} as never }, { ...base, missing: ["pay"] }),
+    ).toEqual({ teamTold: false });
+  });
+
   it("tells the team once per role and set of missing items, and never stops the save", async () => {
-    flags.raiseAdminFlag.mockResolvedValueOnce({ flag: {}, created: true, notified: [] });
+    flags.raiseAdminFlag.mockResolvedValueOnce({ flag: {}, created: true, notified: ["recipient"] });
     expect(
       await flagMissingCompanyInfo(
         { prisma: {} as never },
-        { ...base, company: "Acme", missing: ["what it does", " pay "] },
+        { ...base, company: "Acme", missing: ["what it does", " pay ", "pay"] },
       ),
     ).toEqual({ teamTold: true });
     expect(flags.raiseAdminFlag).toHaveBeenCalledWith(
@@ -37,7 +46,7 @@ describe("company info nobody found", () => {
       teamTold: false,
       notTold: "db down",
     });
-    expect(await flagMissingCompanyInfo({ prisma: {} as never }, { ...base, missing: [] })).toEqual(
+    expect(await flagMissingCompanyInfo({ prisma: {} as never }, { ...base, missing: ["  "] })).toEqual(
       { teamTold: false },
     );
     expect(flags.raiseAdminFlag).toHaveBeenCalledTimes(2);

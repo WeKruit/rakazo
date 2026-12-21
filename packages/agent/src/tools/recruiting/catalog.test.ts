@@ -21,6 +21,7 @@ import type {
 import { effectKey, type EffectLedger } from "@rakazo/domain/approvals";
 import { recruitingCatalog } from "./catalog.js";
 import { personalSkillsTool } from "./personal-skills.js";
+import { roleTool } from "./role.js";
 import { schedulingTool } from "./scheduling.js";
 import { gmailReplyHeaders } from "@rakazo/adapters/modules/gmail-message";
 import { withEffect } from "./effects.js";
@@ -511,6 +512,26 @@ function turnPrisma() {
 }
 
 describe("recruiting_role", () => {
+  it.each([true, false])("does not claim delivery or expose errors for a company flag (queued=%s)", async (queued) => {
+    const saved = { status: "saved", workspace: null, source: null, changed: true };
+    vi.mocked(executeRecruitingRoleTool).mockResolvedValueOnce(saved as never);
+    const enqueue = vi.fn(async () => {
+      if (!queued) throw new Error("internal queue failure");
+    });
+    const role = roleTool({
+      prisma: turnPrisma(), artifacts: {} as never, events: {} as never, jobs: { enqueue },
+    });
+    const result = await role.run(
+      { operation: "client", roleId: "role", missing: [" pay ", "pay"] },
+      callWith(ledger()),
+    );
+    expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({
+      name: "admin_flag.missing_company_info", replaceKey: "admin_flag.missing_company_info:role:pay",
+      keepExisting: true,
+    }));
+    expect(result).toEqual(queued ? saved : { ...saved, teamTold: false });
+  });
+
   it("repeats a save refused over its citations once, under its own effect, without quotes", async () => {
     const saved = { status: "saved", workspace: null, source: null, changed: true };
     vi.mocked(executeRecruitingRoleTool)

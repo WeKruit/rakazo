@@ -95,9 +95,8 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
       ...(clientNotSaved ? { clientNotSaved } : {}),
     } as ToolOutput;
   };
-  // A client save naming what the emails need and nobody found tells the team (missing): the
-  // worker raises the flag, since admin_flags is server-only.
-  const teamTold = async (
+  // Only the worker can observe delivery. Enqueueing a flag gives no delivery receipt.
+  const queueCompanyFlag = async (
     turn: RecruitingTurn,
     args: Record<string, unknown>,
     saved: Awaited<ReturnType<typeof execute>>,
@@ -106,7 +105,7 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
       args.operation === "client" && Array.isArray(args.missing) ? args.missing : []
     ).filter((item): item is string => typeof item === "string" && item.trim() !== "");
     if (!missing.length || typeof args.roleId !== "string") return {};
-    if (!deps.jobs) return { teamTold: false, notTold: "No background queue in this deployment." };
+    if (!deps.jobs) return { teamTold: false };
     try {
       await deps.jobs.enqueue(
         missingCompanyInfoJob({
@@ -119,9 +118,9 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
           missing,
         }),
       );
-      return { teamTold: true };
-    } catch (error) {
-      return { teamTold: false, notTold: error instanceof Error ? error.message : String(error) };
+      return {};
+    } catch {
+      return { teamTold: false };
     }
   };
   return {
@@ -157,7 +156,7 @@ export function roleTool(deps: RecruitingToolDeps): ActionToolDefinition {
             const saved = await execute(call, turn, saveArgs, effect);
             return {
               ...(result(saved) as Record<string, unknown>),
-              ...(await teamTold(turn, saveArgs, saved)),
+              ...(await queueCompanyFlag(turn, saveArgs, saved)),
             } as ToolOutput;
           },
           { atomic: deps.prisma, ...(idempotencyKey ? { idempotencyKey } : {}) },
