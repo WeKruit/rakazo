@@ -1570,11 +1570,12 @@ async function runClaudeQuery(
           : "When a role relays work, return the verified results to the originating role with native SendMessage. Forward a requested breakdown to the owning role and report its verified result.",
       ] : []),
       ...(endpoint.recruiting ? [
-        "Use ToolSearch to load the exact fields for deferred tools before ruling out an action. Available tools and operations in this session:",
+        "Use ToolSearch to load the exact fields for deferred tools before ruling out an action. Session tool catalog at startup:",
         tools.capabilities,
         "Use convert_interview_time for timezone changes. Verify sends with read_send_receipts for each exact address, scope account for cross-role coverage. Follow the authorized route for originals. An empty filtered page proves no absence. Verify the recruiter's own words in the source role via report excerpts or search_history and read_history before attributing criteria. State uncertainty if unresolved.",
-        "Open relevant procedures with Skill by plugin-qualified name. Use native ListAgents and SendMessage for peers. Check assignmentDispatched before forwarding to avoid duplicate delivery.",
-      ] : []),
+        "Check assignmentDispatched before forwarding to avoid duplicate delivery.",
+      ] : ["Use ToolSearch to find deferred tools."]),
+      "Open relevant procedures with Skill by plugin-qualified name. Use native ListAgents and SendMessage for peers.",
       "Current peers:",
     ].join("\n");
     instructions = {

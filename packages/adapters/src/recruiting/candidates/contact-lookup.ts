@@ -4,6 +4,7 @@ import { compareFoundEmails, emailNotice } from "@rakazo/domain/candidates";
 export type { ContactSource, EmailNotice, FoundEmail } from "@rakazo/domain/candidates";
 
 import { z } from "zod";
+import { describeArgumentError } from "../../connector-safety.js";
 import type { EmailOwnerJudge } from "./email-owner.js";
 import { judgeEmailOwners } from "./email-owner.js";
 import { linkedinPersonKey } from "./profiles.js";
@@ -51,6 +52,12 @@ export const FindEmailsInput = z.strictObject({
     ].join(" "),
   });
 export type FindEmailsInput = z.infer<typeof FindEmailsInput>;
+
+export function parseFindEmailsInput(args: unknown): FindEmailsInput {
+  const input = FindEmailsInput.safeParse(args);
+  if (!input.success) throw new Error("Correct the contact lookup input. " + describeArgumentError(input.error));
+  return input.data;
+}
 
 /** The paid contact sources, in the order they run. Keys are configured by these names. */
 export type ContactProvider = "fullenrich" | "contactout" | "leadmagic";

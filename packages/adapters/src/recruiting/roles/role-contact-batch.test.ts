@@ -104,7 +104,10 @@ describe("nextRoleContactBatch", () => {
       $queryRaw: async () => rows,
     } } as never;
     const read = (id: string, args = input) => connectorReadArgs(deps)(call(id), tool, args);
-    await expect(read("mixed", { ...input, people: [] } as typeof input)).rejects.toThrow();
+    const people = [{ name: "Person", linkedin_url: person(0).linkedinUrl }];
+    await expect(read("mixed", { ...input, people } as typeof input)).rejects.toThrow(/^Correct the contact lookup input.*Pass exactly one of people or next_from_role/s);
+    const stale = { scope: { ...scope, roleId: "other" } } as never;
+    await expect(connectorReadArgs(deps)(stale, tool, input)).rejects.toThrow(/role changed/i);
     expect(findMany).not.toHaveBeenCalled();
     for (const [id, offset] of [["a", 0], ["b", 50]] as const) {
       const turn = call(id);

@@ -120,7 +120,7 @@ import {
   unconnectedOutreachMail,
 } from "./platform-mcp-credential.js";
 import { ProviderLimitPause, ProviderSpacing, providerLimitMessage } from "./provider-limit.js";
-import { FindEmailsInput, findEmails } from "./recruiting/candidates/contact-lookup.js";
+import { FindEmailsInput, findEmails, parseFindEmailsInput } from "./recruiting/candidates/contact-lookup.js";
 import { withinMonthlyLookups } from "./recruiting/candidates/contact-allowance.js";
 import type { EmailOwnerJudge } from "./recruiting/candidates/email-owner.js";
 import {
@@ -2590,7 +2590,7 @@ export class McpConnector implements ConnectorProvider {
         call.route!,
         "enrich_bulk",
       );
-      const asked = FindEmailsInput.parse(call.args);
+      const asked = parseFindEmailsInput(call.args);
       const jobs = context.contactLookupJobs;
       const saved = jobs ? undefined : await lookedUpContacts(this.prisma, context);
       const { input, overMonthlyLimit, month } = saved

@@ -1,5 +1,5 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { operationParameterVariants } from "@rakazo/contracts";
+import { operationParameterVariants, toolOperations } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { recruitingToolText } from "@rakazo/agent/tools/recruiting/definition";
 import { createToolSearch } from "@rakazo/agent/runtime/tool-search";
@@ -19,6 +19,16 @@ import {
   TOOL_SEARCH_LIMIT,
   uniquifyInstalledToolName,
 } from "./lazy-tool-catalog.js";
+
+it("uses local operation references for both the discovery index and variant validation", () => {
+  const schema = {
+    $defs: { allowed: { type: "string", enum: ["list", "open"] } },
+    anyOf: [{ properties: { operation: { $ref: "#/$defs/allowed" } }, required: ["operation"] }],
+  };
+  expect(toolOperations(schema)).toEqual(["list", "open"]);
+  expect(toolOperations({ ...schema, properties: schema.anyOf[0]!.properties })).toEqual(["list", "open"]);
+  expect(operationParameterVariants(schema).map(op => op.signature)).toEqual(["list()", "open()"]);
+});
 
 it("advertises every declared operation to the model, including enum and non-strict variants", () => {
   for (const tool of builtinAgentTools) {

@@ -7,7 +7,7 @@ import {
   saveEmailAttachments,
 } from "@rakazo/adapters/modules/email-attachments";
 import { armEmailLookupWait, lookupPending, lookupResult } from "@rakazo/adapters/modules/email-lookup-wait";
-import { FindEmailsInput } from "@rakazo/adapters/modules/recruiting/candidates/contact-lookup";
+import { parseFindEmailsInput } from "@rakazo/adapters/modules/recruiting/candidates/contact-lookup";
 import { nextRoleContactBatch, roleLookupProgress, roleLookupResult, type RoleContactBatch } from "@rakazo/adapters/modules/recruiting/roles/role-contact-batch";
 import { lookedUpContacts } from "@rakazo/adapters/modules/recruiting/search/research";
 import { deferRecruitingInboxReceipt } from "@rakazo/adapters/modules/recruiting-reads";
@@ -55,7 +55,7 @@ export function connectorReadArgs(deps: ConnectorStepsDeps) {
     args: Record<string, unknown>,
   ): Promise<{ args: Record<string, unknown>; note?: string } | { result: JsonValue }> => {
     if (tool.route?.toolName !== "native_find_emails") return { args };
-    const input = FindEmailsInput.parse(args);
+    const input = parseFindEmailsInput(args);
     const { next_from_role: target, ...options } = input;
     if (target === undefined) return { args: input };
     const thread = await deps.prisma.thread.findFirst({
@@ -63,8 +63,9 @@ export function connectorReadArgs(deps: ConnectorStepsDeps) {
       select: { activeRecruitingRoleId: true },
     });
     const roleId = thread?.activeRecruitingRoleId;
-    if (!roleId || (call.scope.roleId && call.scope.roleId !== roleId))
-      throw new Error("next_from_role needs this conversation's saved role, and none is saved.");
+    if (!roleId) throw new Error("Open the saved role to use next_from_role, or pass the selected people.");
+    if (call.scope.roleId && call.scope.roleId !== roleId)
+      throw new Error("The active role changed. Reopen the requested role and check its Results before retrying.");
     const actor = { spaceId: call.scope.spaceId, userId: call.scope.userId };
     const { resourceId, resourceRevision } = tool.route;
     if (!resourceId || typeof resourceRevision !== "number")

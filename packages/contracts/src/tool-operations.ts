@@ -22,13 +22,27 @@ type OperationField = {
   const?: unknown;
   enum?: unknown[];
   type?: string;
+  anyOf?: OperationField[];
   items?: OperationField;
   minItems?: number;
   maxItems?: number;
 };
 
+function resolved(field: OperationField, schema: Record<string, unknown>) {
+  return field.$ref ? localSchemaReference(schema, field.$ref) as OperationField | undefined : field;
+}
+
+function discriminatorValues(field: OperationField, schema: Record<string, unknown>) {
+  const value = resolved(field, schema);
+  if (!value) return [];
+  return (value.anyOf ?? [value]).flatMap(item => {
+    const option = resolved(item, schema);
+    return option?.enum ?? [option?.const];
+  }).filter((name): name is string => typeof name === "string");
+}
+
 function fieldShape(field: OperationField, schema: Record<string, unknown>): string {
-  const value = field.$ref ? localSchemaReference(schema, field.$ref) as OperationField | undefined : field;
+  const value = resolved(field, schema);
   if (!value) return "";
   if ("const" in value) return "=" + JSON.stringify(value.const);
   if (value.type === "array") {
@@ -51,20 +65,20 @@ export function operationParameterVariants(schema: Record<string, unknown>) {
   } | null) => {
     const fields = variant?.properties;
     if (!variant || !fields?.operation) return [];
-    const names = fields.operation.enum ?? [fields.operation.const];
+    const names = discriminatorValues(fields.operation, schema);
     const signature = Object.entries(fields)
       .filter(([key]) => key !== "operation")
       .map(([key, field]) => key + (variant.required?.includes(key) ? "" : "?") + fieldShape(field, schema))
       .join(", ");
-    return names.flatMap(name => typeof name === "string" ? [{ name, signature: name + "(" + signature + ")", variant }] : []);
+    return names.map(name => ({ name, signature: name + "(" + signature + ")", variant }));
   });
 }
 
 /** Read the same discriminator before and after SDK normalization of a root union. */
 export function toolOperations(schema: Record<string, unknown>): string[] {
-  const field = (schema.properties as Record<string, OperationField & { anyOf?: OperationField[] }> | undefined)?.operation;
+  const field = (schema.properties as Record<string, OperationField> | undefined)?.operation;
   const names = field
-    ? (field.anyOf ?? [field]).flatMap(item => item.enum ?? [item.const])
+    ? discriminatorValues(field, schema)
     : operationParameterVariants(schema).map(item => item.name);
-  return [...new Set(names.filter((name): name is string => typeof name === "string" && /^[a-zA-Z0-9_.-]+$/.test(name)))];
+  return [...new Set(names.filter(name => /^[a-zA-Z0-9_.-]+$/.test(name)))];
 }
