@@ -4,6 +4,7 @@ import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import { GlobalRecruitingInboxOutputSchema, inboxThreadKey } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT, noReplyDueAt } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { answerHeldOpenQuestions, heldOpenQuestions } from "../conversations/closed-asks.js";
 import { createDb } from "../../db/src/client.js";
 import { createThreadMessageInTransaction } from "../../db/src/messages.js";
 import {
@@ -1722,7 +1723,21 @@ suite("stored global Inbox projection", () => {
       expect(today.later.some((item) => item.reminder.id === optOut.id)).toBe(false);
     });
 
-    it("counts a waiting card once while its turn waits, and an open question until answered", async () => {
+    it("counts each waiting card once and distinguishes answering a question in chat from replying to the candidate", async () => {
+      await prisma.recruitingInboxInitialization.upsert({
+        where: { userId_spaceId: { userId: actor.userId, spaceId: actor.spaceId } },
+        create: { userId: actor.userId, spaceId: actor.spaceId, initializedAt: new Date(Date.now() - day) },
+        update: { initializedAt: new Date(Date.now() - day) },
+      });
+      const key = threadKey("casey-pay");
+      const incoming = { ...received("pay-in", "casey-pay", ago(60_000)), body: "What is the pay range?" };
+      await store([incoming]);
+      const replies = async () => (await readRecruitingToday(prisma, actor)).now.filter(
+        (item) => item.kind === "reply" && item.threadKey === key,
+      );
+      expect(await replies()).toMatchObject([{ roleId, providerMessageId: incoming.id }]);
+      const thread = { roleId, key };
+      expect((await read({ thread })).items.map((item) => item.email.body)).toEqual([incoming.body]);
       const group = await prisma.chatGroup.create({
         data: { id: `today-${suffix}`, spaceId: actor.spaceId, userId: actor.userId, name: "Payments role" },
       });
@@ -1748,9 +1763,14 @@ suite("stored global Inbox projection", () => {
         data: {
           threadId: actor.userId,
           seq: 9_002,
+          botId: actor.userId,
           role: "bot",
           runId: run.id,
-          blocks: [{ kind: "ask", status: "pending", heldOpen: true, text: "Reply to Casey's question about pay?" }],
+          blocks: [{
+            kind: "ask", status: "pending", heldOpen: true, toolCallId: randomUUID(),
+            text: "Reply to Casey's question about pay?",
+            actions: [{ id: "choice-1", label: "Share the range" }, { id: "choice-2", label: "Wait" }],
+          }],
         },
       });
       expect(await cards()).toHaveLength(2);
@@ -1759,11 +1779,31 @@ suite("stored global Inbox projection", () => {
       expect(await cards()).toEqual([
         expect.objectContaining({ card: "question", messageId: question.id, title: "Reply to Casey's question about pay?" }),
       ]);
-      await prisma.message.update({
-        where: { id: question.id },
-        data: { blocks: [{ kind: "ask", status: "answered", heldOpen: true, text: "Reply to Casey's question about pay?" }] },
+      expect(await heldOpenQuestions(prisma, actor.userId)).toMatchObject([{ id: question.id }]);
+      expect((await readRecruitingToday(prisma, actors[1]!)).now).toEqual([]);
+      expect((await read({ thread }, actors[1]!)).items).toEqual([]);
+      const answer = "The range is $90k to $110k.";
+      const typed = await prisma.message.create({
+        data: { threadId: actor.userId, seq: 9_003, role: "user", blocks: [{ kind: "text", text: answer }] },
+      });
+      await answerHeldOpenQuestions(prisma, { spaceId: actor.spaceId, threadId: actor.userId }, {
+        messageId: typed.id, cardIds: [question.id],
+      });
+      expect(await heldOpenQuestions(prisma, actor.userId)).toEqual([]);
+      expect(await prisma.message.findUniqueOrThrow({ where: { id: question.id } })).toMatchObject({
+        blocks: [{ status: "answered", answeredInChat: true, answer }],
       });
       expect(await cards()).toEqual([]);
+      expect(await replies()).toHaveLength(1);
+      expect((await read({ thread, state: "needs_reply" })).items).toHaveLength(1);
+
+      // Only an observed outbound message changes who wrote last.
+      await store([{ ...sent("pay-out", "casey-pay", ago(1_000)), body: answer }]);
+      await store([incoming]); // Replaying the original must not reopen the reply.
+      expect(await replies()).toEqual([]);
+      expect((await read({ thread, state: "needs_reply" })).items).toEqual([]);
+      expect((await read({ thread, state: "awaiting" })).items.map((item) => item.email.body))
+        .toEqual([answer, incoming.body]);
       await prisma.thread.update({ where: { id: actor.userId }, data: { groupId: null, botId: actor.userId } });
     });
 

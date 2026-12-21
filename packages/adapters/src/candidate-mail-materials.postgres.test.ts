@@ -282,6 +282,9 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         body: "Other role",
       },
     });
+    expect(await run({ operation: "list", roleId, candidateKeys: [candidateKey] })).toMatchObject({
+      items: [{ id: saved.id, roleId, body }],
+    });
     await expect(run({ operation: "update", id: foreign.id, body })).rejects.toThrow();
     await expect(run({ operation: "delete", id: foreign.id })).rejects.toThrow();
     expect(

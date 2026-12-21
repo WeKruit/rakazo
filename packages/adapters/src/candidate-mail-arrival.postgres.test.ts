@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { type ConnectorProvider, sessionDriveJob } from "@rakazo/adapter-kit";
 import type { RecruitingCorrespondence } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
+import { sendRequestHash } from "./send-confirmation.js";
 import { createDb, createRoleCampaign, createThreadMessageInTransaction, roleCampaignKey } from "@rakazo/db"
 import { acquireSessionLease, answerRunInput, markSessionInputDelivered, pauseRunForInput, pendingSessionInputs, releaseSessionLease, submitConversationInput } from "@rakazo/domain/conversations"
 import { buildRecruitingContactPeople } from "@rakazo/domain/candidates"
@@ -244,9 +245,21 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const effect=await prisma.externalEffect.create({data:{spaceId:id,runId:run.id,kind:"mcp__my-mail__send_message",idempotencyKey:randomUUID(),status:"intended",request,result:{gmailSend:true}}});
     const read=()=>readRoleMailWork(prisma,actor,platform,platform);
     expect(await read()).toMatchObject([{recipient:"Test Person",state:"requested"}]);
-    await prisma.message.create({data:{threadId:platform,runId:run.id,botId:bot,seq:1001,role:"bot",blocks:[{kind:"ask",status:"pending",approvalEffectId:effect.id}]}});
+    const card = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
+      threadId: platform, runId: run.id, botId: bot, role: "bot",
+      blocks: [{
+        kind: "ask", text: "Send the introduction?", status: "pending",
+        approvalEffectId: effect.id, approvalEvidenceHash: sendRequestHash(request),
+        actions: [{ id: "allow", label: "Send" }, { id: "deny", label: "Discard" }],
+      }],
+    }));
     expect(await read()).toMatchObject([{recipient:address,state:"approval"}]);
     expect(await readRoleMailWork(prisma,actor,analytics,analytics)).toEqual([]);
+    expect(await answerRunInput(prisma, {
+      spaceId: id, threadId: platform, runId: run.id, messageId: card.id,
+      answeredByUserId: actor.userId, answer: "allow",
+    })).toBe(true);
+    expect(await read()).toMatchObject([{ recipient: address, state: "approved" }]);
     await prisma.externalEffect.update({where:{id:effect.id},data:{status:"completed",result:{emails:[{to:address,status:"sent",result:{structuredContent:{to:address,sent:true,messageId:"abc"}}}]}}});
     expect(await read()).toMatchObject([{recipient:address,state:"sent"}]);
     const campaignId=randomUUID(), other="other@example.test";
@@ -341,20 +354,15 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     const inbound = email(contact, "A different subject", "received");
     await Promise.all([ingest(inbound), ingest(inbound)]);
-    const inputs = await prisma.sessionInput.findMany({
-      where: { session: { threadId: platform } },
-    });
+    const where = { session: { threadId: platform }, trigger: "recruiting_checkin" };
+    const inputs = await prisma.sessionInput.findMany({ where });
     expect(inputs).toHaveLength(1);
     expect(inputs[0]!.payload).toMatchObject({
       checkinReplyIds: [inbound.providerMessageId],
       text: expect.stringContaining(inbound.body),
     });
     await ingest(inbound);
-    expect(
-      await prisma.sessionInput.count({
-        where: { session: { threadId: platform } },
-      }),
-    ).toBe(1);
+    expect(await prisma.sessionInput.count({ where })).toBe(1);
     await prisma.recruitingRole.updateMany({ where: { id: { in: [analytics, approvalRole] } }, data: { archivedAt: null } });
   });
   it("files distinct same-name parts once across delivery, interrupted filing and concurrent new runs", async () => {
