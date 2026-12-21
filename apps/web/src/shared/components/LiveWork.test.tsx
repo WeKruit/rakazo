@@ -327,6 +327,37 @@ it("offers an email after a search runs a minute, for this search or always", as
   expect(container.querySelector('[data-testid="long-search-offer"]')).toBeNull();
 });
 
+it("promises an email only for a search that will get one, and says when a choice did not save", async () => {
+  const estimate = {
+    kind: "search" as const,
+    people: 10,
+    startedAt: new Date(T0).toISOString(),
+    estimateMs: null,
+  };
+  const choose = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  const view = (longSearch: "ask" | "email") =>
+    act(() =>
+      root.render(
+        <LongSearchChoiceContext.Provider value={choose}>
+          <BackgroundWork estimate={{ ...estimate, longSearch }} />
+        </LongSearchChoiceContext.Provider>,
+      ),
+    );
+  // A standing choice covers only searches that run past a minute; 42 s in, nothing is promised yet.
+  view("email");
+  expect(container.querySelector('[data-testid="long-search-email"]')).toBeNull();
+  act(() => vi.advanceTimersByTime(20_000));
+  expect(container.querySelector('[data-testid="long-search-email"]')).not.toBeNull();
+  view("ask");
+  const offer = container.querySelector('[data-testid="long-search-offer"]')!;
+  await act(async () =>
+    [...offer.querySelectorAll("button")].find((b) => b.textContent === "Email me")!.click(),
+  );
+  expect(container.textContent).toContain("Could not save this choice");
+});
+
 it("names at most two delivered kinds of work and people found with email", () => {
   expect(
     workHighlights([

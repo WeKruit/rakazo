@@ -134,7 +134,15 @@ export async function reconcileLongSearchEmails(deps: {
     try {
       const { request, noticeId } = row;
       const owner = { spaceId: row.spaceId, userId: row.userId };
-      // Claim the email once: the row moves to completed before sending.
+      const roleId = typeof request.roleId === "string" ? request.roleId : undefined;
+      const added =
+        roleId && typeof request.saved === "number"
+          ? Math.max(
+              0,
+              (await deps.prisma.recruitingCandidate.count({ where: { roleId } })) - request.saved,
+            )
+          : null;
+      // Claim the email once, after the reads that can fail: the row moves to completed before sending.
       const claimedAt = deps.now.toISOString();
       const claimedId = noticeId
         ? (
@@ -163,14 +171,6 @@ export async function reconcileLongSearchEmails(deps: {
               () => null,
             );
       if (!claimedId) continue;
-      const roleId = typeof request.roleId === "string" ? request.roleId : undefined;
-      const added =
-        roleId && typeof request.saved === "number"
-          ? Math.max(
-              0,
-              (await deps.prisma.recruitingCandidate.count({ where: { roleId } })) - request.saved,
-            )
-          : null;
       // The row keeps what happened to the email, so a missing one can be told from a sent one.
       const outcome = await emailSearchDone(deps, owner, row.threadId, added).catch(
         (error: unknown) => {

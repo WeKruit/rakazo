@@ -115,7 +115,10 @@ it("scopes each unsolicited update to the originals in its own notification", ()
   const first = reply("one", "Please share the salary range.");
   const second = reply("two", "That range works for me.");
   const facts = { setAside: 0, notListed: 0, unread: [] };
-  for (const [current, other] of [[first, second], [second, first]] as const) {
+  for (const [current, other] of [
+    [first, second],
+    [second, first],
+  ] as const) {
     const prompt = recruitingCheckinPrompt([current], facts);
     expect(prompt).toContain(current.body);
     expect(prompt).not.toContain(other.body);
@@ -573,7 +576,9 @@ describe("startRecruitingCheckin reads every reply", () => {
       );
       expect(read).toHaveBeenCalledWith(expect.objectContaining({ tool: "get_thread" }));
       expect(woke()).toBeUndefined();
-      expect(JSON.stringify(projectRecruitingInboxMessages.mock.calls)).not.toContain("Private reply");
+      expect(JSON.stringify(projectRecruitingInboxMessages.mock.calls)).not.toContain(
+        "Private reply",
+      );
     },
   );
 
@@ -675,6 +680,26 @@ describe("startRecruitingCheckin reads every reply", () => {
       }),
     );
     expect(woke()).toBeUndefined();
+  });
+
+  it("keeps a failed read internal when nothing new arrived, and leaves the retry to the queue", async () => {
+    const calls = [gmailSend(1), gmailSend(2)];
+    const mail = (call: { tool: string; args: Record<string, unknown> }) => {
+      const n = Number(String(call.args.threadId).split("-")[1]);
+      if (call.tool !== "get_thread") return { messages: [] };
+      if (n === 1) throw Error("Source unavailable");
+      return gmailThread(n, []);
+    };
+    await expect(start(fixture({ direct: [], calls }), mail)).rejects.toThrow(
+      "Check-in read failed: gmail",
+    );
+    expect(woke()).toBeUndefined();
+    // A page left unread still wakes alongside the failure, and its gap is not hidden.
+    submitConversationWakeOnce.mockClear();
+    await expect(start(fixture({ complete: false, calls }), mail)).rejects.toThrow(
+      "Check-in read failed: gmail",
+    );
+    expect(woke()?.checkinUnread).toEqual(["crm", "gmail"]);
   });
 });
 

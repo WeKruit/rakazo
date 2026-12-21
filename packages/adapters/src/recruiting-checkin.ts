@@ -584,8 +584,13 @@ export async function startRecruitingCheckin(
   const automatic = fresh.filter((reply) => reply.automatic === "automatic_reply");
   const people = fresh.filter((reply) => reply.automatic !== "automatic_reply");
   const left = people.slice(0, MAX_REPLIES);
-  // An incomplete read is said once, and again only when which reads stopped short changes.
-  const unreadChanged = unread.join("\n") !== (earlier[0]?.checkinUnread ?? []).join("\n");
+  // A page left unread is said once, and again only when which reads stopped short changes. A read
+  // that threw is the queue's to retry: alone it stays quiet, and it is named only in a wake that
+  // carries something else, so the recruiter is not interrupted by a passing outage.
+  const pending = (sources: readonly string[]) => sources.filter((s) => !read.failed.includes(s));
+  const unreadChanged =
+    pending(unread).length > 0 &&
+    pending(unread).join("\n") !== pending(earlier[0]?.checkinUnread ?? []).join("\n");
   getLogger().info("recruiting.checkin.sorted", {
     threadId: thread.id,
     roleId: role?.id ?? null,
@@ -593,7 +598,7 @@ export async function startRecruitingCheckin(
     automatic: automatic.length,
     unread,
   });
-  if (!left.length && !(unread.length && unreadChanged)) {
+  if (!left.length && !unreadChanged) {
     if (stored) await read.checkpoint();
     skipped(fresh.length ? "only automatic replies" : "nothing new");
     return retryUnread();
@@ -634,7 +639,7 @@ export async function startRecruitingCheckin(
       existing.map((i) => (i.payload as { checkinReplyIds?: string[] } | null)?.checkinReplyIds),
     );
     const unreported = left.filter((r) => !already.has(r.id));
-    if (!unreported.length && !(unread.length && unreadChanged)) return null;
+    if (!unreported.length && !unreadChanged) return null;
     const prompt = recruitingCheckinPrompt(
       unreported.map((reply) =>
         reply.name

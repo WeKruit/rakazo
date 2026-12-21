@@ -389,7 +389,11 @@ function LongSearchOffer({ estimate }: { estimate: WorkEstimate }) {
   const choose = useContext(LongSearchChoiceContext);
   const now = useNow();
   const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
   if (!choose || estimate.kind !== "search") return null;
+  // A standing choice emails only a search that ran past a minute, and a choice for this search
+  // is offered only after one: before then nothing is promised.
+  if (now - Date.parse(estimate.startedAt) < LONG_SEARCH_ASK_AFTER_MS) return null;
   if (estimate.longSearch === "email")
     return (
       <p data-testid="long-search-email" className="text-[12px] text-muted-foreground">
@@ -397,11 +401,11 @@ function LongSearchOffer({ estimate }: { estimate: WorkEstimate }) {
       </p>
     );
   if (estimate.longSearch !== "ask") return null;
-  if (now - Date.parse(estimate.startedAt) < LONG_SEARCH_ASK_AFTER_MS) return null;
   const pick = (choice: "email" | "wait", remember: boolean) => {
     setPending(true);
+    setFailed(false);
     void choose(choice, remember)
-      .catch(() => undefined)
+      .catch(() => setFailed(true))
       .finally(() => setPending(false));
   };
   return (
@@ -420,6 +424,11 @@ function LongSearchOffer({ estimate }: { estimate: WorkEstimate }) {
           <Trans>Keep waiting</Trans>
         </Button>
       </div>
+      {failed ? (
+        <p role="alert" className="text-destructive">
+          <Trans>Could not save this choice</Trans>
+        </p>
+      ) : null}
     </div>
   );
 }
