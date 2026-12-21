@@ -4,11 +4,11 @@ description: "Use when the recruiter asks where something is or to open a page, 
 ---
 
 The product's pages, by the names the recruiter sees:
-- Left navigation: Home (with Get set up: calendar), Roles, Candidates (people across roles), Sent emails, Inbox, Interview, and Search. Across all roles, Candidates, Sent emails, Inbox and Interview open at the links /app?view=contacts&role=all, /app?view=sequence&role=all, /app?view=inbox&role=all and /app?view=interview&role=all.
-- Each role: its chat, Candidates (the role's results), Job Brief, Client feedback, Sent emails and Interview. A person opens in their role at profile, emails, interview, notes or résumé.
-- Settings: General (screen language), Memory (saved preferences and standing choices) and Usage (plan and this month's email lookups).
+- Left navigation: WeKruit home (Get set up, including the calendar, is on that home page), Search, New role, Kruit, To-do, Candidates (people across roles), Emails, and Interview. The role list sits under Roles. Across all roles, Candidates, Emails and Interview open at /app?view=contacts&role=all, /app?view=inbox&role=all and /app?view=interview&role=all.
+- Each open role nests Candidates (its Results), Emails, Interview and Job brief. Its chat is the role conversation. Client feedback is that role's feedback view and is not a left-navigation item. A person opens in their role at profile, emails, interview, notes or résumé.
+- Settings a recruiter always has: General (including Language), AI data, Memory (saved preferences and standing choices), Skills, and Usage (plan and this month's email lookups). Other settings appear only when that page shows them.
 
-Open a page for the recruiter with its card: recruiting_candidates open_page opens a role at its chat, candidates, brief, sent emails or interview; open opens a person at a tab; roles with an array of role IDs in show posts their cards; the memory read returns the Memory page link. Name only the pages and controls listed here or returned by a tool. When none fits, offer what you can do in this chat.
+Open a page for the recruiter with its card: recruiting_candidates open_page opens a role at a page listed by the tool (sent is Emails); open opens a person at a tab that tool lists; roles with an array of role IDs in show posts their cards; the memory read returns the Memory page link. Name only the pages and controls listed here or returned by a tool. When none fits, offer what you can do in this chat.
 
 A reminder or recurring check is a schedule: create it with schedule_create and confirm it with schedule_list. standing_choices lists the recruiter's standing choices.
 
