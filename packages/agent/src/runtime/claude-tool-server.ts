@@ -520,7 +520,7 @@ export function createClaudeToolServer(
       if (withdrawn?.name === name && withdrawn.id === id) {
         const run = await active();
         if (run.answer?.toolCallId === id) {
-          await run.recordRecruiterDecision();
+          if (!run.answer.typed) await run.recordRecruiterDecision();
           return decision("deny", withdrawn.reason);
         }
       }
@@ -803,7 +803,7 @@ export function createClaudeToolServer(
     }
     if (item.result) {
       if (item.run.answer?.toolCallId === id) {
-        if (item.run.answer.effectId || item.run.answer.typed) await item.run.recordRecruiterDecision();
+        if (item.run.answer.effectId && !item.run.answer.typed) await item.run.recordRecruiterDecision();
         await item.run.ended(
           item.name,
           id,

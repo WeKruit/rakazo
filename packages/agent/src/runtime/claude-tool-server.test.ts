@@ -1104,7 +1104,7 @@ describe("product tools on the Claude SDK", () => {
       const reply = await f.client.callTool({
         name: "ask_user", arguments: args, _meta: { "claudecode/toolUseId": f.id },
       });
-      expect(f.run.recordRecruiterDecision).toHaveBeenCalledOnce();
+      expect(f.run.recordRecruiterDecision).not.toHaveBeenCalled();
       expect(JSON.parse((reply.content as { text: string }[])[0]!.text)).toEqual({
         toolCallId: f.id, cardStatus: "unanswered",
       });
@@ -1122,7 +1122,7 @@ describe("product tools on the Claude SDK", () => {
       const reply = await f.client.callTool({
         name: "ask_user", arguments: { question: "Which date?" }, _meta: { "claudecode/toolUseId": f.id },
       });
-      expect(f.run.recordRecruiterDecision).toHaveBeenCalledOnce();
+      expect(f.run.recordRecruiterDecision).not.toHaveBeenCalled();
       // The words reach the model as the recruiter's own message, never inside a tool result
       // (stage 12-13: Kruit refused a typed interview request it read in a connection result).
       expect(JSON.parse((reply.content as { text: string }[])[0]!.text)).toEqual({
@@ -1205,7 +1205,7 @@ describe("product tools on the Claude SDK", () => {
       expect(JSON.parse((result.content as { text: string }[])[0]!.text)).toMatchObject({
         effectId: "declined-effect", recruiterMessageId: "msg_typed",
       });
-      expect(f.run.recordRecruiterDecision).toHaveBeenCalledOnce();
+      expect(f.run.recordRecruiterDecision).not.toHaveBeenCalled();
       expect(f.run.ended).toHaveBeenCalledWith(
         "send_mail",
         f.id,

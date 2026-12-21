@@ -1810,12 +1810,26 @@ it.each(["skipped", "replayed", "interrupted"])("delivers the recruiter's own at
         yield { ...success("earlier"), result: "Old tool result" };
         expect(native.delivered).not.toHaveBeenCalled();
       }
-      const active = vi.mocked(createClaudeToolServer).mock.lastCall![3];
-      const written = mode === "replayed" ? (await active()).recordRecruiterDecision() : undefined;
+      const post = native.query.mock.calls.at(-1)![0].options.hooks.PostToolUse
+        .find((rule: { matcher: string }) => new RegExp(rule.matcher).test("mcp__recruiting__mail__reply_to_email"));
+      const replay = (tool_use_id: string) => post.hooks[0]({
+        hook_event_name: "PostToolUse", session_id: "native", tool_use_id,
+        tool_name: "mcp__recruiting__mail__reply_to_email",
+      });
+      if (mode === "replayed") await replay("unrelated");
+      const written = mode === "replayed" ? replay("original-call") : undefined;
       const uuid = await next();
       if (written) void readInput();
       await written;
       expect(uuid).toBe(input.id);
+      expect(native.capturedInput.mock.calls[0]![0].priority).toBe("now");
+      if (mode === "replayed") {
+        // The SDK ended the old turn and queued the reply. No new submit is needed.
+        yield { type: "result", subtype: "error_during_execution", terminal_reason: "aborted_streaming",
+          queued_turn_count: 1, errors: [], uuid: "earlier-result" };
+        expect(native.delivered).not.toHaveBeenCalled();
+        expect(native.finish).not.toHaveBeenCalled();
+      }
       yield { ...success(uuid), result: "Thursday." };
     }, state);
     expect(native.post.mock.calls).toEqual([[input.id, "Thursday.", "result"]]);

@@ -984,8 +984,6 @@ async function runClaudeQuery(
       ).catch((): AttachmentContentBlock[] => [
         { type: "text", text: "The files attached to this message could not be read from storage." },
       ]);
-    // A reply typed while a card waits is a human steer (SDKUserMessage.priority "now"). The SDK
-    // types do not specify when it reaches the model relative to a resume's pending tool calls.
     const typedMessage = async (input: Input) =>
       claudeUserInput(input, endpoint.nativeSessionId, [], await attachmentsFor(input), "now");
     let outcomeInputId: string | undefined;
@@ -1798,6 +1796,20 @@ async function runClaudeQuery(
           ],
           PostToolUse: [
             {
+              matcher: "^mcp__recruiting__",
+              hooks: [
+                async (e) => {
+                  // Steering inside the MCP call interrupts its result. Wait for the SDK to
+                  // accept that exact result, then write the reply before the model continues.
+                  if (e.hook_event_name === "PostToolUse" && !e.agent_id &&
+                      e.session_id === endpoint.nativeSessionId && resumeInput?.kind === "message" &&
+                      run?.answer?.typed && run.answer.toolCallId === e.tool_use_id)
+                    await (await effective()).recordRecruiterDecision();
+                  return {};
+                },
+              ],
+            },
+            {
               matcher: "^SendMessage$",
               hooks: [
                 async (e) => {
@@ -2363,6 +2375,14 @@ async function runClaudeQuery(
           resumeInput?.kind === "message" &&
           humanDecisionSent &&
           !consumed.includes(resumeInput.id);
+        // An immediate steer can end the replay's stream. The SDK already has the next
+        // turn, so keep reading the same query without resubmitting or settling the reply.
+        if (waitingForHumanEcho && !humanDecisionConsumed && !run.signal.aborted &&
+            m.subtype === "error_during_execution" && m.terminal_reason === "aborted_streaming" &&
+            (m.queued_turn_count ?? 0) > 0) {
+          settling = false;
+          continue;
+        }
         const mailSettled =
           mailInputId && !held && !error && !awaitingBackground && !waitingForHumanEcho;
         const mailProgress = mailSettled ? await checkMailDisposition(mailInputId) : undefined;
