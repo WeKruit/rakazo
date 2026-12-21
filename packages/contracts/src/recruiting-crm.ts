@@ -1,8 +1,7 @@
 import * as z from "zod";
-import { Id } from "./ids.js";
+import { RecruitingId as NativeId } from "./recruiting-identifiers.js";
 
-const NativeId = Id.refine((value) => value.trim().length > 0, "ID must not be blank");
-const Text = z.string().refine((value) => value.trim().length > 0, "Text must not be blank");
+const Text = z.string().regex(/\S/, "Text must not be blank");
 const ProfessionalText = Text.max(1000);
 const Revision = z.number().int().positive();
 

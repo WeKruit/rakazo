@@ -16,7 +16,7 @@ import {
   isCloudflareAiGatewayProvider,
 } from "./cloudflare-ai-gateway.js";
 import { ThreadMessageSchema } from "./events.js";
-import { Id, IsoDate, MemoryScope, RunStatus, SandboxKind } from "./ids.js";
+import { Id, IsoDate, MemoryScope, NonblankText, RunStatus, SandboxKind } from "./ids.js";
 import { McpHeadersSchema, McpRemoteEndpointSchema, McpTransportSchema } from "./mcp.js";
 import { RecruitingCrmRoleReferenceSchema } from "./recruiting-crm.js";
 import { RunTriggerSchema } from "./runs.js";
@@ -769,7 +769,7 @@ export const UpdateAgentSkillInput = z
       });
   });
 
-const personalSkillRequest = { sourceQuote: z.string().trim().min(1).max(4000) };
+const personalSkillRequest = { sourceQuote: NonblankText.max(4000) };
 export const PersonalSkillsToolInput = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z.literal("list"),
@@ -779,11 +779,11 @@ export const PersonalSkillsToolInput = z.discriminatedUnion("operation", [
   }),
   z.strictObject({
     operation: z.literal("publish"),
-    name: z.string().trim().min(1).max(80),
-    description: z.string().trim().min(1).max(2000),
+    name: NonblankText.max(80),
+    description: NonblankText.max(2000),
     roleScope: AgentSkillRoleScopeSchema,
     procedureSource: z.enum(["currentRequest", "approvedProposal"]),
-    procedureQuote: z.string().trim().min(1).max(100_000),
+    procedureQuote: NonblankText.max(100_000),
     ...personalSkillRequest,
   }),
   CreateAgentSkillInput.safeExtend({

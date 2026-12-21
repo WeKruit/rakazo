@@ -39,7 +39,7 @@ export * from "./recruiting-identifiers.js";
 import * as z from "zod";
 import { ATTACHMENT_MAX_COUNT } from "./attachments.js";
 import { ArtifactJsonStringPathSchema } from "./builtin-tools.js";
-import { Id, IsoDate } from "./ids.js";
+import { Id, IsoDate, NonblankText as Text } from "./ids.js";
 import { RecruitingCrmCandidateSyncSchema, RecruitingCrmTargetSchema } from "./recruiting-crm.js";
 
 export const ReadRecruitingSourceInput = z.discriminatedUnion("kind", [
@@ -52,7 +52,6 @@ export const ReadRecruitingSourceInput = z.discriminatedUnion("kind", [
 ]);
 export type ReadRecruitingSourceInput = z.infer<typeof ReadRecruitingSourceInput>;
 
-const Text = z.string().trim().min(1);
 const Revision = z.number().int().positive();
 
 /** artifactId is the native Artifact row for one exact version, never a family/name lookup. */
@@ -889,10 +888,10 @@ export const RecruitingRoleClientInputSchema = z.strictObject({
   operation: z.literal("client"),
   roleId: RecruitingId,
   /** Files the role under this client company by name, as the role menu's Client does. */
-  company: z.string().trim().min(1).max(120).optional(),
+  company: Text.max(120).optional(),
   change: RecruitingClientCompanyChangeSchema.optional(),
   /** What an email needs about the company that neither the record nor a web search gave. */
-  missing: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
+  missing: z.array(Text.max(120)).max(10).optional(),
   intent: RecruitingHumanIntentSchema,
 });
 export type RecruitingRoleClientInput = z.infer<typeof RecruitingRoleClientInputSchema>;
@@ -1058,7 +1057,7 @@ export const RecruitingSearchTargetInputSchema = z.strictObject({
       currencyExpression: true,
       authorizationQuote: true,
     })
-      .extend({ amountExpression: z.string().trim().min(1).max(150) })
+      .extend({ amountExpression: Text.max(150) })
       .nullable()
       .describe(
         "Use null for a request to find people when the recruiter gave no spending cap. A model-session USD reminder or teammate's estimate is not their instruction. Otherwise supply the USD ceiling and exact words from the original recruiter input. Target and limit take effect together before paid discovery.",
@@ -1110,9 +1109,9 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
       ),
     enrichProfiles: EnrichSuppliedProfiles,
     email: z.email().max(320).optional(),
-    linkedinUrl: z.string().trim().min(1).max(500).optional(),
-    name: z.string().trim().min(1).max(300).optional(),
-    company: z.string().trim().min(1).max(300).optional().describe("Their current company, for a person saved by name."),
+    linkedinUrl: Text.max(500).optional(),
+    name: Text.max(300).optional(),
+    company: Text.max(300).optional().describe("Their current company, for a person saved by name."),
     candidateKey: RecruitingId.optional().describe(
       "The saved person in this role the recruiter gave this address for. Omit for a new contact.",
     ),
@@ -1146,7 +1145,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
           });
       }),
     groupOf: z
-      .record(RecruitingId, z.string().trim().min(1).max(80))
+      .record(RecruitingId, Text.max(80))
       .optional()
       .describe(
         "Optional. candidateKey → the heading of the group you put this person in, in the recruiter's language and your own words, from how their profile was judged against what the recruiter asked (for example 'Meet everything asked', 'Years on streaming not stated'). People are listed in candidateKeys order and a heading is printed where it changes, so give each group's people together.",
@@ -1338,7 +1337,7 @@ export const RecruitingProfileSection = z.enum([
 ]);
 export const RecruitingProfileEvidence = z.strictObject({
   section: RecruitingProfileSection,
-  value: z.string().trim().min(1).max(4000),
+  value: Text.max(4000),
   sourceUrls: z.array(z.httpUrl()).min(1),
 });
 export const RecruitingSavedProfileSchema = z.strictObject({
@@ -1875,7 +1874,7 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     operation: z.literal("contacts"),
     roleId: RecruitingId.optional(),
     /** The Contacts page's search box: name, title, company or location contains this. */
-    query: z.string().trim().min(1).max(200).optional(),
+    query: Text.max(200).optional(),
     contacted: z.boolean().optional(),
     replied: z.boolean().optional(),
     /** Exactly these people, by the personKey a contacts read returned. */
@@ -1899,7 +1898,7 @@ export const RecruitingExportPeopleInputSchema = z.strictObject({
   /** With roleId: the client hand-off file for these role candidateKeys, or "counted", instead of Contacts. */
   forClient: z.union([z.array(RecruitingId).min(1).max(5000), z.literal("counted")]).optional(),
   personKeys: z.array(z.string().min(1).max(600)).min(1).max(5000).optional(),
-  query: z.string().trim().min(1).max(200).optional(),
+  query: Text.max(200).optional(),
   contacted: z.boolean().optional(),
   replied: z.boolean().optional(),
 });
@@ -1997,7 +1996,7 @@ export type RecruitingCorrespondenceReference = z.infer<
   typeof RecruitingCorrespondenceReferenceSchema
 >;
 
-const ChatContextText = z.string().trim().min(1).max(200);
+const ChatContextText = Text.max(200);
 export const RecruitingCandidateSelectionSchema = z.strictObject({
   roleId: RecruitingId,
   candidateKeys: z.array(RecruitingId).min(1).max(1000).refine(keys => new Set(keys).size === keys.length),
@@ -2570,7 +2569,7 @@ export const RecruitingCrmDataInputSchema = z.discriminatedUnion("operation", [
     crmRoleId: z.uuid().optional(),
     query: z.string().max(500).optional(),
     /** Exact stored CRM pipeline stage, e.g. "Interview". */
-    stage: z.string().trim().min(1).max(200).optional(),
+    stage: Text.max(200).optional(),
     /** Also list people on archived roles; the full CRM copy needs every contact. */
     includeArchived: z.literal(true).optional(),
     /** Organization-wide copy in id order, paged by `after` (keyset, no total). */
@@ -3129,7 +3128,7 @@ export const RecruitingReminderStatusSchema = z.enum(["open", "done", "dismissed
 // as lists and Results show it (linkedin:/in/x) names a saved person: the agent was refused for
 // leaving the prefix out and then saved the reminder attached to nobody (branch play, 11-26).
 // Validate the wire key before normalization so SDK discovery and the executor agree.
-export const ReminderCandidateKey = Text.max(300)
+export const ReminderCandidateKey = z.string().trim().min(1).max(300)
   .regex(/^[a-z]+:\S+$/, 'Use a candidate key from the list, "sourced:<key>" or "crm:<id>"')
   .transform((value) =>
     /^(sourced|crm):/.test(value)
@@ -3389,7 +3388,7 @@ export const RecruitingNotesToolInputSchema = z.discriminatedUnion("operation", 
     address: z.email(),
     sourceId: Id,
     sentMessageId: Id,
-    authorizationQuote: z.string().trim().min(1).max(5000),
+    authorizationQuote: Text.max(5000),
   }),
   ArchiveMailMaterialInput,
   ReadMailDispositionInput,
@@ -3405,8 +3404,8 @@ export const RecruitingNotesToolInputSchema = z.discriminatedUnion("operation", 
   z.strictObject({
     operation: z.literal("tag_contacts"),
     personKeys: z.array(z.string().min(1).max(600)).min(1).max(500),
-    add: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
-    remove: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+    add: z.array(Text.max(60)).max(10).optional(),
+    remove: z.array(Text.max(60)).max(10).optional(),
   }),
 ]);
 export type RecruitingNotesToolInput = z.infer<typeof RecruitingNotesToolInputSchema>;

@@ -113,9 +113,22 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   50: "6675a7fa08dd52c7ee144304603a3ca8ef3c8763dfcc50ba91712e38ee834dcf",
   // 51: messages may carry the ordered candidate keys selected in this role.
   51: "718853851aa9c704f7b2cfab6fe4087294e72cc1e1b6779f7a661058164f73ea",
+  // 52: expose the existing nonblank ID check as a pattern. Stored ID values are unchanged.
+  52: "3a5691c41264e37f71edeb5e6bbc8a908ca28409e7ea112d3daf615f8cb70461",
 };
 
 const OLD_ROWS: unknown[] = [
+  {
+    kind: "text",
+    text: "These are good examples.",
+    recruitingFeedback: {
+      roleId: "role-1",
+      roleRevisionId: "revision-1",
+      expectedRoleRevision: 1,
+      candidateKeys: ["sourced:one", "sourced:two"],
+      choice: "good_example",
+    },
+  },
   { kind: "text", text: "Show the draft", recruitingContext: {
     roleTitle: "Engineer", contact: { name: "Taylor", reference: "contact-1", intent: "email_draft" },
   } },

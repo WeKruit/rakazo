@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { parseConnectorToolArgs } from "@rakazo/adapters/modules/lazy-tool-catalog";
 import { RECRUITING_PERSON_TABS, RECRUITING_ROLE_PAGES } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { builtinAgentTools } from "./registry.js";
@@ -15,6 +16,30 @@ function surface() {
 }
 
 describe("tool snapshot", () => {
+  it("publishes nonblank IDs and text even inside operation variants and arrays", () => {
+    const cases: Record<string, Record<string, unknown>> = {
+      candidates: { operation: "resolve", nameOrEmail: " " },
+      crm_import: { roleId: " ", candidateKey: "x", bindingEffectId: "x", sourceEffectId: "x", rowIndex: 1 },
+      crm_target: { operation: "read", roleId: " " },
+      export_people: { roleId: " " },
+      feedback: { target: "role", operation: "revise", intent: { basis: "direct", quote: " " } },
+      notes: { operation: "create", candidateKey: "crm:1", body: " " },
+      personal_skills: { operation: "list", sourceQuote: " " },
+      profiles: { operation: "list", candidateKeys: [" "] },
+      reminders: { operation: "create", title: " " },
+      research: { operation: "calibration_round", expectedRoleRevision: 1, candidateKeys: [" "] },
+      role: { operation: "archive", roleId: "x", expectedRevision: 1, intent: { basis: "direct", quote: " " } },
+      scheduling: { operation: "confirm", planId: "x", subject: " ", body: { text: "x" } },
+      shortlist: { roleId: "x", expectedRoleRevision: 1, candidateKey: " ", expectedRevision: 1, shortlisted: true },
+    };
+    for (const [suffix, args] of Object.entries(cases)) {
+      const schema = builtinAgentTools.find(tool => tool.name === `recruiting_${suffix}`)!.inputSchema;
+      const valid = JSON.parse(JSON.stringify(args, (_, value) => value === " " ? "x" : value));
+      expect.soft(() => parseConnectorToolArgs(schema, valid), suffix).not.toThrow();
+      expect.soft(() => parseConnectorToolArgs(schema, args), suffix).toThrow();
+    }
+  });
+
   it("exposes a distinct name and instructions for each tool", () => {
     const tools = surface();
     expect(new Set(tools.map((t) => t.name)).size).toBe(tools.length);

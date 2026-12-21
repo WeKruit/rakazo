@@ -1272,7 +1272,8 @@
             "sourceQuote": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 4000,
+              "pattern": "\\S"
             }
           },
           "required": ["operation", "sourceQuote"],
@@ -1288,12 +1289,14 @@
             "name": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 80
+              "maxLength": 80,
+              "pattern": "\\S"
             },
             "description": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 2000
+              "maxLength": 2000,
+              "pattern": "\\S"
             },
             "roleScope": {
               "oneOf": [
@@ -1336,12 +1339,14 @@
             "procedureQuote": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 100000
+              "maxLength": 100000,
+              "pattern": "\\S"
             },
             "sourceQuote": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 4000,
+              "pattern": "\\S"
             }
           },
           "required": [
@@ -1421,7 +1426,8 @@
             "sourceQuote": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 4000,
+              "pattern": "\\S"
             }
           },
           "required": ["roleScope", "operation", "sourceQuote"]
@@ -1506,7 +1512,8 @@
             "sourceQuote": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 4000,
+              "pattern": "\\S"
             }
           },
           "required": ["skillId", "expectedRevision", "operation", "sourceQuote"]
@@ -1530,7 +1537,8 @@
             "sourceQuote": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 4000,
+              "pattern": "\\S"
             }
           },
           "required": ["operation", "skillId", "expectedRevision", "sourceQuote"],
@@ -1792,9 +1800,8 @@
               "$ref": "#/$defs/__schema0"
             },
             "company": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 120
+              "maxLength": 120,
+              "$ref": "#/$defs/__schema2"
             },
             "change": {
               "type": "object",
@@ -1841,7 +1848,8 @@
       "$defs": {
         "__schema0": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "__schema1": {
           "type": "integer",
@@ -1850,7 +1858,8 @@
         },
         "__schema2": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "__schema3": {
           "anyOf": [
@@ -2465,9 +2474,8 @@
           "$ref": "#/$defs/__schema33"
         },
         "__schema40": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
+          "maxLength": 120,
+          "$ref": "#/$defs/__schema2"
         }
       }
     }
@@ -2487,7 +2495,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             }
           },
           "required": ["operation"],
@@ -2498,7 +2507,8 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "replyCursor": {
               "type": "string",
@@ -2522,7 +2532,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "detail": {
               "description": "concise: counts and counted people not in chat; detailed: plus all counted and pending people.",
@@ -2584,7 +2595,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             }
           },
           "required": ["operation"],
@@ -2599,11 +2611,13 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "roleRevisionId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "round": {
               "type": "integer",
@@ -2613,6 +2627,7 @@
             "criterion": {
               "type": "string",
               "minLength": 1,
+              "pattern": "\\S",
               "description": "The recruiter's evidence question for this population."
             },
             "show": {
@@ -2623,7 +2638,8 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               },
               "description": "People whose reviewed evidence establishes the criterion."
             },
@@ -2631,7 +2647,8 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               },
               "description": "Reviewed people whose records don't establish it; omit unread or unresolved people."
             }
@@ -2651,15 +2668,18 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "candidateKey": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "cursor": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "limit": {
               "type": "integer",
@@ -2676,7 +2696,8 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               }
             }
           },
@@ -2693,17 +2714,20 @@
             "nameOrEmail": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 240
+              "maxLength": 240,
+              "pattern": "\\S"
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "roleIds": {
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               }
             },
             "limit": {
@@ -2727,7 +2751,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             }
           },
           "required": ["operation"],
@@ -2754,7 +2779,8 @@
             "evidence": {
               "description": "Source or evidence the recruiter supplied for these people.",
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "candidateKeys": {
               "minItems": 1,
@@ -2762,7 +2788,8 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               },
               "description": "New evidence or missing saved profiles require search unless preferencesOnly is true. Search requires saved LinkedIn candidateKeys (linkedin:/in/...). Re-read this role's keys with list (brief:true). Split searches into batches of 1–20."
             },
@@ -2772,7 +2799,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             }
           },
           "required": ["operation", "candidateKeys"],
@@ -2792,7 +2820,8 @@
             },
             "cursor": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             }
           },
           "required": ["operation", "email"],
@@ -2803,7 +2832,8 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "since": {
               "type": "string",
@@ -2812,25 +2842,30 @@
             },
             "cursor": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "itemCursor": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 10000
+              "maxLength": 10000,
+              "pattern": "\\S"
             },
             "campaignId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "campaignServerId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "campaignLeadCursor": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 10000
+              "maxLength": 10000,
+              "pattern": "\\S"
             },
             "limit": {
               "type": "integer",
@@ -2850,7 +2885,8 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "since": {
               "type": "string",
@@ -2859,25 +2895,30 @@
             },
             "cursor": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "itemCursor": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 10000
+              "maxLength": 10000,
+              "pattern": "\\S"
             },
             "campaignId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "campaignServerId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "campaignLeadCursor": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 10000
+              "maxLength": 10000,
+              "pattern": "\\S"
             },
             "limit": {
               "type": "integer",
@@ -2894,13 +2935,15 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               }
             },
             "query": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 240
+              "maxLength": 240,
+              "pattern": "\\S"
             }
           },
           "required": ["operation"],
@@ -2911,7 +2954,8 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "since": {
               "type": "string",
@@ -2920,25 +2964,30 @@
             },
             "cursor": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "itemCursor": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 10000
+              "maxLength": 10000,
+              "pattern": "\\S"
             },
             "campaignId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "campaignServerId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "campaignLeadCursor": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 10000
+              "maxLength": 10000,
+              "pattern": "\\S"
             },
             "limit": {
               "type": "integer",
@@ -2962,11 +3011,13 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "itemCursor": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "detail": {
               "description": "detailed adds saved profiles and evidence",
@@ -2982,7 +3033,8 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "since": {
               "type": "string",
@@ -2991,25 +3043,30 @@
             },
             "cursor": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "itemCursor": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 10000
+              "maxLength": 10000,
+              "pattern": "\\S"
             },
             "campaignId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "campaignServerId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "campaignLeadCursor": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 10000
+              "maxLength": 10000,
+              "pattern": "\\S"
             },
             "limit": {
               "type": "integer",
@@ -3029,7 +3086,8 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "since": {
               "type": "string",
@@ -3038,25 +3096,30 @@
             },
             "cursor": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "itemCursor": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 10000
+              "maxLength": 10000,
+              "pattern": "\\S"
             },
             "campaignId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "campaignServerId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "campaignLeadCursor": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 10000
+              "maxLength": 10000,
+              "pattern": "\\S"
             },
             "limit": {
               "type": "integer",
@@ -3090,7 +3153,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             }
           },
           "required": ["operation", "since"],
@@ -3112,16 +3176,19 @@
                 "properties": {
                   "roleId": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "pattern": "\\S"
                   },
                   "candidateKey": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "pattern": "\\S"
                   },
                   "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 240
+                    "maxLength": 240,
+                    "pattern": "\\S"
                   },
                   "tab": {
                     "type": "string",
@@ -3152,7 +3219,8 @@
                 "properties": {
                   "roleId": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "pattern": "\\S"
                   },
                   "page": {
                     "type": "string",
@@ -3176,12 +3244,14 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "query": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 200
+              "maxLength": 200,
+              "pattern": "\\S"
             },
             "contacted": {
               "type": "boolean"
@@ -3210,7 +3280,8 @@
                   "type": "array",
                   "items": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "pattern": "\\S"
                   }
                 },
                 {
@@ -3245,7 +3316,8 @@
       "properties": {
         "roleId": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "forClient": {
           "anyOf": [
@@ -3255,7 +3327,8 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               }
             },
             {
@@ -3277,7 +3350,8 @@
         "query": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 200
+          "maxLength": 200,
+          "pattern": "\\S"
         },
         "contacted": {
           "type": "boolean"
@@ -3299,7 +3373,8 @@
       "properties": {
         "roleId": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "expectedRoleRevision": {
           "type": "integer",
@@ -3311,7 +3386,8 @@
         },
         "candidateKey": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "expectedRevision": {
           "type": "integer",
@@ -3324,7 +3400,8 @@
           "type": "array",
           "items": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "pattern": "\\S"
           }
         }
       },
@@ -3349,6 +3426,7 @@
             "sourceMessageId": {
               "type": "string",
               "minLength": 1,
+              "pattern": "\\S",
               "description": "Recruiter's original instruction in this role, including its forwarded copy."
             },
             "sources": {
@@ -3358,7 +3436,8 @@
                 "properties": {
                   "artifactId": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "pattern": "\\S"
                   },
                   "member": {
                     "description": "Exact CSV member path when inside a ZIP.",
@@ -3400,28 +3479,33 @@
             "linkedinUrl": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500
+              "maxLength": 500,
+              "pattern": "\\S"
             },
             "name": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 300
+              "maxLength": 300,
+              "pattern": "\\S"
             },
             "company": {
               "description": "Their current company, for a person saved by name.",
               "type": "string",
               "minLength": 1,
-              "maxLength": 300
+              "maxLength": 300,
+              "pattern": "\\S"
             },
             "candidateKey": {
               "description": "The saved person in this role the recruiter gave this address for. Omit for a new contact.",
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "sourceMessageId": {
               "description": "The recruiter message that supplied this address. For a forwarded assignment, use its original message ID or its local role copy. Include only a name the recruiter supplied. Defaults to the current message.",
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             }
           },
           "required": ["operation"],
@@ -3587,7 +3671,8 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               }
             },
             "groupOf": {
@@ -3595,18 +3680,21 @@
               "type": "object",
               "propertyNames": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               },
               "additionalProperties": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 80
+                "maxLength": 80,
+                "pattern": "\\S"
               }
             },
             "requestId": {
               "description": "The current requestId from the search receipt or request_state. A round serving a saved request must name it.",
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             }
           },
           "required": ["operation", "expectedRoleRevision", "candidateKeys"],
@@ -3641,7 +3729,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "expectedRoleRevision": {
               "type": "integer",
@@ -3650,7 +3739,8 @@
             },
             "artifactId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "mapping": {
               "type": "object",
@@ -3709,7 +3799,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             }
           },
           "required": ["operation", "roleId"],
@@ -3724,7 +3815,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "expectedRoleRevision": {
               "type": "integer",
@@ -3735,7 +3827,8 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "pattern": "\\S"
                 },
                 {
                   "type": "null"
@@ -3744,7 +3837,8 @@
             },
             "crmRoleReadEffectId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             }
           },
           "required": [
@@ -3768,19 +3862,23 @@
       "properties": {
         "roleId": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "candidateKey": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "bindingEffectId": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "sourceEffectId": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "pattern": "\\S"
         },
         "rowIndex": {
           "type": "integer",
@@ -3838,7 +3936,8 @@
                 "quote": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 500
+                  "maxLength": 500,
+                  "pattern": "\\S"
                 }
               },
               "required": ["source", "quote"],
@@ -3990,12 +4089,14 @@
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 500
+                "maxLength": 500,
+                "pattern": "\\S"
               }
             },
             "subject": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "body": {
               "type": "object",
@@ -4043,7 +4144,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "threadKey": {
               "type": "string",
@@ -4072,7 +4174,8 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "candidateKey": {
               "type": "string",
@@ -4083,7 +4186,8 @@
             "title": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 200
+              "maxLength": 200,
+              "pattern": "\\S"
             },
             "note": {
               "type": "string",
@@ -4100,7 +4204,8 @@
                 "threadKey": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 8192
+                  "maxLength": 8192,
+                  "pattern": "\\S"
                 },
                 "waitBusinessDays": {
                   "type": "integer",
@@ -4110,7 +4215,8 @@
                 "timeZone": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 64
+                  "maxLength": 64,
+                  "pattern": "\\S"
                 }
               },
               "required": ["threadKey"],
@@ -4133,12 +4239,14 @@
           "properties": {
             "id": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "title": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 200
+              "maxLength": 200,
+              "pattern": "\\S"
             },
             "note": {
               "anyOf": [
@@ -4173,7 +4281,8 @@
           "properties": {
             "id": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "operation": {
               "type": "string",
@@ -4202,7 +4311,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "starred": {
               "type": "boolean"
@@ -4220,7 +4330,8 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "operation": {
               "type": "string",
@@ -4241,7 +4352,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "channel": {
               "type": "string",
@@ -4265,7 +4377,8 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               }
             },
             "operation": {
@@ -4303,7 +4416,8 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "replyCursor": {
               "type": "string",
@@ -4406,7 +4520,8 @@
             "authorizationQuote": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 5000
+              "maxLength": 5000,
+              "pattern": "\\S"
             }
           },
           "required": [
@@ -4823,7 +4938,8 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "operation": {
               "type": "string",
@@ -4844,12 +4960,14 @@
             },
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "body": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 8000
+              "maxLength": 8000,
+              "pattern": "\\S"
             },
             "artifactIds": {
               "maxItems": 4,
@@ -4872,12 +4990,14 @@
           "properties": {
             "id": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "body": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 8000
+              "maxLength": 8000,
+              "pattern": "\\S"
             },
             "artifactIds": {
               "maxItems": 4,
@@ -4900,7 +5020,8 @@
           "properties": {
             "id": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "operation": {
               "type": "string",
@@ -4933,7 +5054,8 @@
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 60
+                "maxLength": 60,
+                "pattern": "\\S"
               }
             },
             "remove": {
@@ -4942,7 +5064,8 @@
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 60
+                "maxLength": 60,
+                "pattern": "\\S"
               }
             }
           },
@@ -4971,7 +5094,8 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               }
             },
             "details": {
@@ -4990,7 +5114,8 @@
             },
             "candidateKey": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             }
           },
           "required": ["operation", "candidateKey"],
@@ -5009,7 +5134,8 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               }
             }
           },
@@ -5067,7 +5193,8 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "expectedRoleRevision": {
               "type": "integer",
@@ -5076,7 +5203,8 @@
             },
             "summary": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "intent": {
               "type": "object",
@@ -5088,6 +5216,7 @@
                 "quote": {
                   "type": "string",
                   "minLength": 1,
+                  "pattern": "\\S",
                   "description": "What the human said, in their words."
                 }
               },
@@ -5105,6 +5234,7 @@
                   "id": {
                     "type": "string",
                     "minLength": 1,
+                    "pattern": "\\S",
                     "description": "One local ID identifies one exact full reference across the role and all criteria. Reuse it only with the unchanged full object; different quotes require different IDs, even from the same artifact."
                   },
                   "kind": {
@@ -5128,11 +5258,13 @@
                           },
                           "messageId": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "pattern": "\\S"
                           },
                           "locator": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "pattern": "\\S"
                           }
                         },
                         "required": ["kind", "messageId", "locator"],
@@ -5152,7 +5284,8 @@
                             "properties": {
                               "artifactId": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "pattern": "\\S"
                               },
                               "sha256": {
                                 "type": "string",
@@ -5164,7 +5297,8 @@
                           },
                           "locator": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "pattern": "\\S"
                           }
                         },
                         "required": ["kind", "artifact", "locator"],
@@ -5194,7 +5328,8 @@
                   },
                   "quote": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "pattern": "\\S"
                   }
                 },
                 "required": ["id", "kind", "anchor", "readState", "readAt"],
@@ -5218,7 +5353,8 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "expectedRoleRevision": {
               "type": "integer",
@@ -5227,7 +5363,8 @@
             },
             "summary": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "intent": {
               "type": "object",
@@ -5239,6 +5376,7 @@
                 "quote": {
                   "type": "string",
                   "minLength": 1,
+                  "pattern": "\\S",
                   "description": "What the human said, in their words."
                 }
               },
@@ -5256,6 +5394,7 @@
                   "id": {
                     "type": "string",
                     "minLength": 1,
+                    "pattern": "\\S",
                     "description": "One local ID identifies one exact full reference across the role and all criteria. Reuse it only with the unchanged full object; different quotes require different IDs, even from the same artifact."
                   },
                   "kind": {
@@ -5279,11 +5418,13 @@
                           },
                           "messageId": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "pattern": "\\S"
                           },
                           "locator": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "pattern": "\\S"
                           }
                         },
                         "required": ["kind", "messageId", "locator"],
@@ -5303,7 +5444,8 @@
                             "properties": {
                               "artifactId": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "pattern": "\\S"
                               },
                               "sha256": {
                                 "type": "string",
@@ -5315,7 +5457,8 @@
                           },
                           "locator": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "pattern": "\\S"
                           }
                         },
                         "required": ["kind", "artifact", "locator"],
@@ -5345,7 +5488,8 @@
                   },
                   "quote": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "pattern": "\\S"
                   }
                 },
                 "required": ["id", "kind", "anchor", "readState", "readAt"],
@@ -5374,7 +5518,8 @@
           "properties": {
             "roleId": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "expectedRoleRevision": {
               "type": "integer",
@@ -5383,7 +5528,8 @@
             },
             "summary": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "intent": {
               "type": "object",
@@ -5395,6 +5541,7 @@
                 "quote": {
                   "type": "string",
                   "minLength": 1,
+                  "pattern": "\\S",
                   "description": "What the human said, in their words."
                 }
               },
@@ -5412,6 +5559,7 @@
                   "id": {
                     "type": "string",
                     "minLength": 1,
+                    "pattern": "\\S",
                     "description": "One local ID identifies one exact full reference across the role and all criteria. Reuse it only with the unchanged full object; different quotes require different IDs, even from the same artifact."
                   },
                   "kind": {
@@ -5435,11 +5583,13 @@
                           },
                           "messageId": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "pattern": "\\S"
                           },
                           "locator": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "pattern": "\\S"
                           }
                         },
                         "required": ["kind", "messageId", "locator"],
@@ -5459,7 +5609,8 @@
                             "properties": {
                               "artifactId": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "pattern": "\\S"
                               },
                               "sha256": {
                                 "type": "string",
@@ -5471,7 +5622,8 @@
                           },
                           "locator": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "pattern": "\\S"
                           }
                         },
                         "required": ["kind", "artifact", "locator"],
@@ -5501,7 +5653,8 @@
                   },
                   "quote": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "pattern": "\\S"
                   }
                 },
                 "required": ["id", "kind", "anchor", "readState", "readAt"],
@@ -5532,7 +5685,8 @@
                 "properties": {
                   "candidateKey": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "pattern": "\\S"
                   },
                   "expectedRevision": {
                     "type": "integer",
@@ -5549,7 +5703,8 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               }
             }
           },

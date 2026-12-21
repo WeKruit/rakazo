@@ -1,6 +1,8 @@
 import * as z from "zod";
 
 export const Id = z.string().min(1);
+// JSON Schema exposes patterns to SDK tools but cannot express trim or a custom refinement.
+export const NonblankText = z.string().trim().min(1).regex(/\S/, "Text must not be blank");
 export const IsoDate = z.string().datetime({ offset: true });
 
 export const ActorSchema = z.object({

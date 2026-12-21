@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { Id, IsoDate } from "./ids.js";
+import { Id, IsoDate, NonblankText } from "./ids.js";
 import {
   RecruitingCorrespondenceReferenceSchema,
   RecruitingFeedbackInputSchema,
@@ -21,7 +21,7 @@ export const SchedulingTimeZoneSchema = z
   }, "An explicit IANA timezone is required");
 const ClockChoice = z.strictObject({
   source: z.enum(["candidate_email", "recruiter_message"]),
-  quote: z.string().trim().min(1).max(500),
+  quote: NonblankText.max(500),
 });
 const InvitationBody = z.string().trim().min(1).max(8000).describe(
   "Exact candidate-facing invitation text shown to all guests. Write it from the agreed role, participants and purpose. Keep private preparation notes separate.",
@@ -248,17 +248,13 @@ export const RecruitingSchedulingToolInputSchema = z.discriminatedUnion("operati
     operation: z.literal("confirm"),
     planId: Id,
     open_questions: z
-      .array(z.string().trim().min(1).max(500))
+      .array(NonblankText.max(500))
       .max(20)
       .optional()
       .describe(
         "Any questions in the candidate’s mail that the recruiter has not answered. List their exact words for the approval card.",
       ),
-    subject: z
-      .string()
-      .trim()
-      .min(1)
-      .refine((value) => !/[\r\n\0]/.test(value)),
+    subject: NonblankText.refine((value) => !/[\r\n\0]/.test(value)),
     body: z
       .strictObject({ text: z.string().optional(), html: z.string().optional() })
       .refine((value) => Boolean(value.text?.trim() || value.html?.trim())),
