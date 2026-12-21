@@ -479,10 +479,12 @@ export function preferenceCheckNotice(
   const byKey = new Map(read.map((person) => [person.candidateKey, person.findings]));
   const judged = candidateKeys.filter((key) => byKey.has(key)).length;
   const missing = candidateKeys.filter(key => !texts.has(key) && !unreadable.has(key)).length;
-  return `Nice-to-have check complete. In this batch the judge read the saved full profile of ${judged} of these ${candidateKeys.length} people. ${missing} lacked full text, ${candidateKeys.length - judged - missing} could not be checked. Grades and Best match order are unchanged. Findings in Results: ${JSON.stringify(
+  const partial = candidateKeys.filter(key => byKey.get(key)?.some(f => f.verificationIssue === "read_failed")).length;
+  return `Nice-to-have check complete. In this batch the judge read the saved full profile of ${judged} of these ${candidateKeys.length} people. ${missing} lacked full text, ${candidateKeys.length - judged - missing + partial} could not be checked in full. Grades and Best match order are unchanged. Findings from this attempt (Results may retain earlier evidence for failed reads): ${JSON.stringify(
     candidateKeys.map((candidateKey) => ({
       candidateKey,
-      niceToHaves: byKey.get(candidateKey)?.map((f) => ({ requirement: f.statement, status: f.status, evidence: f.evidence }))
+      niceToHaves: byKey.get(candidateKey)?.map(({ statement, status, evidence, verificationIssue }) =>
+        ({ requirement: statement, status, evidence, verificationIssue }))
         ?? (texts.has(candidateKey)
           ? "not read: the judge returned no answer for the saved full profile"
           : unreadable.has(candidateKey)

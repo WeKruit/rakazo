@@ -124,7 +124,7 @@ export function recruitingCatalog(
           const queued = preferencesOnly
             // Queued only: the job reports who it read when it finishes (rejudge-saved.ts).
             ? { niceToHaveChecksQueued: saved.length, changesGradesOrRanking: false }
-            : { rereadFromSavedProfiles: saved.length };
+            : { savedProfileChecksQueued: saved.length };
           return { details: queued, content: [{ type: "text", text: JSON.stringify(queued) }] };
         }
         const searchTools = discovered.filter(

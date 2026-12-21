@@ -1,8 +1,27 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { quickFindings } from "../search/quick-search.js";
 import { preferenceCheckNotice, savedProfileTexts } from "./rejudge-saved.js";
 
 describe("preferenceCheckNotice", () => {
+  it("keeps a partial answer distinct from a checked preference without evidence", () => {
+    const findings = quickFindings(
+      [{ id: "a", statement: "Retail" }, { id: "b", statement: "Packaging" }],
+      new Map([["a", { level: "silent", confidence: 1, against: 0 }]]),
+      "https://example.test/profile",
+    );
+    const notice = preferenceCheckNotice(["person"], new Map([["person", "profile"]]), [
+      { candidateKey: "person", findings },
+    ]);
+    expect(notice).toContain("1 could not be checked in full");
+    expect(notice).toContain("Findings from this attempt");
+    const [person] = JSON.parse(notice.slice(notice.indexOf("["), notice.lastIndexOf("]") + 1));
+    expect(person.niceToHaves).toEqual([
+      { requirement: "Retail", status: "insufficient", evidence: "" },
+      { requirement: "Packaging", status: "insufficient", evidence: "", verificationIssue: "read_failed" },
+    ]);
+  });
+
   it("counts only the profiles the judge read and names why each other person was not read", () => {
     const finding = {
       id: "p",

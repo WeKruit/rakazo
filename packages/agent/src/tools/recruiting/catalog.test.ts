@@ -384,6 +384,9 @@ describe("recruitingCatalog", () => {
       failures: [{ candidateKeys: ["no-profile"], reason: "No saved profile or searchable LinkedIn key." }],
     });
     expect(jobKeys[2]).toBe(jobKeys[0]);
+    const checks = { savedProfileChecksQueued: 1 };
+    expect(await tool.run({ operation: "recheck", candidateKeys: ["saved"] }, callWith(ledger())))
+      .toMatchObject({ search: { details: checks, content: [{ type: "text", text: JSON.stringify(checks) }] } });
 
     vi.mocked(saved.savedProfileTexts).mockImplementationOnce(async (_db, _owner, _role, keys, pages) => {
       if (pages?.artifacts) pages.unreadable?.add(keys[0]!);
@@ -441,8 +444,9 @@ describe("recruitingCatalog", () => {
     const candidateKeys = Array.from({ length: 1000 }, (_, i) => `linkedin:/in/key-${i}`);
     const args = { operation: "recheck", candidateKeys };
     // No saved profile text exists here: the result says what was queued, never what was read.
+    const checks = { niceToHaveChecksQueued: 1000, changesGradesOrRanking: false };
     expect(await tool.run({ ...args, preferencesOnly: true }, callWith(ledger())))
-      .toMatchObject({ search: { details: { niceToHaveChecksQueued: 1000, changesGradesOrRanking: false } } });
+      .toMatchObject({ search: { details: checks, content: [{ type: "text", text: JSON.stringify(checks) }] } });
     expect(queued).toEqual(candidateKeys);
     await expect(tool.run(args, callWith(ledger()))).rejects.toThrow(/list.*split.*20/i);
     Object.assign(prisma, {
