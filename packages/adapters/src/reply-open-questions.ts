@@ -155,24 +155,25 @@ export async function openQuestionsForEmail(
   prisma: Pick<PrismaClient, "externalEffect">,
   input: { spaceId: string; threadId: string; draft: MailReply },
 ): Promise<string[]> {
+  const { sourceId, emailId } = input.draft.inReplyTo;
   const effects = await prisma.externalEffect.findMany({
     where: {
       spaceId: input.spaceId,
       run: { threadId: input.threadId },
       kind: { endsWith: "reply_to_email" },
+      AND: [
+        { result: { path: ["mailReplyApproval", "inReplyTo", "sourceId"], equals: sourceId } },
+        { result: { path: ["mailReplyApproval", "inReplyTo", "emailId"], equals: emailId } },
+      ],
     },
     select: { result: true },
     orderBy: { createdAt: "asc" },
-    take: 50,
   });
   const open = new Set(input.draft.openQuestions ?? []);
   for (const effect of effects) {
     const result = effect.result as { mailReplyApproval?: unknown } | null;
     const card = MailReplySchema.safeParse(result?.mailReplyApproval).data;
-    if (
-      card?.inReplyTo.emailId === input.draft.inReplyTo.emailId &&
-      card.inReplyTo.sourceId === input.draft.inReplyTo.sourceId
-    )
+    if (card?.inReplyTo.emailId === emailId && card.inReplyTo.sourceId === sourceId)
       for (const question of card.openQuestions ?? []) open.add(question);
   }
   return [...open];
