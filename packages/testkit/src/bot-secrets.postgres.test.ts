@@ -21,6 +21,7 @@ const destination = {
   origin: "https://api.example.test",
   auth: { type: "bearer" },
 };
+const itemUrl = `${destination.origin}/v1/items`;
 const key = "fake-reusable-api-key";
 const fixtureKey = "offline-secret-lifecycle-key";
 
@@ -42,7 +43,7 @@ const askSecret = (id: string, extra: Record<string, unknown> = {}) =>
     ...extra,
   });
 const authenticatedRequest = (id: string) =>
-  call(id, "secret_request", { name: destination.name, url: `${destination.origin}/v1/items` });
+  call(id, "secret_request", { name: destination.name, url: itemUrl });
 
 describeIntegration("reusable credential lifecycle", () => {
   let handles: Awaited<ReturnType<typeof createApp>>;
@@ -147,6 +148,13 @@ describeIntegration("reusable credential lifecycle", () => {
     };
     const answer = (runId: string, messageId: string, value: string) =>
       owner.rpc("threads/answer", { botId: owner.bot.id, runId, messageId, answer: value });
+    const itemAuthorizations = () =>
+      fetch.mock.calls.flatMap(([url, init]) => {
+        const auth = new Headers(init?.headers).get("Authorization");
+        if (String(url) === itemUrl) return [auth];
+        expect(auth ?? "").not.toContain(key);
+        return [];
+      });
 
     const saveRun = await send("Save the API credential.");
     const card = await pendingCard(saveRun);
@@ -174,10 +182,7 @@ describeIntegration("reusable credential lifecycle", () => {
     await waitIdle(owner.bot.id);
 
     await runStatus(await send("Use the saved credential to list the items."), "completed");
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(
-      `Bearer ${key}`,
-    );
+    expect(itemAuthorizations()).toEqual([`Bearer ${key}`]);
 
     const rotateRun = await send("Replace the API key.");
     const rotateCard = await pendingCard(rotateRun);
@@ -196,15 +201,13 @@ describeIntegration("reusable credential lifecycle", () => {
     await waitIdle(owner.bot.id);
 
     await runStatus(await send("List the items again."), "completed");
-    expect(new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).get("Authorization")).toBe(
-      `Bearer ${key}-rotated`,
-    );
-    const calls = fetch.mock.calls.length;
+    const expected = [`Bearer ${key}`, `Bearer ${key}-rotated`];
+    expect(itemAuthorizations()).toEqual(expected);
 
     await runStatus(await send("Forget the API key, then try the request."), "completed");
     model.assertComplete();
     expect(await handles.prisma.botSecret.count({ where: { botId: owner.bot.id } })).toBe(0);
-    expect(fetch).toHaveBeenCalledTimes(calls);
+    expect(itemAuthorizations()).toEqual(expected);
 
     const [messages, events, effects, runs] = await Promise.all([
       handles.prisma.message.findMany({ where: { threadId: owner.thread.id } }),

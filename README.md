@@ -166,8 +166,11 @@ disposable); `docker compose down -v` deletes all Postgres state.
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173), create an account, connect a model, and create
 your first bot.
 
-For deployment, provider selection, backups, and upgrades, see the
-[self-hosting guide](./docs/self-host.md).
+For a local Compose backup, run `./scripts/backup.sh` with Postgres running. It saves
+the `pg_dump` output as `backups/<stamp>/rakazo.sql` and archives local `data/` in `homes.tgz`.
+Restore into an empty `rakazo` database with the application stopped. Run
+`./scripts/restore.sh backups/<stamp>` with the backup directory's timestamp.
+The script imports the SQL, extracts the archive and starts the Compose stack.
 
 To use CreateOS, set `SANDBOX_PROVIDER=createos` and `CREATEOS_SANDBOX_API_KEY`.
 Optional `CREATEOS_SANDBOX_BASE_URL`, `CREATEOS_SANDBOX_SHAPE`, and

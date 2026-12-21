@@ -1932,13 +1932,13 @@ describeJourneys("required product journeys", () => {
   });
 
   it("11: compose backup docs and dump tooling exist", async () => {
-    expect(existsSync(path.resolve("docs/self-host.md"))).toBe(true);
     expect(existsSync(path.resolve("infra/compose/docker-compose.yml"))).toBe(true);
     expect(existsSync(path.resolve("scripts/backup.sh"))).toBe(true);
     expect(existsSync(path.resolve("scripts/restore.sh"))).toBe(true);
-    const docs = readFileSync(path.resolve("docs/self-host.md"), "utf8");
+    const docs = readFileSync(path.resolve("README.md"), "utf8");
+    expect(docs).toContain("./scripts/backup.sh");
+    expect(docs).toContain("./scripts/restore.sh backups/<stamp>");
     expect(docs).toMatch(/pg_dump/);
-    expect(docs).toMatch(/Restore/);
   });
 
   it("14: this-mac is refused unless the sandbox is docker", async () => {
