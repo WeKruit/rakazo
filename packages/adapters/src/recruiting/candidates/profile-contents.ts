@@ -78,37 +78,73 @@ type ReadOptions = { fetch?: typeof globalThis.fetch; apiKey?: string };
 type Attribution = Pick<AdapterContext, "userId" | "spaceId" | "runId">;
 export type PublicProfile = { facts: Facts | null; text: string | null };
 
+type ReportFailure = (url: string, reason: string) => void;
+
+function readFailure(status?: number, tag?: unknown) {
+  // An HTTP error on the endpoint is not evidence about any individual profile.
+  if (tag === "ENTITY_NOT_FOUND" && (!status || status === 404))
+    return status ? "not indexed (ENTITY_NOT_FOUND, HTTP 404)" : "not indexed (ENTITY_NOT_FOUND)";
+  if (tag === "CRAWL_TIMEOUT") return "retryable (CRAWL_TIMEOUT)";
+  if (status === 408 || status === 429 || (status && status >= 500))
+    return `retryable (HTTP ${status})`;
+  return status ? `service unavailable (HTTP ${status})` : "profile unavailable (read error)";
+}
+
 /** One contents request per batch of profile links: the provider's results and their cost. */
 async function readContents(
   urls: readonly string[],
   contents: Record<string, unknown>,
   options: ReadOptions,
+  reportFailure?: ReportFailure,
 ): Promise<{ results: Row[]; costUsd: number; failedIds: string[] }> {
-  const apiKey = options.apiKey ?? process.env.EXA_API_KEY?.trim();
+  const apiKey = (options.apiKey ?? process.env.EXA_API_KEY)?.trim();
   const failedIds: string[] = [];
-  if (!apiKey || !urls.length) return { results: [], costUsd: 0, failedIds };
+  if (!apiKey || !urls.length) {
+    for (const url of urls) reportFailure?.(url, "service unavailable (not configured)");
+    return { results: [], costUsd: 0, failedIds };
+  }
   const fetch = options.fetch ?? globalThis.fetch;
   const results: Row[] = [];
   let costUsd = 0;
   for (let start = 0; start < urls.length; start += BATCH) {
-    const response = await fetch(CONTENTS, {
-      method: "POST",
-      redirect: "error",
-      headers: { "x-api-key": apiKey, "content-type": "application/json" },
-      body: JSON.stringify({ urls: urls.slice(start, start + BATCH), ...contents }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    const raw = await response.text();
-    if (!response.ok) throw new Error(`profile contents read failed: HTTP ${response.status}`);
-    const body = JSON.parse(raw) as {
-      results?: unknown;
-      statuses?: unknown;
-      costDollars?: { total?: unknown };
-    };
+    const batch = urls.slice(start, start + BATCH);
+    let body: { results?: unknown; statuses?: unknown; costDollars?: { total?: unknown } };
+    let response: Response | undefined;
+    try {
+      response = await fetch(CONTENTS, {
+        method: "POST",
+        redirect: "error",
+        headers: { "x-api-key": apiKey, "content-type": "application/json" },
+        body: JSON.stringify({ urls: batch, ...contents }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error(`profile contents read failed: HTTP ${response.status}`);
+      body = JSON.parse(await response.text());
+      if (!body || typeof body !== "object" || Array.isArray(body))
+        throw new Error("Invalid profile contents response");
+    } catch (error) {
+      // A supplied list must still report earlier batches and account for their cost.
+      if (!reportFailure) throw error;
+      const reason = !response
+        ? "retryable (connection failed)"
+        : response.ok
+          ? "retryable (unreadable response)"
+          : readFailure(response.status);
+      for (const url of batch) reportFailure(url, reason);
+      for (const url of urls.slice(start + BATCH)) reportFailure(url, "not attempted after service failure");
+      break;
+    }
     // A successful HTTP response may include individual errors (https://exa.ai/docs/reference/get-contents).
     if (Array.isArray(body.statuses)) {
       for (const row of body.statuses)
-        if (row?.status === "error" && typeof row.id === "string") failedIds.push(row.id);
+        if (row?.status === "error" && typeof row.id === "string") {
+          failedIds.push(row.id);
+          const status = row.error?.httpStatusCode;
+          reportFailure?.(
+            row.id,
+            readFailure(Number.isInteger(status) ? status : undefined, row.error?.tag),
+          );
+        }
     }
     const total = Number(body.costDollars?.total);
     if (Number.isFinite(total) && total > 0) costUsd += total;
@@ -118,8 +154,12 @@ async function readContents(
 }
 
 /** The provider's own result rows, with full profile text, for profile links (search row shape). */
-export function readProfileRows(urls: readonly string[], options: ReadOptions = {}) {
-  return readContents(urls, { text: true }, options);
+export function readProfileRows(
+  urls: readonly string[],
+  options: ReadOptions = {},
+  reportFailure?: ReportFailure,
+) {
+  return readContents(urls, { text: true }, options, reportFailure);
 }
 
 /**

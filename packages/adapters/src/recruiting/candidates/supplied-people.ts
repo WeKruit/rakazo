@@ -61,7 +61,7 @@ function suppliedPeople(request: unknown, result: unknown) {
     roleId,
     keys: [
       ...new Set(
-        keys.filter((key): key is string => typeof key === "string" && key.startsWith("linkedin:")),
+        keys.filter((key): key is string => typeof key === "string" && key.startsWith("linkedin:/in/")),
       ),
     ],
   };
@@ -94,6 +94,7 @@ export async function gradeSuppliedPeople(
   const run = effect?.run;
   if (!effect || !run?.botId || run.spaceId !== effect.spaceId || run.threadId !== payload.threadId)
     return log.info("recruiting.supplied_people.skipped", { ...payload, reason: "no save" });
+  if (record(effect.request)?.enrichProfiles === false) return;
   const { roleId, keys: supplied } = suppliedPeople(effect.request, effect.result);
   if (!roleId || !supplied.length)
     return log.info("recruiting.supplied_people.skipped", {
@@ -112,31 +113,41 @@ export async function gradeSuppliedPeople(
     orderBy: [{ createdAt: "asc" }],
     select: { id: true, slug: true },
   });
-  if (!server)
-    return log.warn("recruiting.supplied_people.skipped", {
-      ...payload,
-      reason: "no people-search connection",
-    });
-
   const startedAt = Date.now();
-  const urls = keys.map((key) => `https://www.linkedin.com${key.slice("linkedin:".length)}`);
-  const { results, costUsd } = await readProfileRows(urls, deps);
-  await recordSearchCost(deps.prisma, run, `supplied:${effect.id}`, costUsd);
+  const urls = keys.map(
+    (key) => `https://www.linkedin.com/in/${encodeURIComponent(key.slice("linkedin:/in/".length))}`,
+  );
+  const failures = new Map<string, string>();
   const byKey = new Map<string, JudgedPerson>();
-  for (const item of results) {
-    const key = linkedinPersonKey(item.url);
-    if (key && keys.includes(key) && typeof item.text === "string" && item.text.trim())
-      byKey.set(key, { item, key, url: String(item.url) });
+  if (server) {
+    const { results, costUsd } = await readProfileRows(urls, deps, (url, reason) => {
+      const key = linkedinPersonKey(url);
+      if (key) failures.set(key, reason);
+    });
+    await recordSearchCost(deps.prisma, run, `supplied:${effect.id}`, costUsd);
+    for (const item of results) {
+      const key = linkedinPersonKey(item?.url);
+      if (key && keys.includes(key) && !failures.has(key) && typeof item.text === "string" && item.text.trim())
+        byKey.set(key, { item, key, url: String(item.url) });
+    }
   }
   const people = keys.flatMap((key) => byKey.get(key) ?? []);
-  const unread = keys.filter((key) => !byKey.has(key));
+  const unread = keys.flatMap((key, index) => {
+    if (byKey.has(key)) return [];
+    const reason = server
+      ? failures.get(key) ?? "no usable profile text returned"
+      : "service unavailable (no connection)";
+    return [`- ${urls[index]}: ${reason}`];
+  });
   if (unread.length)
     log.warn("recruiting.supplied_people.profile_unread", { ...payload, people: unread.length });
 
-  const judge = await deps.judge?.resolve().catch(() => undefined);
   const questions = hardCriteria
     .filter((criterion) => criterion.verificationMethod !== "spoken_language")
     .map(({ id, statement }) => ({ id, statement }));
+  const judge = people.length && questions.length
+    ? await deps.judge?.resolve().catch(() => undefined)
+    : undefined;
   const binding: ExaRunBinding = {
     roleId,
     requestId: null,
@@ -151,7 +162,7 @@ export async function gradeSuppliedPeople(
     string,
     Awaited<ReturnType<NonNullable<TextJudge["criteria"]>>> | undefined
   >();
-  const saved = people.length
+  const saved = server && people.length
     ? await saveJudgedPeople(
         deps,
         {
@@ -205,14 +216,18 @@ export async function gradeSuppliedPeople(
   const text = [
     ...(people.length
       ? [
-          `The public profiles of ${people.length} ${people.length === 1 ? "person" : "people"} the recruiter supplied by LinkedIn link were read and saved to this role${questions.length ? ", each judged against the current hard requirements" : " (the role has no hard requirements)"}.`,
+          `Public profiles read and saved to this role from supplied LinkedIn links: ${people.length}.`,
+          ...(questions.length ? [`Judged against current hard requirements: ${saved.judged}.`] : []),
         ]
       : []),
     ...lines,
     ...(more > 0 ? [`${more} more are in Results.`] : []),
     ...(unread.length
       ? [
-          `${unread.length} supplied ${unread.length === 1 ? "profile" : "profiles"} could not be read and ${unread.length === 1 ? "stays" : "stay"} as supplied, not graded.`,
+          "LinkedIn links saved as supplied, not graded. These results describe the public profile index only, not whether the person or page exists.",
+          ...unread,
+          "Before asking the recruiter, check accessible account records (recruiting_candidates contacts or sources) and supplied files (artifact_read) for the same identity.",
+          "If available and authorized, use web_search for independent sources and web_fetch on exact public links in the conversation or results. Cite the source of each fact. Do not infer identity or facts from a URL slug, repeat an index miss or start a paid lookup automatically.",
         ]
       : []),
   ].join("\n");
