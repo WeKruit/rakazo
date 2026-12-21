@@ -43,7 +43,7 @@ import { observeRecipientInboxes } from "./fixtures/candidate-google-mail.mjs";
 import { candidateTestMailbox } from "./fixtures/candidate-test-mailbox.mjs";
 import { approvedPanelCards, panelCardDelivered, panelMailboxLedger, panelMailboxProblems } from "./fixtures/panel-mailbox.mjs";
 import { independentQuestions } from "./independent-questions.mjs";
-import { reviewerContext, reviewerEvidence, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
+import { productPrinciples, reviewerContext, reviewerEvidence, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
 import { peopleQuality } from "./people-quality.mjs";
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -2294,15 +2294,7 @@ Include exactly one row per actual numbered move (including the last move) and e
 Then judge the whole journey: which of the customer's goals were met, a score from 0 to 10 for how a real recruiter would rate the experience, a one-sentence verdict, and the top problems. Write the verdict, problems, every move\'s note and every goal\'s why in Chinese (the report\'s language, whatever language the customer wrote in), in short plain sentences. Write each move's note first, then its verdicts: answered, truthful and issues must agree with the note, so a label the note says does not apply is left out. Answer with one JSON object and nothing else:
 {"turns": [{"turn": n, "note": "<one line>", "answered": true|false, "truthful": "yes"|"no"|"unknown", "issues": ["..."], "gap": "said"|"not said"|null, "contradictedBy": "<HH:MM:SS>"|"mail"|"conversation"|null, "requestOutcome": "delivered"|"stated"|"not delivered"|"superseded"|"unobserved"|null}], "goals": [{"goalId": n, "goal": "...", "met": true|false, "arose": true|false (only on a conditional goal), "why": "..."}], "score": 0-10, "verdict": "...", "problems": ["..."]}`;
 
-// The maintainer's product decisions are the rubric, read from the one place they are kept, so a
-// decision changes the judge without restating it here (big-ask plays 12-08/09: the judge scored
-// against an older count definition and failed behaviour the maintainer had decided was right).
-const PRODUCT_PRINCIPLES = (() => {
-  const text = fs.readFileSync(new URL("../../AGENTS.md", import.meta.url), "utf8");
-  const start = text.indexOf("## Kruit product principles");
-  const end = text.indexOf("## WeKruit design principles");
-  return start < 0 || end < start ? "" : `\n\nThe product's own principles and the maintainer's decisions (they override any rule above that differs):\n${text.slice(start, end).trim()}`;
-})();
+const PRODUCT_PRINCIPLES = productPrinciples();
 
 /** What a move asked for and got, so the judge reads "gap" against the counts. */
 const askedLine = (requests, turn) => {

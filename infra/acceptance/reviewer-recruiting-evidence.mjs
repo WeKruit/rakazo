@@ -48,6 +48,7 @@ export function savedRoleEvidenceText(role) {
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const gmailEndpoint = "https://gmailmcp.googleapis.com/mcp/v1";
@@ -252,6 +253,17 @@ export async function reviewerEvidence({
     role: records.find((r) => r.groupId === chat?.group.id) ?? null,
     ...(searchEvidence || records.length > 1 ? { roles: records } : {}),
   };
+}
+
+/**
+ * The maintainer's product principles, read whole from the one file that keeps them, so a decision
+ * changes the judge without restating it (big-ask plays 12-08/09). A missing heading stops the play
+ * instead of judging with no rubric.
+ */
+export function productPrinciples() {
+  const text = readFileSync(new URL("../../docs/product/principles.md", import.meta.url), "utf8").trim();
+  if (!text.startsWith("## Kruit product principles")) throw new Error("docs/product/principles.md lost its product principles heading");
+  return `\n\nThe product's own principles and the maintainer's decisions (they override any rule above that differs):\n${text}`;
 }
 
 export function reviewerContext(evidence, runContext) {

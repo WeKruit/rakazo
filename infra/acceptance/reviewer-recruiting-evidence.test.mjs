@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   savedCandidateEvidence,
   observedGmail,
+  productPrinciples,
   reviewedRole,
   reviewerEvidence,
   reviewerContext,
@@ -264,4 +266,11 @@ test("each role this play opened reaches the reviewer with its own memory, apart
     [alpha, beta].map(({ group }) => ({ groupId: group.id, notes: [`note for ${group.id}`] })),
   );
   assert.equal(evidence.role, null);
+});
+
+test("the judge reads every product principle from the file that keeps them", () => {
+  const kept = readFileSync(new URL("../../docs/product/principles.md", import.meta.url), "utf8").trim();
+  const rubric = productPrinciples();
+  assert.ok(rubric.endsWith(kept));
+  for (const n of [5, 17, 22]) assert.match(rubric, new RegExp(`\\*\\*P${n}\\.`));
 });
