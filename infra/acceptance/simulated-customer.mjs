@@ -1393,10 +1393,10 @@ async function play(journey, label, owner, mailbox, out) {
   if (ui) await ui.openChat(initialRole?.groupId ?? restored?.id ?? kruit.id);
   const turns = [];
   const readReviewEvidence = (chats) => reviewerEvidence({
-    enabled: !restored && (RELEASE_CANARY || journey.requiresSearchEvidence || process.env.RAKAZO_SIM_REVIEW_STAGE === "1"),
+    releaseCanary: RELEASE_CANARY,
     searchEvidence: journey.requiresSearchEvidence, reportingSearch: journey.reportingSearch,
     rpc, chats, turns, previousGroupIds: groupsBefore, initialRole, email: credentials[0],
-    cookie: user.cookie(), fresh: !journey.account || credentials.fresh, startedAt,
+    cookie: user.cookie(), fresh: !restored && (!journey.account || credentials.fresh), startedAt,
   });
   const captureRecruitingScreens = async () => {
     if (!ui || !journey.requiresSearchEvidence) return undefined;

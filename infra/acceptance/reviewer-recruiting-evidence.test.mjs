@@ -6,6 +6,7 @@ import {
   observedGmail,
   reviewedRole,
   reviewerEvidence,
+  reviewerContext,
   savedRoleEvidence,
   savedRoleEvidenceText,
   selectedReviewChat,
@@ -82,11 +83,33 @@ test("Gmail evidence uses only the current actor's enabled configured connection
     false,
   );
 });
+test("a fresh branch play supplies sender receipts without enabling Stage review", async (t) => {
+  const env = {};
+  t.mock.property(process, "env", env);
+  const senderReads = [{ effectId: "receipt", completedAt: 1, displayName: "Outreach" }];
+  const input = {
+    email: "unused", initialRole: undefined,
+    fresh: true, chats: [alpha, beta], turns: actions(alpha.group.id), previousGroupIds: new Set(),
+    startedAt: 0, cookie: "better-auth.session_token=test", rpc: async () => [],
+    snapshot: async ({ groupId }) => ({ groupId, senderReads, memory: [], referencedArtifacts: [] }),
+  };
+  env.RAKAZO_SIM_BRANCH_REVISION = "a".repeat(40);
+  assert.equal(await reviewerEvidence(input), undefined);
+  env.RAKAZO_SIM_REVIEW_SANDBOX = "branch";
+  assert.equal(await reviewerEvidence({ ...input, fresh: false }), undefined);
+  const evidence = await reviewerEvidence(input);
+  assert.equal(evidence?.role?.groupId, alpha.group.id);
+  assert.ok(reviewerContext(evidence).includes(JSON.stringify(senderReads)));
+  delete env.RAKAZO_SIM_BRANCH_REVISION;
+  assert.equal(await reviewerEvidence(input), undefined);
+});
+
 test("disabled or reused accounts do no reads; an unavailable observation stays unknown", async () => {
   const input = {
     enabled: true,
     fresh: true,
     email: "unused",
+    initialRole: undefined,
     chats: [alpha],
     turns: actions(alpha.group.id),
     previousGroupIds: new Set(),

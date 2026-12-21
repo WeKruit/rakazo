@@ -204,8 +204,10 @@ export async function reviewerEvidence({
   cookie,
   fresh,
   startedAt,
-  enabled = process.env.RAKAZO_SIM_REVIEW_STAGE === "1",
+  releaseCanary = false,
   searchEvidence = false,
+  enabled = releaseCanary || searchEvidence || process.env.RAKAZO_SIM_REVIEW_STAGE === "1" ||
+    Boolean(process.env.RAKAZO_SIM_REVIEW_SANDBOX && process.env.RAKAZO_SIM_BRANCH_REVISION),
   reportingSearch = false,
   snapshot = stageSnapshot,
 }) {
