@@ -38,7 +38,7 @@ function store(documents: Stored[] = []) {
   const read = vi.fn(async (request: MemoryReadRequest) => ({
     documents: docs
       .filter((doc) => owner(request, doc) && (!request.path || doc.path === request.path))
-      .map((doc, index) => ({ id: String(index), ...doc })),
+      .map((doc) => ({ id: `doc-${docs.indexOf(doc)}`, ...doc })),
   }));
   const commit = vi.fn(async (request: MemoryCommitRequest) => {
     const existing = docs.find((doc) => owner(request, doc) && doc.path === request.path);
@@ -48,7 +48,7 @@ function store(documents: Stored[] = []) {
       existing.content = request.content;
       existing.revision += 1;
       return {
-        id: "doc",
+        id: `doc-${docs.indexOf(existing)}`,
         path: existing.path,
         revision: existing.revision,
         content: request.content,
@@ -62,7 +62,7 @@ function store(documents: Stored[] = []) {
       content: request.content,
       revision: 1,
     });
-    return { id: "doc", path: request.path, revision: 1, content: request.content };
+    return { id: `doc-${docs.length - 1}`, path: request.path, revision: 1, content: request.content };
   });
   return { docs, memory: { read, commit }, read, commit };
 }
@@ -163,7 +163,7 @@ describe("runMemoryCommand", () => {
       { command: "create", path: "/memories/account/prefs.md", file_text: "No one at Samsung", expectedRevision: 0, everyRoleQuote: null },
       context,
     );
-    expect(out).toMatchObject({ ok: true, path: "/memories/conversation/preferences.md", savedFor: "this role", revision: 1, roleMemoryPage });
+    expect(out).toMatchObject({ ok: true, path: "/memories/conversation/preferences.md", savedFor: "this role", revision: 1, roleMemoryPage: `${roleMemoryPage}&note=doc-0` });
     expect(s.docs).toEqual([
       expect.objectContaining({ scope: "group", groupId: "group", path: "preferences.md", content: "No one at Samsung" }),
     ]);
@@ -367,9 +367,9 @@ describe("runMemoryCommand", () => {
         file_text: "Previously confirmed fact.",
         selectedDraftArtifactId: null,
       }),
-    ).toEqual({ ok: true, path, revision: 1, roleMemoryPage });
+    ).toEqual({ ok: true, path, revision: 1, roleMemoryPage: `${roleMemoryPage}&note=doc-0` });
     expect(await write({ command: "view", path })).toEqual({
-      path, content: "Previously confirmed fact.", revision: 1, roleMemoryPage,
+      path, content: "Previously confirmed fact.", revision: 1, roleMemoryPage: `${roleMemoryPage}&note=doc-0`,
     });
     expect(await write({ command: "view", path: "/memories/account/MEMORY.md" }))
       .not.toHaveProperty("roleMemoryPage");
@@ -400,7 +400,10 @@ describe("runMemoryCommand", () => {
     expect(s.docs[0]?.revision).toBe(2);
     const renamed = "/memories/conversation/notes.md";
     expect(await write({ command: "rename", old_path: path, new_path: renamed, expectedRevision: 2 }))
-      .toEqual({ ok: true, path: renamed, revision: 1, roleMemoryPage });
+      .toEqual({ ok: true, path: renamed, revision: 1, roleMemoryPage: `${roleMemoryPage}&note=doc-1` });
+    expect(await write({ command: "delete", path: renamed, expectedRevision: 1 }))
+      .not.toHaveProperty("roleMemoryPage");
+    expect(await write({ command: "view", path: renamed })).not.toHaveProperty("roleMemoryPage");
     expect(
       await write({
         ...create,

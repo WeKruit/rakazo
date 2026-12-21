@@ -2,6 +2,7 @@ import type {
   AdapterContext,
   ConnectorTool,
   MemoryDocumentScope,
+  MemoryRevision,
   MemoryStore,
 } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
@@ -98,8 +99,6 @@ export type MemoryCallScope = {
   resolveDraftVersion?: (artifactId: string) => Promise<DraftVersion>;
 };
 
-type Document = { path: string; content: string; revision: number };
-
 /**
  * Run one memory command against the store. Every read and write is addressed by this run's bot,
  * user (from the context) and group, so another bot's or conversation's documents are never
@@ -117,7 +116,7 @@ export async function runMemoryCommand(
       : target === "group"
         ? { scope: target, groupId: scope.groupId }
         : { scope: target };
-  const readScope = async (target: MemoryDocumentScope, path?: string): Promise<Document[]> => {
+  const readScope = async (target: MemoryDocumentScope, path?: string): Promise<MemoryRevision[]> => {
     if (target === "group" && !scope.groupId) return [];
     const snapshot = await memory.read({ ...address(target), ...(path ? { path } : {}) }, context);
     return snapshot.documents;
@@ -128,9 +127,13 @@ export async function runMemoryCommand(
     target === "group" && !scope.groupId
       ? { error: "Conversation memory exists only in a group conversation." }
       : undefined;
-  const roleLocation = (target: MemoryDocumentScope) =>
-    target === "group" && scope.roleMemoryPage ? { roleMemoryPage: scope.roleMemoryPage } : {};
-  const listing = (target: MemoryDocumentScope, docs: Document[], prefix = "") =>
+  const roleLocation = (target: MemoryDocumentScope, doc?: MemoryRevision) => {
+    if (target !== "group" || !scope.roleMemoryPage || !doc?.content) return {};
+    const url = new URL(scope.roleMemoryPage);
+    url.searchParams.set("note", doc.id);
+    return { roleMemoryPage: url.href };
+  };
+  const listing = (target: MemoryDocumentScope, docs: MemoryRevision[], prefix = "") =>
     docs
       .filter((doc) => doc.content.trim() && doc.path.startsWith(prefix))
       .map((doc) => ({
@@ -196,7 +199,7 @@ export async function runMemoryCommand(
     return {
       ...location,
       path: memoryDisplayPath(parsed.scope, parsed.path),
-      ...(document?.content ? roleLocation(parsed.scope) : {}),
+      ...roleLocation(parsed.scope, document),
       content: document?.content ?? "",
       revision: document?.revision ?? 0,
     };
@@ -245,7 +248,7 @@ export async function runMemoryCommand(
     return {
       ok: true,
       path: memoryDisplayPath(to.scope, to.path),
-      ...(to.scope === "group" && scope.roleMemoryPage ? { revision: saved.revision, ...roleLocation(to.scope) } : {}),
+      ...(to.scope === "group" && scope.roleMemoryPage ? { revision: saved.revision, ...roleLocation(to.scope, saved) } : {}),
     };
   }
 
@@ -302,7 +305,7 @@ export async function runMemoryCommand(
         ok: true,
         path: memoryDisplayPath(role.scope, saved.path),
         revision: saved.revision,
-        ...roleLocation(role.scope),
+        ...roleLocation(role.scope, saved),
         savedFor: "this role",
         notSavedFor: "every role: no everyRoleQuote, the recruiter's words saying it applies to all roles, was given",
       };
@@ -337,7 +340,7 @@ export async function runMemoryCommand(
       ok: true,
       path: memoryDisplayPath(target.scope, saved.path),
       revision: saved.revision,
-      ...roleLocation(target.scope),
+      ...roleLocation(target.scope, saved),
       ...(selectedDraft ? { selectedDraft } : {}),
     };
   } catch (error) {

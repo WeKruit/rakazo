@@ -7,13 +7,14 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, index) => `${text}${index ? values[index - 1] : ""}${part}`, ""),
-  }),
-}));
+vi.mock("@lingui/react/macro", () => {
+  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
+    parts.reduce((text, part, index) => `${text}${index ? values[index - 1] : ""}${part}`, "");
+  return {
+    Trans: ({ children }: { children: ReactNode }) => children,
+    useLingui: () => ({ t }),
+  };
+});
 const accountView = vi.hoisted(() => vi.fn());
 const memoryList = vi.hoisted(() => vi.fn());
 const groupsPage = vi.hoisted(() => vi.fn());
@@ -180,6 +181,41 @@ it("does not issue an unscoped read, hides a failed catalog, and retries the own
   );
   await settle();
   expect(container.textContent).toContain("Role 000");
+});
+
+it("focuses only the linked role document on direct entry and reload", async () => {
+  document.body.append(container);
+  const at = "/app?view=roles&detail=role-1&note=doc-2";
+  const open = async (url: string, key: number) => {
+    await act(async () => root.render(
+      <Routed key={key} at={url}>
+        <RecruitingRolesDirectory {...base} spaceId="space" onNavigate={vi.fn()} />
+      </Routed>,
+    ));
+    await act(async () => vi.dynamicImportSettled());
+  };
+  memoryList.mockResolvedValue([
+    { id: "doc-1", path: "MEMORY.md", content: "First" },
+    { id: "doc-2", path: "notes/second.md", content: "Second" },
+  ]);
+  for (const key of [1, 2]) {
+    await open(at, key);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("notes/second.md");
+    expect(document.activeElement?.querySelector(".rk-chat-markdown")?.textContent).toContain("Second");
+  }
+  memoryList.mockResolvedValue([{ id: "doc-1", path: "MEMORY.md", content: "First" }]);
+  await open(at, 3);
+  expect(container.textContent).not.toContain("Second");
+  expect(document.activeElement).toBe(document.body);
+  memoryList.mockRejectedValue(new ORPCError("FORBIDDEN"));
+  await open(at, 4);
+  expect(container.querySelector('[data-testid="role-memory-list"] [role="alert"]')).toBeTruthy();
+  expect(container.textContent).not.toContain("First");
+  expect(memoryList.mock.calls.every(([input]) => input.groupId === "group-1")).toBe(true);
+  memoryList.mockClear();
+  await open(at.replace("role-1", "inaccessible"), 5);
+  expect(memoryList).not.toHaveBeenCalled();
+  container.remove();
 });
 
 it("shows each role's client, keeps a client's roles together, and finds roles by client", async () => {

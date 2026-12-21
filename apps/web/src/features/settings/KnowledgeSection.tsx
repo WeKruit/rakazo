@@ -87,10 +87,11 @@ export function SpaceMemorySection() {
 }
 
 /** One role's own memory: what its conversation's assistants saved for this role only. */
-export function RoleMemorySection({ groupId }: { groupId: string }) {
+export function RoleMemorySection({ groupId, noteId }: { groupId: string; noteId: string | null }) {
   return (
     <MemoryDocumentList
       key={groupId}
+      noteId={noteId}
       load={() => rpc.memory.list({ groupId })}
       exportFilename="role-memory.md"
       testId="role-memory-list"
@@ -101,11 +102,13 @@ export function RoleMemorySection({ groupId }: { groupId: string }) {
 
 function MemoryDocumentList({
   load,
+  noteId,
   exportFilename,
   testId,
   rendered = false,
 }: {
   load: () => Promise<MemoryDocument[]>;
+  noteId?: string | null;
   exportFilename: string;
   testId: string;
   /** Show each document formatted, with Edit opening its text in place. */
@@ -114,6 +117,10 @@ function MemoryDocumentList({
   const { t } = useLingui();
   const [loading, setLoading] = useState(true);
   const [docs, setDocs] = useState<MemoryDocument[]>([]);
+  const linkedNote = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    linkedNote.current?.focus();
+  }, [noteId, loading]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [loadedRevision, setLoadedRevision] = useState(0);
@@ -231,6 +238,8 @@ function MemoryDocumentList({
       {docs.map((doc) => (
         <div
           key={doc.id}
+          ref={doc.id === noteId ? linkedNote : undefined}
+          tabIndex={doc.id === noteId ? -1 : undefined}
           role="group"
           aria-label={doc.path}
           className={doc.scope === "user" ? "border-b border-border py-1" : undefined}

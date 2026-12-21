@@ -161,6 +161,7 @@ export function RecruitingRolesDirectory({
     if (value) next.set(name, value);
     else next.delete(name);
     if (name === "state") next.delete("detail");
+    next.delete("note");
     setParams(next, { state });
   };
   const select = (roleId: string | null) => setParam("detail", roleId);
@@ -277,6 +278,7 @@ export function RecruitingRolesDirectory({
         <RoleRecord
           key={selected.id}
           role={selected}
+          noteId={params.get("note")}
           client={client(selected)}
           funnel={funnelOf(selected, statusOf(selected.id), overview.data)}
           status={statusOf(selected.id)}
@@ -557,6 +559,7 @@ function RecordSection({ title, children }: { title: string; children: ReactNode
 
 function RoleRecord({
   role,
+  noteId,
   client,
   funnel,
   status,
@@ -569,6 +572,7 @@ function RoleRecord({
   onOpenConversation,
 }: {
   role: Role;
+  noteId: string | null;
   client?: string;
   funnel: Funnel;
   status?: RoleStatus;
@@ -686,7 +690,7 @@ function RoleRecord({
       />
       {role.groupId ? (
         <RecordSection title={t`Role memory`}>
-          <RoleMemorySection groupId={role.groupId} />
+          <RoleMemorySection groupId={role.groupId} noteId={noteId} />
         </RecordSection>
       ) : null}
     </article>
