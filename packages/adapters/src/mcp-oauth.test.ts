@@ -1088,7 +1088,7 @@ describe("MCP OAuth", () => {
         expect(authorizationUrl.searchParams.get("prompt")).toBe("consent");
         expect(JSON.stringify(started)).not.toContain("private-client-secret");
       } else
-        expect(registration).toMatchObject({ client_name: "Rakazo", application_type: "native" });
+        expect(registration).toMatchObject({ client_name: "WeKruit", application_type: "native" });
       expect(authorizationUrl.origin).toBe("https://auth.example.test");
       expect(authorizationUrl.searchParams.get("client_id")).toBe("registered-client-id");
       expect(authorizationUrl.searchParams.get("code_challenge_method")).toBe("S256");

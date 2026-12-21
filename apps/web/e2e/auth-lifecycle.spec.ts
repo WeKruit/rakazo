@@ -69,7 +69,9 @@ test("signed-out welcome fits a narrow phone and offers sign in", async ({ page 
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/");
   const main = page.getByRole("main");
-  await expect(main.getByRole("heading", { name: "Rakazo", level: 1 })).toBeVisible();
+  await expect(
+    main.getByRole("heading", { name: "Say who you need. Kruit brings you the people.", level: 1 }),
+  ).toBeVisible();
   await expect(main.getByRole("button", { name: "Sign up", exact: true })).toBeVisible();
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 320);
   await captureScreenshot(page, testInfo, "logged-out-welcome-phone");
