@@ -7,12 +7,12 @@ import type {
   CandidateEmailLookupOutput,
 } from "@rakazo/contracts";
 import { CandidateEmailLookupInputSchema } from "@rakazo/contracts";
-import { boundDirectApprovalRequest } from "@rakazo/core";
+import { boundDirectApprovalDetails, boundDirectApprovalRequest } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
 import { accountSpend } from "@rakazo/domain/billing";
 import { getRecruitingWorkspaceRoleId } from "@rakazo/domain/roles";
-import { armEmailLookupWait } from "../../email-lookup-wait.js";
+import { armEmailLookupWait, lookupPending, lookupResult } from "../../email-lookup-wait.js";
 import { FULLENRICH_MCP } from "../../platform-mcp-credential.js";
 import type { RecruitingThreadTarget } from "../../recruiting-reads.js";
 import type { FindEmailsResult } from "./contact-lookup.js";
@@ -132,26 +132,53 @@ export async function executeCandidateEmailLookup(
   };
   // One press, one lookup: the same press arriving again reads what it stored.
   const idempotencyKey = JSON.stringify(["page-find-emails", actor.spaceId, input.clientNonce]);
-  const pressed = await deps.prisma.externalEffect.findUnique({ where: { idempotencyKey } });
-  if (pressed && pressed.spaceId !== actor.spaceId) throw new IsolationError();
-  if (pressed?.status === "completed") return answer(people, lookupResult(pressed.result));
+  const pageLookup = {
+    roleId: input.roleId,
+    candidateKeys: [...new Set(input.candidateKeys)].sort(),
+  };
+  const wait = (effectId: string) =>
+    deps.jobs &&
+    armEmailLookupWait(
+      { jobs: deps.jobs },
+      {
+        threadId: target.threadId,
+        roleId: input.roleId,
+        botId: lookup.botId,
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        effectId,
+      },
+    );
+  const pressed = await deps.prisma.externalEffect.findUnique({
+    where: { idempotencyKey },
+    include: { run: { select: { spaceId: true, userId: true, threadId: true } } },
+  });
   if (pressed) {
-    if (deps.jobs)
-      await armEmailLookupWait(
-        { jobs: deps.jobs },
-        {
-          threadId: target.threadId,
-          botId: lookup.botId,
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          effectId: pressed.id,
-        },
-      );
+    const binding = boundDirectApprovalDetails(pressed.request, "__rakazoCatalogTool");
+    // allowed-gate: security
+    if (
+      pressed.spaceId !== actor.spaceId ||
+      pressed.run.spaceId !== actor.spaceId ||
+      pressed.run.userId !== actor.userId ||
+      pressed.run.threadId !== target.threadId ||
+      !binding ||
+      !isDeepStrictEqual(binding.route, route) ||
+      !isDeepStrictEqual(binding.args.pageLookup, pageLookup)
+    )
+      throw new IsolationError();
+    if (pressed.status === "completed") {
+      if (lookupPending(pressed.result)) await wait(pressed.id);
+      return answer(people, lookupResult(pressed.result));
+    }
+    if (pressed.status !== "intended" && pressed.status !== "executing")
+      throw new Error("The email lookup did not finish.");
+    await wait(pressed.id);
     throw new Error("This lookup is still running.");
   }
   // The same monthly limit that stops the agent's paid work stops this one.
   if ((await accountSpend(deps.prisma, actor.userId))?.reached)
     throw new Error("This account reached its monthly spending limit.");
+  const request = boundDirectApprovalRequest(route, { ...args, pageLookup }, "__rakazoCatalogTool");
   const effect = await deps.prisma.externalEffect.create({
     data: {
       spaceId: actor.spaceId,
@@ -159,11 +186,7 @@ export async function executeCandidateEmailLookup(
       kind: `mcp__${lookup.server.slug}__find_emails`,
       idempotencyKey,
       status: "intended",
-      request: boundDirectApprovalRequest(
-        route,
-        args,
-        "__rakazoCatalogTool",
-      ) as Prisma.InputJsonValue,
+      request: request as Prisma.InputJsonValue,
     },
   });
   const context: AdapterContext = {
@@ -193,28 +216,8 @@ export async function executeCandidateEmailLookup(
       : { status: "completed", result: (result ?? null) as Prisma.InputJsonValue },
   });
   if (failure) throw new Error("The email lookup did not finish. Nothing new was found.");
-  const output = answer(people, lookupResult(result));
-  if (deps.jobs && output.people.some((person) => person.outcome === "still_looking"))
-    await armEmailLookupWait(
-      { jobs: deps.jobs },
-      {
-        threadId: target.threadId,
-        botId: lookup.botId,
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        effectId: effect.id,
-      },
-    );
-  return output;
-}
-
-function lookupResult(stored: unknown): FindEmailsResult | undefined {
-  const content = (stored as { structuredContent?: unknown } | null)?.structuredContent;
-  return content &&
-    typeof content === "object" &&
-    Array.isArray((content as FindEmailsResult).people)
-    ? (content as FindEmailsResult)
-    : undefined;
+  if (lookupPending(result)) await wait(effect.id);
+  return answer(people, lookupResult(result));
 }
 
 function answer(

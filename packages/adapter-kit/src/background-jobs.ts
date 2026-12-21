@@ -99,6 +99,7 @@ const payloadSchemas = {
     provisioned: z.literal(true).optional(),
   }),
   "email_lookup.wait": z.object({
+    roleId: z.string().min(1).optional(),
     threadId: z.string().min(1),
     botId: z.string().min(1),
     spaceId: z.string().min(1),

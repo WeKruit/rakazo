@@ -6,6 +6,7 @@ import {
   emailsWithAttachments,
   saveEmailAttachments,
 } from "@rakazo/adapters/modules/email-attachments";
+import { armEmailLookupWait, lookupPending } from "@rakazo/adapters/modules/email-lookup-wait";
 import { nextRoleContactBatch } from "@rakazo/adapters/modules/recruiting/roles/role-contact-batch";
 import { lookedUpContacts } from "@rakazo/adapters/modules/recruiting/search/research";
 import { deferRecruitingInboxReceipt } from "@rakazo/adapters/modules/recruiting-reads";
@@ -154,6 +155,10 @@ export function connectorReadDone(deps: ConnectorStepsDeps) {
     // The display worker reads file IDs from the completed attachment writes.
     deferRecruitingInboxReceipt(deps.jobs, tool.route, effectId);
     if (tool.name.endsWith("__find_emails")) {
+      if (route?.toolName === "native_find_emails" && lookupPending(raw)) {
+        const { spaceId, userId, threadId, botId, roleId } = call.scope;
+        await armEmailLookupWait(deps, { spaceId, userId, threadId, botId, effectId, roleId: roleId ?? undefined });
+      }
       const note = await contactLookupCountdownNote(deps.prisma, runOf(call)).catch(() => null);
       if (note) result = withWorkNote(result, note);
     }

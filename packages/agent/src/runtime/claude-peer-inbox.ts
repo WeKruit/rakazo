@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import { originalRecruiterMessageId, type Prisma, type PrismaClient } from "@rakazo/db";
 import { submitSessionInput } from "@rakazo/domain/conversations";
 import { type PeerReturn, sourceCallForReceipt } from "./claude-peer-return.js";
 
@@ -89,29 +89,50 @@ export async function recordSupervisorInput(
     select: { sessionId: true, value: true },
   });
   const sent = source?.value as PeerReturn | null;
-  // A restarted worker can journal the same result under a new native message id.
-  // The stored return for this run and body is the one already delivered.
-  if (source && sent?.runId) {
+  const sourceCall = sent && sourceCallForReceipt(sent, origin.msg_id, peerBodyHash(origin.body));
+  // A restart can journal a call under another message ID. Two calls can
+  // legitimately have identical replies, so only the original call proves a replay.
+  if (source && sent?.runId && sourceCall) {
     const replay = await tx.sessionInput.findFirst({
       where: {
         sessionId,
         AND: [
           { payload: { path: ["nativePeer", "sourceSession"], equals: source.sessionId } },
           { payload: { path: ["nativePeer", "sourceRun"], equals: sent.runId } },
-          { payload: { path: ["nativePeer", "sender"], equals: peer.title } },
-          { payload: { path: ["text"], equals: origin.body } },
+          { payload: { path: ["nativePeer", "sourceCall"], equals: sourceCall } },
         ],
       },
     });
-    if (replay) return replay;
+    if (replay) {
+      const payload = replay.payload as { nativePeer?: NativePeerReceipt; text?: string };
+      if (payload.nativePeer?.sender !== peer.title || payload.text !== origin.body)
+        throw new Error("The native call conflicts with its stored reply.");
+      return replay;
+    }
   }
-  const sourceCall = sent && sourceCallForReceipt(sent, origin.msg_id, peerBodyHash(origin.body));
   const binding =
     source && sent?.runId && sourceCall
       ? { sourceSession: source.sessionId, sourceRun: sent.runId, sourceCall }
       : {};
+  // Only the server's copy nonce can point back to a human original. The peer
+  // body is model-written and cannot select a request in the receiving chat.
+  const copy = sourceCall && sent?.sourceMessageId
+    ? await tx.message.findFirst({
+        where: { id: sent.sourceMessageId, threadId: peer.threadId, role: "user", botId: null, externalTranscriptFor: null },
+        select: { clientNonce: true },
+      })
+    : null;
+  const originalId = originalRecruiterMessageId(copy?.clientNonce ?? null);
+  const original = originalId && await tx.message.findFirst({
+    where: {
+      id: originalId, role: "user", botId: null, externalTranscriptFor: null,
+      thread: { conversationSessions: { some: { id: sessionId } } },
+    },
+    select: { id: true },
+  });
   const { inputId } = await submitSessionInput(tx, {
     sessionId,
+    ...(original ? { messageId: original.id } : {}),
     kind: "followUp",
     trigger: "bot_message",
     payload: {

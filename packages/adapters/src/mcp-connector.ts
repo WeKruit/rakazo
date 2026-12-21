@@ -2432,19 +2432,12 @@ export class McpConnector implements ConnectorProvider {
         typeof publicResult === "object" &&
         !Array.isArray(publicResult)
       ) {
-        const row = publicResult as { email?: unknown; usable?: unknown; state?: unknown };
-        const email = typeof row.email === "string" ? row.email.trim() : "";
-        const provisioning =
-          row.usable === false || row.state === "provisioning" || row.state === "setup_pending";
-        if (email.includes("@") && provisioning)
-          await armSendingMailboxWait(
-            { prisma: this.prisma, jobs: this.options.jobs },
-            context,
-            call.route!.resourceId ?? credential.server.id,
-            email,
-            Date.now(),
-            { provisioned: true },
-          );
+        await armSendingMailboxWait(
+          { prisma: this.prisma, jobs: this.options.jobs },
+          context,
+          credential.server.id,
+          publicResult,
+        );
       }
       yield {
         type: "result",
@@ -2598,14 +2591,12 @@ export class McpConnector implements ConnectorProvider {
         call.route!,
         "enrich_bulk",
       );
-      // Every lookup connection of this account, so a person is never paid for twice.
-      const saved = await lookedUpContacts(this.prisma, context);
-      const { input, overMonthlyLimit, month } = await withinMonthlyLookups(
-        this.prisma,
-        context,
-        FindEmailsInput.parse(call.args),
-        saved,
-      );
+      const asked = FindEmailsInput.parse(call.args);
+      const jobs = context.contactLookupJobs;
+      const saved = jobs ? undefined : await lookedUpContacts(this.prisma, context);
+      const { input, overMonthlyLimit, month } = saved
+        ? await withinMonthlyLookups(this.prisma, context, asked, saved)
+        : { input: asked, overMonthlyLimit: [], month: null };
       const { server } = assignment;
       if (server.endpoint !== FULLENRICH_MCP || server.transport !== "streamable_http")
         throw new IsolationError();
@@ -2629,9 +2620,10 @@ export class McpConnector implements ConnectorProvider {
         fetch: safeFetch,
         signal: context.signal,
         keys: { fullenrich, contactout, leadmagic },
-        account: `${context.spaceId}\u0000${context.userId}`,
         judge: this.options.judge,
-        ...saved,
+        ...(jobs
+          ? { jobs, pollOnly: true, waitMs: 0, pollMs: 0 }
+          : { ...saved, account: `${context.spaceId}\u0000${context.userId}` }),
       });
       if (overMonthlyLimit.length) {
         result.summary.over_monthly_limit = overMonthlyLimit;

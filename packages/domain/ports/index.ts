@@ -8,6 +8,8 @@ import type {
 } from "@rakazo/contracts";
 
 export interface AdapterContext {
+  /** Paid jobs from a scoped lookup receipt. Status reads only, never supplied by a tool. */
+  contactLookupJobs?: ReadonlyMap<string, string>;
   operationId: string;
   traceId: string;
   spaceId: string;
@@ -756,6 +758,7 @@ export interface BackgroundJobPayloads {
   };
   /** Tell the originating conversation once when a delayed email lookup is stored. */
   "email_lookup.wait": {
+    roleId?: string;
     threadId: string;
     botId: string;
     spaceId: string;

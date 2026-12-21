@@ -367,19 +367,29 @@ async function working(prisma: PrismaClient, threadId: string): Promise<boolean>
 
 type Job = Awaited<ReturnType<PrismaClient["childJob"]["findMany"]>>[number];
 
-/** How the job ended (the newest run of the child since it started) and its last reply in it. */
+/** Match the request or its recorded steer, never a later turn in the same chat. */
 async function jobEnd(prisma: PrismaClient, job: Job) {
-  const notParent = job.childThreadId === job.parentThreadId ? { not: job.parentBotId } : undefined;
+  const child = {
+    userId: job.userId,
+    spaceId: job.spaceId,
+    threadId: job.childThreadId,
+    botId: job.childBotId,
+  };
+  const deliveries = await prisma.sessionInput.findMany({
+    where: { session: child, messageId: { in: job.messageIds }, operationId: { not: null } },
+    select: { operationId: true },
+  });
   const ended = await prisma.run.findFirst({
     where: {
-      threadId: job.childThreadId,
+      ...child,
       status: { in: ENDED },
-      // A turn the job was steered into counts too (Workloop: childTurnedSince(start)).
-      completedAt: { gte: job.createdAt },
-      ...(notParent ? { botId: notParent } : {}),
+      OR: [
+        { sourceMessageId: { in: job.messageIds } },
+        { id: { in: deliveries.flatMap(({ operationId }) => operationId ? [operationId] : []) } },
+      ],
     },
     orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
-    select: { botId: true, status: true, error: true, bot: { select: { name: true } } },
+    select: { id: true, botId: true, status: true, error: true, bot: { select: { name: true } } },
   });
   if (!ended) return undefined;
   if (ended.status !== "completed")
@@ -404,7 +414,8 @@ async function jobEnd(prisma: PrismaClient, job: Job) {
         { clientNonce: null },
         { NOT: { clientNonce: { startsWith: USER_PROGRESS_CLIENT_NONCE_PREFIX } } },
       ],
-      ...(notParent ? { botId: notParent } : {}),
+      botId: job.childBotId,
+      runId: ended.id,
     },
     orderBy: { seq: "desc" },
     select: { blocks: true },
@@ -436,8 +447,8 @@ async function deliver(deps: Deps, job: Job): Promise<void> {
     ...(completed
       ? [
           end.answer
-            ? `Verified result for the conversation that asked:\n${end.answer}`
-            : "No verified reply was recorded for this result.",
+            ? `The child’s reply for this job:\n${end.answer}`
+            : "No reply was recorded for this job.",
         ]
       : []),
   ]

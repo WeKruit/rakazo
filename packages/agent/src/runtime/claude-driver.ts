@@ -700,6 +700,21 @@ async function runClaudeQuery(
       writingReturn = writingReturn.then(() => setValue("peerReturn", value));
       return writingReturn;
     };
+    const expectReturn = async (id: string, request: NonNullable<PeerReturn["following"]>) => {
+      if (!owed || owed.runId !== id || currentReturnReceipt(owed))
+        await saveReturn({ runId: id, ...request });
+      else if (owed.callId)
+        // This request arrived after the model submitted its earlier answer.
+        await saveReturn({ ...owed, following: request });
+    };
+    const forwardedReturn = async (input: Input, id: string) => {
+      if (roleAgent && input.kind === "message" && input.trigger === "user" &&
+          input.payload.forwarded && !input.payload.internal && input.messageId) {
+        await expectReturn(id, {
+          sourceMessageId: input.messageId, replyAddress: "kruit", request: input.payload.text,
+        });
+      }
+    };
     const confirmReturn = (current: PeerReturn, callId: string, receipt: string) => {
       const updated = acknowledgePeerReturn(current, callId, receipt);
       if (updated === current) return;
@@ -859,6 +874,11 @@ async function runClaudeQuery(
           !!i.messageId &&
           !(i.payload as { internal?: boolean }).internal;
     const queued = await pending();
+    // Before native submission the copied input itself owns recovery (including
+    // its files). Never enqueue an additional coordinator prompt for that copy.
+    const queuedForward = owed?.sourceMessageId && queued.find((input) =>
+      input.payload.forwarded && input.messageId === owed?.sourceMessageId);
+    if (queuedForward && !deferred && owed && !owed.callId) await saveReturn(null);
     // A receipt created in this worker is already being processed by the SDK. Only
     // redrive receipts left by a previous worker; never send the peer message a second time.
     const interruptedInbox = new Set(queued.filter((i) => i.payload.nativePeer).map((i) => i.id));
@@ -1051,6 +1071,7 @@ async function runClaudeQuery(
       if (owed && owed.runId === deferred.runId && !currentReturnReceipt(owed)) {
         await saveReturn({ ...owed, runId: resumed.id });
       }
+      await forwardedReturn(first, resumed.id);
       if (!withdrawn && answer.typed && deferred.effectId && first.messageId) {
         await offerCardConfirmation(db, key, {
           runId: resumed.id,
@@ -1278,7 +1299,7 @@ async function runClaudeQuery(
           message: {
             role: "user",
             content: JSON.stringify({
-              note: "A verified role result reached this conversation before the worker stopped. The work it reports is complete and recorded.",
+              note: "A role reply reached this conversation before the worker stopped. Its delivery was recorded.",
               role: i.payload.nativePeer.sender,
               result: i.payload.text,
             }),
@@ -1417,6 +1438,7 @@ async function runClaudeQuery(
           type: "text" as const,
           text: `This conversation's instructions changed after its system prompt was recorded. Current instructions, superseding the recorded system prompt:\n\n${delivered.text}`,
         });
+      await forwardedReturn(i, run!.id);
       submitted.set(i.id, i);
       queue.push(claudeUserInput(i, endpoint.nativeSessionId, context, await attached));
       if (roleContextKey) await setValue(ROLE_CONTEXT_VALUE, roleContextKey);
@@ -1568,7 +1590,8 @@ async function runClaudeQuery(
       close,
     });
     if (interrupted) {
-      await start({ id: interrupted.id, input: interrupted, source: await source(interrupted) });
+      const resumed = await start({ id: interrupted.id, input: interrupted, source: await source(interrupted) });
+      await forwardedReturn(interrupted, resumed.id);
       submitted.set(interrupted.id, interrupted);
     }
     const native = {
@@ -1876,7 +1899,8 @@ async function runClaudeQuery(
                         "Candidate subset results from this role and turn, in completion order, with the members and count returned for each criterion.",
                         JSON.stringify([...subsets.values()]),
                       ].join("\n\n");
-                    roleBody = await endpoint.sourceFor(target, roleBody!, handoffSource());
+                    const sourceId = owed?.runId === intendedRun?.id ? owed?.sourceMessageId : undefined;
+                    roleBody = await endpoint.sourceFor(target, roleBody!, sourceId ? { messageId: sourceId } : handoffSource());
                   }
                   // Reserve the native call before another hook can observe the same ID.
                   const returning =
@@ -2022,17 +2046,13 @@ async function runClaudeQuery(
             const source = await endpoint.receivedRecruiterSource(sender, origin.body);
             const id =
               run?.id ?? (parked && deferred?.runId ? deferred.runId : await openableRunId(deliveryId));
-            if (sender === "kruit" && roleAgent && !source?.roleOwnsConversation) {
+            if (sender === "kruit" && roleAgent) {
               const request = {
                 sourceMessageId: source?.messageId,
                 replyAddress: origin.from,
                 request: origin.body,
               };
-              if (!owed || owed.runId !== id || currentReturnReceipt(owed))
-                await saveReturn({ runId: id, ...request });
-              else if (owed.callId)
-                // This request arrived after the model submitted its earlier answer.
-                await saveReturn({ ...owed, following: request });
+              await expectReturn(id, request);
             }
             if (input) {
               submitted.set(deliveryId, input);
@@ -2360,7 +2380,7 @@ async function runClaudeQuery(
         await finish(
           error,
           settledReturn,
-          checkpointReceipt && !held
+          (checkpointReceipt || settledReturn) && !held
             ? {
                 receipts: acknowledgements,
                 resumeCheckpoint: resumeInput && deferred ? deferred.id : undefined,
@@ -2378,7 +2398,10 @@ async function runClaudeQuery(
         }
         pendingDraft = !closing && !submitted.size && !queue.length ? prediction : undefined;
         const next = submitted.values().next().value;
-        if (next) await start({ id: next.id, input: next, source: await source(next) });
+        if (next) {
+          const started = await start({ id: next.id, input: next, source: await source(next) });
+          await forwardedReturn(next, started.id);
+        }
         settling = false;
         pump();
       }
@@ -2508,7 +2531,7 @@ async function runClaudeQuery(
                   "The previous worker submitted a result to Kruit, but its delivery is unconfirmed. It was not sent again.",
                 ),
             settledReturn,
-            observedMailInputs.size ? { receipts: [...observedMailInputs.values()] } : undefined,
+            { receipts: [...observedMailInputs.values(), ...(queuedForward ? [queuedForward] : [])] },
           );
           if (settledReturn === owed) owed = null;
         } else {

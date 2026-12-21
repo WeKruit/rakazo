@@ -501,14 +501,7 @@ export async function openClaudePeer(scope: PeerScope) {
         select: { id: true },
       });
       if (!message) throw new Error("The original recruiter request is unavailable in this role.");
-      const opening = thread?.groupId && await prisma.message.findFirst({
-        where: { thread: { ...actor, groupId: homeId }, clientNonce: "open-role:" + thread.groupId },
-        select: { blocks: true },
-      });
-      const roleOwnsConversation = opening && Array.isArray(opening.blocks) && opening.blocks.some(
-        b => b && typeof b === "object" && !Array.isArray(b) && b.kind === "role_link" && b.openingRequestMessageId === id,
-      );
-      return { messageId: message.id, ...(roleOwnsConversation ? { roleOwnsConversation: true } : {}) };
+      return { messageId: message.id };
     },
     async archivedRoles() {
       if (!home) throw new Error("Archived roles are available in Kruit.");

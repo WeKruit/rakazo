@@ -1,10 +1,14 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
+import type { ConnectorProvider, JobPublisher } from "@rakazo/adapter-kit";
 import { emailLookupWaitJob } from "@rakazo/adapter-kit";
 import type { RunTrigger } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import { boundDirectApprovalDetails } from "@rakazo/core";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import type { ThreadEvents } from "@rakazo/domain/conversations";
 import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
+import { lookupSummary } from "./recruiting/candidates/contact-lookup.js";
+import type { FindEmailsResult } from "./recruiting/candidates/contact-lookup.js";
+import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
 import { memberOf } from "./recruiting-agent-run-wait.js";
 
 export const EMAIL_LOOKUP_POLL_MS = 60_000;
@@ -17,6 +21,7 @@ type Payload = {
   userId: string;
   effectId: string;
   since: string;
+  roleId?: string;
 };
 
 /** A stored lookup that is still running. Does not start another lookup. */
@@ -30,6 +35,19 @@ export async function armEmailLookupWait(
       { ...payload, since: new Date(now).toISOString() },
       new Date(now + EMAIL_LOOKUP_POLL_MS),
     ),
+  );
+}
+
+export function lookupResult(stored: unknown): FindEmailsResult | undefined {
+  const content = (stored as { structuredContent?: FindEmailsResult } | null)?.structuredContent;
+  return Array.isArray(content?.people) ? content : undefined;
+}
+
+export function lookupPending(result: unknown): boolean {
+  return (
+    lookupResult(result)?.people.some((person) =>
+      person.lookups?.some((attempt) => attempt.outcome === "pending"),
+    ) ?? false
   );
 }
 
@@ -71,15 +89,23 @@ export async function waitForEmailLookup(
     prisma: PrismaClient;
     jobs: Pick<JobPublisher, "enqueue">;
     events: Pick<ThreadEvents, "wakeSessions">;
+    connector?: Pick<ConnectorProvider, "execute">;
   },
   payload: Payload,
   now = Date.now(),
 ): Promise<void> {
   const skipped = (reason: string) =>
     getLogger().info("email_lookup.wait.skipped", { effectId: payload.effectId, reason });
-  if (now - Date.parse(payload.since) > MAX_WAIT_MS) return skipped("too old");
+  const expired = now - Date.parse(payload.since) > MAX_WAIT_MS;
+  const later = () =>
+    deps.jobs.enqueue(emailLookupWaitJob(payload, new Date(now + EMAIL_LOOKUP_POLL_MS)));
   const thread = await deps.prisma.thread.findFirst({
-    where: { id: payload.threadId, userId: payload.userId, spaceId: payload.spaceId },
+    where: {
+      id: payload.threadId,
+      userId: payload.userId,
+      spaceId: payload.spaceId,
+      activeRecruitingRoleId: payload.roleId,
+    },
     select: { id: true, spaceId: true, userId: true, botId: true, groupId: true },
   });
   if (!thread || !(await memberOf(deps.prisma, thread, payload.botId)))
@@ -88,17 +114,104 @@ export async function waitForEmailLookup(
     where: {
       id: payload.effectId,
       spaceId: payload.spaceId,
-      run: { userId: payload.userId, spaceId: payload.spaceId },
+      run: { userId: payload.userId, spaceId: payload.spaceId, threadId: thread.id },
     },
-    select: { status: true, result: true },
+    select: { status: true, result: true, request: true, runId: true },
   });
   if (!effect) return skipped("no stored lookup");
-  if (effect.status === "intended" || effect.status === "executing") {
-    await deps.jobs.enqueue(emailLookupWaitJob(payload, new Date(now + EMAIL_LOOKUP_POLL_MS)));
-    return;
+  if (!expired && (effect.status === "intended" || effect.status === "executing")) return later();
+  let result: unknown = effect.result;
+  const stored = lookupResult(result);
+  // A completed effect is a durable receipt, including the ids of jobs still running.
+  // Only completed receipts project into the shared, account-scoped lookup cache.
+  if (!expired && effect.status === "completed" && stored && lookupPending(result)) {
+    const bound = boundDirectApprovalDetails(effect.request, "__rakazoCatalogTool");
+    if (bound?.route.connectorId !== "mcp" || bound.route.toolName !== "native_find_emails")
+      return skipped("not a lookup receipt");
+    const jobs = new Map<string, string>();
+    const pending = stored.people.flatMap((person) => {
+      const job = person.lookups.find((attempt) => attempt.outcome === "pending")?.job;
+      const key = linkedinPersonKey(person.linkedin_url);
+      if (!job || !key) return [];
+      jobs.set(key, job);
+      return [{ name: person.name, linkedin_url: person.linkedin_url }];
+    });
+    if (!pending.length || !deps.connector) return later();
+    const want =
+      bound.args.want === "personal" || bound.args.want === "work" ? bound.args.want : undefined;
+    let read: FindEmailsResult | undefined;
+    for await (const event of deps.connector.execute(
+      {
+        tool: bound.route.toolName,
+        route: bound.route,
+        executionId: payload.effectId,
+        args: { people: pending, want },
+      },
+      {
+        operationId: payload.effectId,
+        traceId: payload.effectId,
+        runId: effect.runId,
+        spaceId: payload.spaceId,
+        userId: payload.userId,
+        botId: payload.botId,
+        contactLookupJobs: jobs,
+        signal: AbortSignal.timeout(45_000),
+      },
+    )) {
+      if (event.type === "result") read = lookupResult(event.data);
+    }
+    if (!read) return later();
+    const finished = new Map(
+      read.people
+        .filter((person) =>
+          person.lookups.some(
+            (attempt) =>
+              attempt.source === 1 &&
+              attempt.outcome !== "pending" &&
+              attempt.outcome !== "skipped",
+          ),
+        )
+        .map((person) => [linkedinPersonKey(person.linkedin_url), person]),
+    );
+    if (!finished.size) return later();
+    const people = stored.people.map((person) => {
+      const next = finished.get(linkedinPersonKey(person.linkedin_url));
+      if (!next || !person.lookups.some((attempt) => attempt.outcome === "pending")) return person;
+      return {
+        ...person,
+        emails: [
+          ...next.emails,
+          ...person.emails.filter((email) => !next.emails.some((e) => e.address === email.address)),
+        ],
+        lookups: [
+          ...person.lookups.filter((attempt) => attempt.outcome !== "pending"),
+          ...next.lookups,
+        ],
+      };
+    });
+    const { paid_lookups, over_monthly_limit, monthly_lookups, not_looked_up, next_step } =
+      stored.summary;
+    const summary = {
+      ...lookupSummary(people, want, paid_lookups),
+      over_monthly_limit,
+      monthly_lookups,
+      not_looked_up,
+      next_step,
+    };
+    result = { ...(effect.result as object), structuredContent: { ...stored, people, summary } };
+    const updated = await deps.prisma.externalEffect.updateMany({
+      where: {
+        id: payload.effectId,
+        spaceId: payload.spaceId,
+        status: "completed",
+        result: { equals: effect.result as Prisma.InputJsonValue },
+      },
+      data: { result: result as Prisma.InputJsonValue },
+    });
+    if (!updated.count || summary.still_looking) return later();
   }
-  const unclear = effect.status === "unknown" || effect.status === "failed";
-  const text = unclear ? emailLookupUnclearPrompt() : emailLookupResultPrompt(effect.result);
+  const unclear = effect.status !== "completed" || lookupPending(result);
+  const text = unclear ? emailLookupUnclearPrompt() : emailLookupResultPrompt(result);
   const sessionId = await deps.prisma.$transaction(async (tx) => {
     const submitted = await submitConversationWakeOnce(
       tx,

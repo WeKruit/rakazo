@@ -8,7 +8,7 @@ import { type Prisma, type PrismaClient } from "@rakazo/db"
 import { recruitingGlobalGroupId } from "@rakazo/domain/roles"
 import { submitConversationInput } from "@rakazo/domain/conversations";
 import { afterEach, expect, it, vi } from "vitest";
-import { recordSupervisorInput } from "./claude-peer-inbox.js";
+import { peerBodyHash, recordSupervisorInput } from "./claude-peer-inbox.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 
 vi.mock("@rakazo/domain/conversations", async (actual) => ({
@@ -312,23 +312,33 @@ it("binds a supervisor receipt to its verified source, exact body and receiving 
   );
 });
 
-it("does not re-emit a role result already stored for the same run after a restart", async () => {
+it.each([
+  ["call-a", "stored-input"],
+  ["call-b", "new-input"],
+] as const)("uses the original SDK call to distinguish identical replies (%s)", async (callId, expected) => {
+  const body = "Done";
   const stored = {
     id: "stored-input",
-    payload: { text: "verified findings", nativePeer: { sender: "role-A" } },
+    payload: {
+      text: body,
+      nativePeer: { id: "msg-a", sourceSession: "role-session", sourceRun: "role-run", sender: "role-A", sourceCall: "call-a" },
+    },
   };
   const tx = {
-    $queryRaw: vi.fn(),
+    $queryRaw: vi.fn().mockResolvedValue([{ id: "new-input", seq: 2 }]),
     sessionInput: {
-      findFirst: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(stored),
+      findFirst: vi.fn().mockResolvedValueOnce(null).mockImplementationOnce(({ where }) =>
+        where.AND.some(({ payload }: { payload: { path: string[]; equals: string } }) =>
+          payload.path.at(-1) === "sourceCall" && payload.equals !== "call-a") ? null : stored),
+      findUniqueOrThrow: vi.fn(async () => ({ id: "new-input" })),
     },
     sessionValue: {
       findFirst: vi.fn().mockResolvedValue({
         sessionId: "role-session",
-        value: { runId: "role-run", replyAddress: "kruit" },
+        value: { runId: "role-run", replyAddress: "kruit", callId, outgoingHash: peerBodyHash(body) },
       }),
     },
-  } as unknown as Prisma.TransactionClient;
+  };
   const frame = {
     uuid: "new-prompt",
     origin: {
@@ -336,18 +346,36 @@ it("does not re-emit a role result already stored for the same run after a resta
       name: "role-A",
       verifiedPeerPid: 4,
       verifiedLocal: true,
-      msg_id: "restart-message",
-      body: "verified findings",
+      msg_id: "new-message",
+      body,
     },
   };
-  await expect(
-    recordSupervisorInput(tx, "session-A", frame, async () => ({
-      title: "role-A",
-      threadId: "role-thread",
-      nativeSessionId: "native",
-    })),
-  ).resolves.toBe(stored);
-  expect(tx.sessionInput.findFirst).toHaveBeenCalledTimes(2);
+  const received = await recordSupervisorInput(tx as unknown as Prisma.TransactionClient, "session-A", frame, async () => ({
+    title: "role-A", threadId: "role-thread", nativeSessionId: "native",
+  }));
+  expect(received?.id).toBe(expected);
+  expect(tx.$queryRaw).toHaveBeenCalledTimes(callId === "call-a" ? 1 : 2);
+});
+
+it("binds the role receipt to the original in the receiving conversation only", async () => {
+  const query = vi.fn().mockResolvedValue([{ id: "input", seq: 1 }]);
+  const tx = {
+    $queryRaw: query,
+    sessionInput: { findFirst: async () => null, findUniqueOrThrow: async () => ({ id: "input" }) },
+    sessionValue: { findFirst: async () => ({
+      sessionId: "role-session", value: { runId: "role-run", sourceMessageId: "copy", callId: "call-b", receipt: "msg-b" },
+    }) },
+    message: { findFirst: vi.fn().mockResolvedValueOnce({ clientNonce: "start-role:sdk-source:recruiter-input" })
+      .mockResolvedValueOnce({ id: "recruiter-input" }) },
+  };
+  await recordSupervisorInput(tx as unknown as Prisma.TransactionClient, "kruit-session", {
+    uuid: "prompt",
+    origin: { kind: "peer", name: "role-A", verifiedPeerPid: 4, verifiedLocal: true, msg_id: "msg-b", body: "Done" },
+  }, async () => ({ title: "role-A", threadId: "role-thread", nativeSessionId: "native" }));
+  expect(query.mock.calls.at(-1)).toContain("recruiter-input");
+  expect(tx.message.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({
+    id: "recruiter-input", thread: { conversationSessions: { some: { id: "kruit-session" } } },
+  }) }));
 });
 
 it("hands a newly opened role the recruiter's original request at once (round G 12-09)", async () => {

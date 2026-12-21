@@ -49,6 +49,7 @@ function message(
   role: "user" | "bot",
   text: string,
   botId?: string,
+  runId?: string,
 ) {
   return p.$transaction((tx) =>
     createThreadMessageInTransaction(tx, {
@@ -56,6 +57,7 @@ function message(
       role,
       blocks: [{ kind: "text", text }],
       ...(botId ? { botId } : {}),
+      ...(runId ? { runId } : {}),
     }),
   );
 }
@@ -161,11 +163,15 @@ it.skipIf(live)(
         endedAt: null,
       });
 
-      await message(p, `${id}-lead`, "bot", "Ten people are saved for the role.", `${id}-lead`);
+      await message(p, `${id}-lead`, "bot", "Ten people are saved for the role.", `${id}-lead`, waiting.id);
       await p.run.update({
         where: { id: waiting.id },
         data: { status: "completed", completedAt: new Date() },
       });
+      // The same child answered an unrelated request before the return worker ran.
+      const other = await message(p, `${id}-lead`, "user", "A different request.");
+      const later = await run(p, id, "lead", "completed", other.id);
+      await message(p, `${id}-lead`, "bot", "Unrelated private reply.", `${id}-lead`, later.id);
       await Promise.all([returnChildJob(deps, waiting.id), returnChildJob(deps, waiting.id)]);
       await returnChildJob(deps, waiting.id);
 
@@ -177,6 +183,8 @@ it.skipIf(live)(
         `Job ${first.jobId} (lead) ended: completed.`,
       );
       expect(JSON.stringify(returned[0]?.blocks)).not.toContain("has not seen");
+      expect(JSON.stringify(returned[0]?.blocks)).not.toContain("Verified result");
+      expect(JSON.stringify(returned[0]?.blocks)).not.toContain("Unrelated private reply");
       expect(await p.childJob.findUnique({ where: { id: first.jobId } })).toMatchObject({
         status: "completed",
         output: "Ten people are saved for the role.",
@@ -187,6 +195,29 @@ it.skipIf(live)(
     }
   },
 );
+
+it.skipIf(live)("links a job steered into an already running child turn by its input receipt", async () => {
+  const db = createDb(process.env.DATABASE_URL!);
+  const p = db.prisma;
+  const id = `child-job-${randomUUID()}`;
+  try {
+    await account(p, id, ["kruit", "lead"]);
+    const earlier = await message(p, `${id}-lead`, "user", "Review my list.");
+    const running = await run(p, id, "lead", "running", earlier.id);
+    const given = await give(p, id, "kruit", "lead", "How many?");
+    if ("error" in given) throw new Error(given.error);
+    await p.sessionInput.updateMany({ where: { messageId: given.request.id }, data: { operationId: running.id } });
+    await message(p, `${id}-lead`, "bot", "Ten.", `${id}-lead`, running.id);
+    await p.run.update({ where: { id: running.id }, data: { status: "completed", completedAt: new Date() } });
+    await returnChildJob({ ...events(), prisma: p }, running.id);
+    expect(await p.childJob.findUnique({ where: { id: given.jobId } })).toMatchObject({
+      status: "completed", output: "Ten.",
+    });
+  } finally {
+    await cleanup(p, id);
+    await db.prisma.$disconnect();
+  }
+});
 
 it.skipIf(live)(
   "limits depth by the job tree, and stop ends only the jobs this conversation gave",
@@ -252,8 +283,8 @@ it.skipIf(live)(
       expect(await give(p, id, "lead", "outsider", "x", "k2", "room")).toMatchObject({
         error: expect.stringContaining("no longer available"),
       });
-      await message(p, `${id}-room`, "bot", "Ten saved.", `${id}-sourcer`);
       const turn = await run(p, id, "sourcer", "completed", given.request.id, "room");
+      await message(p, `${id}-room`, "bot", "Ten saved.", `${id}-sourcer`, turn.id);
       await returnChildJob({ ...events(), prisma: p }, turn.id);
       const back = await p.message.findFirstOrThrow({
         where: { threadId: `${id}-room`, clientNonce: `child-job:${given.jobId}` },

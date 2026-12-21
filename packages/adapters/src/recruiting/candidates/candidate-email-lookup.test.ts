@@ -36,7 +36,7 @@ const lookupResult = {
   },
 };
 
-function setup(stored?: { status: string; result?: unknown }) {
+function setup(stored?: { status: string; result?: unknown; request?: unknown; run?: unknown }) {
   const execute = vi.fn(async function* (_call: unknown, _context: unknown) {
     yield { type: "result" as const, data: lookupResult };
   });
@@ -105,6 +105,42 @@ function setup(stored?: { status: string; result?: unknown }) {
   return { execute, prisma, press };
 }
 
+function storedRequest(roleId = "role", candidateKeys = ["ada", "bo", "cy", "di"]) {
+  return [
+    "__rakazoCatalogTool",
+    "direct",
+    {
+      route: {
+        connectorId: "mcp",
+        resourceId: "srv",
+        resourceRevision: 3,
+        toolName: "native_find_emails",
+      },
+      args: { pageLookup: { roleId, candidateKeys } },
+    },
+  ];
+}
+
+it("never answers another thread, role or selection with this press's receipt", async () => {
+  const run = { userId: "user", spaceId: "space", threadId: "thread" };
+  for (const mismatch of [
+    { run: { ...run, threadId: "other" } },
+    { run: { ...run, userId: "other" } },
+    { request: storedRequest("other") },
+    { request: storedRequest("role", ["bo"]) },
+  ]) {
+    const { press, execute } = setup({
+      status: "completed",
+      result: lookupResult,
+      run,
+      request: storedRequest(),
+      ...mismatch,
+    });
+    await expect(press()).rejects.toThrow();
+    expect(execute).not.toHaveBeenCalled();
+  }
+});
+
 beforeEach(() => {
   db.reached = false;
   vi.clearAllMocks();
@@ -146,7 +182,12 @@ it("runs the agent's find_emails for the people with a LinkedIn link and stores 
   });
   expect(execute.mock.calls[0]![1]).toMatchObject({ botId: "bot", runId: "run" });
   expect(prisma.externalEffect.create.mock.calls[0]![0]).toMatchObject({
-    data: { runId: "run", kind: "mcp__contacts__find_emails", status: "intended" },
+    data: {
+      runId: "run",
+      kind: "mcp__contacts__find_emails",
+      status: "intended",
+      request: storedRequest(),
+    },
   });
   expect(prisma.externalEffect.update).toHaveBeenCalledWith({
     where: { id: "effect" },
@@ -155,7 +196,12 @@ it("runs the agent's find_emails for the people with a LinkedIn link and stores 
 });
 
 it("answers the same press again from its stored receipt without a second lookup", async () => {
-  const { execute, prisma, press } = setup({ status: "completed", result: lookupResult });
+  const { execute, prisma, press } = setup({
+    status: "completed",
+    result: lookupResult,
+    request: storedRequest(),
+    run: { userId: "user", spaceId: "space", threadId: "thread" },
+  });
   await expect(press()).resolves.toMatchObject({ paidLookups: 2 });
   expect(execute).not.toHaveBeenCalled();
   expect(prisma.externalEffect.create).not.toHaveBeenCalled();
@@ -199,7 +245,10 @@ it("looks up new people only while the month has room; known people and no-profi
     { $queryRaw: queryRaw } as never,
     { userId: "user" },
     { people },
-    { emails: new Map([["linkedin:/in/ada", [{ address: "a@x.test" } as never]]]), searched: new Map() },
+    {
+      emails: new Map([["linkedin:/in/ada", [{ address: "a@x.test" } as never]]]),
+      searched: new Map(),
+    },
   );
   expect(input.people).toEqual([people[0], people[1], people[3]]);
   expect(overMonthlyLimit).toEqual(["Cy"]);

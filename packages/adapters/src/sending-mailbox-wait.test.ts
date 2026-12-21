@@ -206,25 +206,142 @@ describe("sending mailbox wait", () => {
     expect(f.calls.every((call) => call.tool === "native_instantly_ensure_sender")).toBe(true);
   });
 
-  it("arms a wait for a newly provisioned address, not only an inactive send", async () => {
+  it("uses the exact child request for an inactive send and a pending sender read", async () => {
     const f = fixture();
+    f.prisma.run.findFirst.mockResolvedValue({
+      id: "run-1",
+      threadId: "thread",
+      sourceMessage: { id: "request", threadId: "thread", clientNonce: "job-request:1" },
+    } as never);
+    const childJob = {
+      findFirst: vi.fn(async () => ({ parentThreadId: "origin", parentBotId: "lead" })),
+    };
+    Object.assign(f.prisma, { childJob });
+    const context = { spaceId: "space", userId: "user", botId: "kruit", runId: "run-1" };
+    await armSendingMailboxWait(f.deps, context, "mail", email, now);
     await armSendingMailboxWait(
       f.deps,
-      { spaceId: "space", userId: "user", botId: "kruit", runId: "run-1" },
+      context,
       "mail",
-      email,
+      {
+        senders: [
+          { email, usable: false },
+          { email: "ready@product.test", usable: true },
+        ],
+        pending: [
+          { email: email.toUpperCase(), state: "setup_pending" },
+          { email: "pending@product.test", state: "setup_pending" },
+        ],
+      },
       now,
-      { provisioned: true, originThreadId: "origin-thread", originBotId: "kruit" },
     );
-    expect(f.jobs.enqueue).toHaveBeenCalledWith(
+    expect(childJob.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        payload: expect.objectContaining({
-          provisioned: true,
-          originThreadId: "origin-thread",
-          originBotId: "kruit",
+        where: expect.objectContaining({
+          spaceId: "space",
+          userId: "user",
+          childThreadId: "thread",
+          childBotId: "kruit",
+          messageIds: { has: "request" },
         }),
       }),
     );
+    expect(f.jobs.enqueue.mock.calls).toMatchObject(
+      [email, email, "pending@product.test"].map((address) => [
+        {
+          replaceKey: `sending_mailbox.wait:origin:${address}`,
+          payload: {
+            email: address,
+            threadId: "thread",
+            botId: "kruit",
+            originThreadId: "origin",
+            originBotId: "lead",
+          },
+        },
+      ]),
+    );
+  });
+
+  it("binds a provisioned sender to the verified Kruit copy, never just its nonce", async () => {
+    const f = fixture();
+    f.prisma.run.findFirst.mockResolvedValue({
+      id: "run-1",
+      threadId: "thread",
+      sourceMessage: {
+        id: "copy",
+        threadId: "thread",
+        clientNonce: "start-role:sdk-source:original",
+      },
+    } as never);
+    const event = {
+      findFirst: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "forward" }),
+    };
+    const message = { findFirst: vi.fn().mockResolvedValue({ threadId: "home" }) };
+    Object.assign(f.prisma, { event, message });
+    const context = { spaceId: "space", userId: "user", botId: "kruit", runId: "run-1" };
+    const provision = { email, state: "setup_pending" };
+    await armSendingMailboxWait(f.deps, context, "mail", provision, now);
+    await armSendingMailboxWait(f.deps, context, "mail", provision, now);
+    expect(message.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "original",
+          role: "user",
+          botId: null,
+          thread: expect.objectContaining({
+            spaceId: "space",
+            userId: "user",
+            groupId: expect.stringMatching(/^recruiting-global-/),
+          }),
+        }),
+      }),
+    );
+    expect(f.jobs.enqueue.mock.calls).toMatchObject([
+      [{ replaceKey: `sending_mailbox.wait:thread:${email}` }],
+      [
+        {
+          replaceKey: `sending_mailbox.wait:home:${email}`,
+          payload: { provisioned: true, originThreadId: "home", originBotId: "kruit" },
+        },
+      ],
+    ]);
+  });
+
+  it("never combines an incomplete delegation with the worker bot or wakes a different account", async () => {
+    for (const target of [
+      { originThreadId: "home" },
+      { originBotId: "lead" },
+      { originThreadId: "foreign", originBotId: "lead" },
+    ]) {
+      const f = fixture({ usable: true });
+      f.prisma.thread.findUnique.mockImplementation((async ({
+        where: { id },
+      }: {
+        where: { id: string };
+      }) => ({
+        id,
+        userId: id === "foreign" ? "other" : "user",
+        spaceId: "space",
+        botId: null,
+        groupId: "group",
+      })) as never);
+      await waitForSendingMailbox(f.deps, { ...payload, ...target }, now);
+      expect(f.submitted).toEqual([]);
+      expect(f.events.wakeSessions).not.toHaveBeenCalled();
+    }
+  });
+
+  it("a poll does not start another wait on the latest run or a different mailbox", async () => {
+    const f = fixture();
+    await waitForSendingMailbox(f.deps, payload, now);
+    await armSendingMailboxWait(
+      f.deps,
+      f.calls[0]!.context as never,
+      "mail",
+      { senders: [{ email: "other@product.test", usable: false }] },
+      now,
+    );
+    expect(f.jobs.enqueue).toHaveBeenCalledTimes(1);
   });
 
   it("surfaces an unclear mailbox and does not send again", async () => {

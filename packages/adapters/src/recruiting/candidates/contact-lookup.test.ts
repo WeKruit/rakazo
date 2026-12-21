@@ -437,6 +437,20 @@ describe("findEmails", () => {
     expect(result.summary).toMatchObject({ paid_lookups: 1, still_looking: 1 });
   });
 
+  it("background checks only read the saved job even if other sources or new people are available", async () => {
+    const {fetch, calls} = provider({
+      "https://app.fullenrich.com/api/v1/contact/enrich/bulk/job-2": () =>
+        ok({status:"FINISHED",datas:[]}),
+    });
+    const result = await findEmails(
+      {people},
+      {...options,fetch, keys:{fullenrich:"one",contactout:"two",leadmagic:"three"},
+        jobs:new Map([["linkedin:/in/bo-sample", "job-2"]]), pollOnly:true},
+    );
+    expect(calls).toEqual(["GET app.fullenrich.com/api/v1/contact/enrich/bulk/job-2"]);
+    expect(result.summary.paid_lookups).toBe(0);
+  });
+
   // E48: a lookup that outlived its call was paid for again when the recruiter asked again.
   it("reads a lookup an earlier call left running instead of paying again", async () => {
     const { fetch, calls } = provider({

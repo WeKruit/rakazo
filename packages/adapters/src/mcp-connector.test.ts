@@ -4115,7 +4115,10 @@ describe("local native Instantly campaign and lead tools", () => {
     resourceRevision: 1,
     toolName: `native_instantly_${name}`,
   });
-  function fixture(deferSequenceObservation?: (work: () => Promise<void>) => void) {
+  function fixture(
+    deferSequenceObservation?: (work: () => Promise<void>) => void,
+    enqueue?: () => Promise<void>,
+  ) {
     const context = {
       userId: "u1",
       spaceId: "w1",
@@ -4276,6 +4279,8 @@ describe("local native Instantly campaign and lead tools", () => {
           return new Response("{}", {
             status: state.accounts.includes(decodeURIComponent(account[1]!)) ? 200 : 404,
           });
+        if (url.pathname === "/api/v2/dfy-email-account-orders/accounts")
+          return Response.json({ items: [] });
         if (url.pathname === "/api/v2/accounts")
           return Response.json({ items: state.accounts.map((email) => ({ email })) });
         if (url.pathname === "/api/v2/campaigns" && request.method === "GET")
@@ -4371,6 +4376,7 @@ describe("local native Instantly campaign and lead tools", () => {
     const connector = new McpConnector(prisma as never, secrets as never, {
       network: TEST_NETWORK,
       deferSequenceObservation,
+      jobs: enqueue ? { enqueue } : undefined,
     });
     const run = async (name: string, args: Record<string, unknown>) => {
       const events = [];
@@ -4384,8 +4390,47 @@ describe("local native Instantly campaign and lead tools", () => {
     const result = (events: unknown[]) =>
       (events[0] as { data: { structuredContent: { result: Record<string, unknown> } } }).data
         .structuredContent.result;
-    return { state, run, result, prisma, context, roles };
+    return { state, run, result, prisma, context, roles, senders };
   }
+
+  it("queues pending and provisioning sender rows from an authorized read at their request origin", async () => {
+    const enqueue = vi.fn(async () => undefined);
+    const f = fixture(undefined, enqueue);
+    const mailbox = "provisioning@example.test";
+    const pending = "pending@example.test";
+    f.senders.seed({ email: mailbox, spaceId: "w1", userId: "u1", mcpServerId: SERVER.id });
+    f.state.effects.set("setup", {
+      kind: "instantly_sender_account",
+      status: "executing",
+      result: { email: pending, domain: "example.test", displayName: "Team", emailProvider: 1 },
+    });
+    f.prisma.run.findFirst.mockResolvedValue({
+      threadId: "thread-1",
+      sourceMessage: { id: "request", threadId: "thread-1", clientNonce: null },
+    } as never);
+    Object.assign(f.prisma, {
+      deploymentSettings: { findUnique: async () => null },
+      childJob: {
+        findFirst: async () => ({ parentThreadId: "parent", parentBotId: "lead" }),
+      },
+    });
+    const events = await f.run("ensure_sender", { operation: "read" });
+    expect(events).toMatchObject([{ type: "result" }]);
+    expect(f.result(events)).toMatchObject({
+      senders: [{ email: mailbox, usable: false }],
+      pending: [{ email: pending, state: "setup_pending" }],
+    });
+    expect(enqueue.mock.calls).toMatchObject(
+      [mailbox, pending].map((email) => [
+        {
+          name: "sending_mailbox.wait",
+          replaceKey: `sending_mailbox.wait:parent:${email}`,
+          payload: { originThreadId: "parent", originBotId: "lead", email, provisioned: true },
+        },
+      ]),
+    );
+    expect(f.state.requests.every(({ method }) => method === "GET")).toBe(true);
+  });
 
   it("defers native agent readback propagation with the verified read time and scoped run", async () => {
     const writes = vi

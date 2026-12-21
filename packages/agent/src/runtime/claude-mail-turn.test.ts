@@ -1194,6 +1194,40 @@ it.each(["error", "end"])(
 );
 
 
+it.each([true, false])("binds return only for a server-forwarded role input (forwarded %s)", async (forwarded) => {
+  const state = new Map<string, unknown>();
+  const row = { ...human, messageId: "copy", payload: { text: "Review these people", forwarded } };
+  await worker([row], async function* (stop, next) {
+    const id = await next();
+    const decision = await stop();
+    if (forwarded) {
+      expect(state.get("peerReturn")).toMatchObject({
+        runId: id, sourceMessageId: row.messageId, replyAddress: "kruit", request: row.payload.text,
+      });
+      expect(decision).toMatchObject({ decision: "block", reason: expect.stringContaining("SendMessage") });
+    } else {
+      expect(state.has("peerReturn")).toBe(false);
+      expect(decision).toEqual({});
+    }
+    yield success(id);
+  }, state);
+});
+
+it("resumes a forwarded input from its durable copy before a return call was submitted", async () => {
+  const row = { ...human, messageId: "copy", payload: { text: "Review the files", forwarded: true } };
+  const state = new Map<string, unknown>([
+    ["peerReturn", { runId: row.id, sourceMessageId: row.messageId, replyAddress: "kruit", request: row.payload.text }],
+  ]);
+  await worker([row], async function* (_stop, next) {
+    const id = await next();
+    expect(id).toBe(row.id);
+    expect(state.get("peerReturn")).toMatchObject({ runId: id, sourceMessageId: row.messageId });
+    yield success(id);
+  }, state);
+  expect(native.capturedInput).toHaveBeenCalledTimes(1);
+  expect(native.delivered).toHaveBeenCalledWith(expect.anything(), expect.anything(), row.id, expect.anything());
+});
+
 it("reloads newly granted tools for an idle role receiving the original native handoff", async () => {
   const state = new Map<string, unknown>();
   let attempts = 0;

@@ -272,7 +272,7 @@ export function createBackgroundJobHandlers(deps: {
     },
     "email_lookup.wait": async (payload) => {
       await waitForEmailLookup(
-        { prisma: deps.prisma, jobs: deps.jobs, events: deps.events },
+        { prisma: deps.prisma, jobs: deps.jobs, events: deps.events, connector: deps.connector },
         payload,
       );
     },

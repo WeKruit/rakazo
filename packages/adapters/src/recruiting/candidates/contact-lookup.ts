@@ -110,6 +110,8 @@ export type ContactLookupOptions = {
   judge?: EmailOwnerJudge;
   /** The account: a lookup another call of the same account is running is read, not repeated. */
   account?: string;
+  /** A background status check can only read existing jobs. */
+  pollOnly?: boolean;
   waitMs?: number;
   pollMs?: number;
   /** Longest wait for one provider request; a source that stops answering never holds the run. */
@@ -217,8 +219,6 @@ export async function findEmails(
   const asked = input.people ?? [];
   const want = input.want;
   /** Whether a person has the kind of address asked for (any address when none was named). */
-  const has = (person: PersonContacts) =>
-    want ? person.emails.some((email) => email.type === want) : person.emails.length > 0;
   const later = asked.slice(LOOKUP_BATCH);
   const people: Person[] = asked.slice(0, LOOKUP_BATCH).map((person) => ({
     name: person.name,
@@ -263,7 +263,7 @@ export async function findEmails(
   // A source that already searched a person and found nothing is never charged for them again.
   const open = (provider: ContactProvider) =>
     people.filter((person) => {
-      if (!person.key || has(person)) return false;
+      if (!person.key || hasAddress(person, want)) return false;
       // The next sources wait for a first-source lookup still running.
       if (person.lookups.some((lookup) => lookup.outcome === "pending")) return false;
       const source = sourceOf(provider);
@@ -279,6 +279,7 @@ export async function findEmails(
   await fullEnrich(open("fullenrich"), { ...options, sleep }, add, charged);
   // A source that stopped answering is skipped for everyone after it.
   for (const provider of ["contactout", "leadmagic"] as const) {
+    if (options.pollOnly) break;
     let down = false;
     for (const person of open(provider)) {
       if (provider === "leadmagic" && want === "work") {
@@ -309,37 +310,10 @@ export async function findEmails(
         return notice ? { ...email, notice } : email;
       }),
   }));
-  const withNotice = output.filter((person) => person.emails[0]?.notice).length;
-  const skipped = people.filter(
-    (person) =>
-      !person.emails.length &&
-      person.lookups.some((lookup) => lookup.detail === SEARCHED_BEFORE) &&
-      person.lookups.every(
-        (lookup) => lookup.detail === SEARCHED_BEFORE || lookup.outcome === "skipped",
-      ),
-  ).length;
-  const looking = people.filter(
-    (person) =>
-      !has(person) && person.lookups.some((lookup) => lookup.outcome === "pending"),
-  ).length;
-  const otherTypeOnly = want
-    ? output.filter((person) => person.emails.length && !has(person)).length
-    : 0;
   return {
     people: output,
     summary: {
-      looked_up: output.length,
-      found: output.filter(has).length,
-      verified: output.filter((person) =>
-        person.emails.some(
-          (email) => email.status === "DELIVERABLE" && (!want || email.type === want),
-        ),
-      ).length,
-      ...(otherTypeOnly ? { other_type_only: otherTypeOnly } : {}),
-      ...(withNotice ? { with_notice: withNotice } : {}),
-      ...(skipped ? { already_looked_up: skipped } : {}),
-      paid_lookups: charged.size,
-      ...(looking ? { still_looking: looking } : {}),
+      ...lookupSummary(output, want, charged.size),
       ...(input.remaining_after
         ? {
             not_looked_up: input.remaining_after,
@@ -352,6 +326,45 @@ export async function findEmails(
             }
           : {}),
     },
+  };
+}
+
+function hasAddress(person: PersonContacts, want: FindEmailsInput["want"]) {
+  return want ? person.emails.some((email) => email.type === want) : person.emails.length > 0;
+}
+
+/** The page, the original call and its delayed result all use the same count. */
+export function lookupSummary(output: PersonContacts[], want: FindEmailsInput["want"], paid: number) {
+  const has = (person: PersonContacts) => hasAddress(person, want);
+  const withNotice = output.filter((person) => person.emails[0]?.notice).length;
+  const skipped = output.filter(
+    (person) =>
+      !person.emails.length &&
+      person.lookups.some((lookup) => lookup.detail === SEARCHED_BEFORE) &&
+      person.lookups.every(
+        (lookup) => lookup.detail === SEARCHED_BEFORE || lookup.outcome === "skipped",
+      ),
+  ).length;
+  const looking = output.filter(
+    (person) =>
+      !has(person) && person.lookups.some((lookup) => lookup.outcome === "pending"),
+  ).length;
+  const otherTypeOnly = want
+    ? output.filter((person) => person.emails.length && !has(person)).length
+    : 0;
+  return {
+      looked_up: output.length,
+      found: output.filter(has).length,
+      verified: output.filter((person) =>
+        person.emails.some(
+          (email) => email.status === "DELIVERABLE" && (!want || email.type === want),
+        ),
+      ).length,
+      ...(otherTypeOnly ? { other_type_only: otherTypeOnly } : {}),
+      ...(withNotice ? { with_notice: withNotice } : {}),
+      ...(skipped ? { already_looked_up: skipped } : {}),
+      paid_lookups: paid,
+      ...(looking ? { still_looking: looking } : {}),
   };
 }
 
@@ -403,7 +416,7 @@ async function fullEnrich(
     const starting = at ? running.get(at) : undefined;
     const job = (starting && (await starting)) || options.jobs?.get(person.key!);
     if (job) jobs.set(job, [...(jobs.get(job) ?? []), person]);
-    else fresh.push(person);
+    else if (!options.pollOnly) fresh.push(person);
   }
   const started: string[] = [];
   let sent: (id: string | undefined) => void = () => undefined;
@@ -481,6 +494,7 @@ async function readBulk(
       } catch (error) {
         // One slow status check is retried on the next poll; the lookup is already paid for.
         if (options.signal.aborted || error instanceof ProviderError) throw error;
+        if (options.pollOnly) return mark(people, "pending", NO_ANSWER, id);
         if (Date.now() >= deadline) break;
         continue;
       }
