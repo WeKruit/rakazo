@@ -303,6 +303,17 @@ export async function driveManagedKruitSession(
         select: { id: true },
       }),
     );
+  const cardActions = (card: Card) =>
+    card.kind === "confirm"
+      ? CONFIRM
+      : (Array.isArray(card.call.input.options) ? card.call.input.options : []).slice(0, 5).map((option, index) => {
+          const o = option as { label?: unknown; description?: unknown };
+          return {
+            id: `choice-${index + 1}`,
+            label: String(o.label ?? option).slice(0, 80),
+            ...(typeof o.description === "string" ? { description: o.description.slice(0, 160) } : {}),
+          };
+        });
   const showNextCard = async () => {
     const card = cards.find((c) => !closed.has(c.call.id));
     if (!card || shownCard === card.call.id) return;
@@ -310,17 +321,7 @@ export async function driveManagedKruitSession(
     if (await cardExists(card.call.id)) return;
     const current = await openRun();
     const input = card.call.input;
-    const actions =
-      card.kind === "confirm"
-        ? CONFIRM
-        : (Array.isArray(input.options) ? input.options : []).slice(0, 5).map((option, index) => {
-            const o = option as { label?: unknown; description?: unknown };
-            return {
-              id: `choice-${index + 1}`,
-              label: String(o.label ?? option).slice(0, 80),
-              ...(typeof o.description === "string" ? { description: o.description.slice(0, 160) } : {}),
-            };
-          });
+    const actions = cardActions(card);
     const text =
       card.kind === "confirm"
         ? "Approve this before it runs?"
@@ -499,10 +500,20 @@ export async function driveManagedKruitSession(
       const card = cards.find((c) => c.call.id === payload.toolCallId && !closed.has(c.call.id));
       const current = await openRun(input);
       if (card) {
-        const answer = payload.result?.answer;
-        const label = typeof answer === "string" ? answer : payload.text ?? "";
-        const choice = card.kind === "confirm" ? CONFIRM.find((c) => c.label === label)?.id : undefined;
-        await resolveCard(card, { text: payload.text ?? label, choice, typed: card.kind === "confirm" && !choice });
+        // The card stores the picked action ids (or free text); the agent gets the labels it offered.
+        const raw = payload.result?.answer;
+        const actions = cardActions(card);
+        const picked = (Array.isArray(raw) ? raw : [raw])
+          .filter((value): value is string => typeof value === "string" && value.length > 0)
+          .map((value) => actions.find((a) => a.id === value || a.label === value));
+        const labels = picked.filter((a) => a !== undefined).map((a) => a.label);
+        const typedText = labels.length === picked.length && labels.length ? undefined : payload.text;
+        const choice = card.kind === "confirm" && !typedText ? picked[0]?.id : undefined;
+        await resolveCard(card, {
+          text: typedText ?? labels.join(", "),
+          choice,
+          typed: typedText !== undefined && !labels.length,
+        });
         await markDelivered(current.id);
         await showNextCard();
         return true;
@@ -555,9 +566,11 @@ export async function driveManagedKruitSession(
   };
 
   let pumping = false;
+  // Inputs wait until the session's history is replayed, so cards and status are known (restart).
+  let ready = !managedId;
   let wake: (() => void) | undefined;
   const pump = async () => {
-    if (pumping) return;
+    if (pumping || !ready) return;
     pumping = true;
     try {
       const pending = (await pendingSessionInputs(db, key.sessionId)) as Input[];
@@ -586,6 +599,10 @@ export async function driveManagedKruitSession(
   const follow = async () => {
     while (!all.aborted) {
       if (!managedId) {
+        if (!ready) {
+          ready = true;
+          void pump();
+        }
         await new Promise<void>((resolve) => {
           wake = resolve;
           setTimeout(resolve, 2_000);
@@ -610,6 +627,10 @@ export async function driveManagedKruitSession(
         }
         if (status === "idle" && run) await finishRun();
         await resumeWaiting();
+        if (!ready) {
+          ready = true;
+          void pump();
+        }
         const idleWatch = setInterval(() => {
           if (quietFor(IDLE_RELEASE_MS)) streamAbort.abort();
         }, 5_000);
