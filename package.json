@@ -13,7 +13,7 @@
     "build": "turbo build",
     "check": "turbo check",
     "lint": "biome check .",
-    "check:catalogs": "pnpm gen:tools --check && pnpm gen:skills --check && tsx scripts/check-role-capabilities.mjs",
+    "check:catalogs": "pnpm gen:tools --check && pnpm gen:skills --check && tsx scripts/check-role-capabilities.mjs && vitest run packages/core/src/recruiting-defaults.test.ts packages/adapters/src/builtin-tools.test.ts",
     "check:standard": "pnpm check:catalogs && node scripts/check-dev-standard.mjs",
     "check:layers": "pnpm --package=dependency-cruiser@18.9.1 --package=@swc/core@1.16.32 dlx depcruise apps packages --config .dependency-cruiser.cjs --ignore-known --output-type err-long",
     "check:unused": "node scripts/check-unused.mjs",
