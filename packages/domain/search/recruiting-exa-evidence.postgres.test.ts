@@ -51,6 +51,7 @@ import { parseCsv } from "../../core/src/csv.js";
 import type { Prisma, PrismaClient } from "../../db/src/client.js";
 import { createDb, Prisma as PrismaSql } from "../../db/src/client.js";
 import {
+  IsolationError,
   conversationWork,
   createThreadMessage,
   createThreadMessageInTransaction,
@@ -3597,8 +3598,19 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     expect(first.wire.query).toContain(words);
     expect(first.wire.query).not.toContain(personal);
     expect(first.wire.query).not.toContain(invented);
-    const { settleRecruitingSearchReceipt } = await import("../../adapters/src/recruiting/search/terminal-collection.js");
-    await prisma.$transaction(tx=>settleRecruitingSearchReceipt(tx,scope,first.binding,"failed-observation",false));
+    const { settleRecruitingSearchReceipt } = recruiting;
+    await expect(prisma.$transaction(tx =>
+      settleRecruitingSearchReceipt(tx, { ...scope, userId: foreignUserId }, first.binding, "foreign", false),
+    )).rejects.toBeInstanceOf(IsolationError);
+    await expect(prisma.$transaction(async tx => {
+      await settleRecruitingSearchReceipt(tx, scope, first.binding, "rolled-back", true);
+      throw new Error("delivery rolled back");
+    })).rejects.toThrow("delivery rolled back");
+    await settleRecruitingSearchReceipt(prisma, scope, first.binding, "failed-observation", false);
+    const receipt = await prisma.externalEffect.findUniqueOrThrow({
+      where: { idempotencyKey: first.binding.creationKey },
+    });
+    expect(receipt.result).toMatchObject({ recruitingCollectionEffectId: "failed-observation" });
     const correction=await createThreadMessage(prisma,{threadId:f.thread.id,role:"user",blocks:[{kind:"text",text:updated}]});
     await prisma.run.update({where:{id:f.run.id},data:{sourceMessageId:correction.id}});
     await save(updated,"Prioritize settlement");

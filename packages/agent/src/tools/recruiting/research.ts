@@ -10,7 +10,7 @@ import { isBackgroundRunTrigger } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db"
 import type { PlannedCalibrationRound } from "@rakazo/domain/roles";
 import { RecruitingCalibrationRoundError, saveRecruiterSuppliedContact, saveRecruitingCalibrationRound, saveRoleSearchTarget } from "@rakazo/domain/roles"
-import { RecruitingDiscoveryDeferred, readRecruitingAssessments, requestNeedsSourcing, roleDiscoveryGate } from "@rakazo/domain/search";
+import { RecruitingDiscoveryDeferred, readRecruitingAssessments, requestNeedsSourcing, roleDiscoveryGate, settleRecruitingSearchReceipt } from "@rakazo/domain/search";
 import { getLogger } from "@rakazo/logging";
 import { readRoleState } from "@rakazo/adapters/modules/recruiting/candidates/candidate-page";
 import { isPeopleSearchEndpoint } from "@rakazo/adapters/modules/recruiting/candidates/profiles";
@@ -25,7 +25,6 @@ import { registerSearchExclusions } from "@rakazo/adapters/modules/recruiting/se
 import {
   observedRecruitingResults,
   saveReturnedPeopleReceipt,
-  settleRecruitingSearchReceipt,
 } from "@rakazo/adapters/modules/recruiting/search/terminal-collection";
 import {
   RECRUITING_AGENT_RUN_POLL_MS,
@@ -531,9 +530,7 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
                       turn.run,
                     );
                     if (page.state !== "saved") return null;
-                    await deps.prisma.$transaction((tx) =>
-                      settleRecruitingSearchReceipt(tx, call.scope, binding, id, true),
-                    );
+                    await settleRecruitingSearchReceipt(deps.prisma, call.scope, binding, id, true);
                     return page.output;
                   },
                 },
@@ -659,14 +656,12 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
       binding &&
       (status === "failed" || status === "cancelled" || (status === "completed" && saved))
     ) {
-      await deps.prisma.$transaction((tx) =>
-        settleRecruitingSearchReceipt(
-          tx,
-          call.scope,
-          binding,
-          searchEffectId,
-          status === "completed",
-        ),
+      await settleRecruitingSearchReceipt(
+        deps.prisma,
+        call.scope,
+        binding,
+        searchEffectId,
+        status === "completed",
       );
     }
     const publicRun = working ? { content: [{ type: "text", text: JSON.stringify({ id: working, status }) }] } : returned;

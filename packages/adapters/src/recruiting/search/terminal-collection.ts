@@ -3,10 +3,9 @@ import { recruitingCompaniesReadJob } from "@rakazo/adapter-kit";
 import { ExaCompletedPeopleRun, ExaRunBinding } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, isRetryableTransactionConflict } from "@rakazo/db"
-import { continueRoleDiscovery, markRecruitingSearchCollected, releaseRecruitingDiscovery } from "@rakazo/domain/search"
-import { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX, RecruitingConflictError } from "@rakazo/domain/roles";
+import { RecruitingConflictError } from "@rakazo/domain/roles";
 import { PEOPLE_SEARCH_AUTOSAVE_KEY, saveRecruitingPeopleSearch } from "../../recruiting-tools.js";
 import { withPublicProfiles } from "../candidates/profile-contents.js";
 import { linkedinPersonKey } from "../candidates/profiles.js";
@@ -27,44 +26,6 @@ const record = (v: unknown): Record<string, unknown> | undefined =>
   typeof v === "object" && v !== null && !Array.isArray(v)
     ? (v as Record<string, unknown>)
     : undefined;
-
-/** A settled provider receipt can release its slot and resume an unfinished human request.
- * A terminal input already delivered to this role also owns recovery if its model turn fails. */
-export async function settleRecruitingSearchReceipt(
-  tx: Prisma.TransactionClient,
-  scope: Pick<Owner, "userId" | "spaceId" | "threadId" | "botId">,
-  binding: ExaRunBinding,
-  sourceId: string,
-  completed: boolean,
-) {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id=${scope.threadId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR NO KEY UPDATE`;
-  await markRecruitingSearchCollected(tx, binding, sourceId, completed && !!binding.roundDirections?.length);
-  await releaseRecruitingDiscovery(tx, binding);
-  if (!completed || !binding.requestId || binding.candidateKeys.length) return;
-  const terminal = await tx.sessionInput.findFirst({
-    where: {
-      session: {
-        threadId: scope.threadId,
-        botId: scope.botId,
-        spaceId: scope.spaceId,
-        userId: scope.userId,
-      },
-      payload: {
-        path: ["wakeKey"],
-        equals: `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${binding.runId}:ended`,
-      },
-    },
-    select: { id: true },
-  });
-  if (!terminal)
-    await continueRoleDiscovery(
-      tx,
-      { ...scope, roleId: binding.roleId },
-      `collected:${binding.creationKey}`,
-      binding.requestId,
-      true,
-    );
-}
 
 /** The saved page for one native receipt, shared by the connector return and background observation. */
 export async function saveReturnedPeopleReceipt(

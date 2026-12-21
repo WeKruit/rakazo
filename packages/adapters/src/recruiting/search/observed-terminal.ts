@@ -5,16 +5,13 @@ import {
   catalogApprovalDetails,
 } from "@rakazo/core";
 import { type Prisma, type PrismaClient } from "@rakazo/db"
-import { uncollectedRecruitingSearches } from "@rakazo/domain/search";
+import { settleRecruitingSearchReceipt, uncollectedRecruitingSearches } from "@rakazo/domain/search";
 import { savedRows } from "../../recruiting-tools.js";
 import { finishWorkEstimate } from "../../work-estimate.js";
 import { ExaRunBinding } from "./exa-evidence.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 import { mcpObject, recordAgentRunCost } from "./research.js";
-import {
-  observedRecruitingResults,
-  settleRecruitingSearchReceipt,
-} from "./terminal-collection.js";
+import { observedRecruitingResults } from "./terminal-collection.js";
 
 const marker = "__rakazoCatalogTool";
 

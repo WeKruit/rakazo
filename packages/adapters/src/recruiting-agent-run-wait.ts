@@ -11,7 +11,7 @@ import type { PrismaClient } from "@rakazo/db"
 import type { ThreadEvents } from "@rakazo/domain/conversations";
 import { nativeRecruiterDeliveryKey, Prisma, roleSourceNonce } from "@rakazo/db"
 import { appendEvent, appendEventInTransaction, submitConversationWakeOnce } from "@rakazo/domain/conversations"
-import { continueRoleDiscovery, roleRequestFacts, uncollectedRecruitingSearches, wakeUnsubmittedRecruitingSearches } from "@rakazo/domain/search"
+import { continueRoleDiscovery, roleRequestFacts, settleRecruitingSearchReceipt, uncollectedRecruitingSearches, wakeUnsubmittedRecruitingSearches } from "@rakazo/domain/search"
 import { nextTerminalDeliveryKey, RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX, RECRUITING_SEARCH_WAIT_MS } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import { ExaRunBinding } from "./recruiting/search/exa-evidence.js";
@@ -24,7 +24,6 @@ import {
   type readPeopleSearchEvents,
 } from "@rakazo/providers/exa";
 import { mcpObject } from "./recruiting/search/research.js";
-import { settleRecruitingSearchReceipt } from "./recruiting/search/terminal-collection.js";
 import {
   countdownReportDue,
   finishWorkEstimate,

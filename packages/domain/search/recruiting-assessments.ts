@@ -13,7 +13,7 @@ import {
 import { exaAssessments } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import { IsolationError, Prisma } from "@rakazo/db";
 import {
   continueRoleDiscovery,
   RecruitingDiscoveryDeferred,
@@ -351,6 +351,51 @@ export async function markRecruitingSearchCollected(
     AND result #>> '{recruitingSearchBinding,roleId}'=${binding.roleId}
     AND result #>> '{recruitingSearchBinding,runId}'=${binding.runId}
     AND NOT result ? 'recruitingCollectionEffectId'`;
+}
+
+/** A settled provider receipt can release its slot and resume an unfinished human request.
+ * A terminal input already delivered to this role also owns recovery if its model turn fails. */
+export async function settleRecruitingSearchReceipt(
+  db: PrismaClient | Prisma.TransactionClient,
+  scope: { userId: string; spaceId: string; threadId: string; botId: string },
+  binding: ExaRunBinding,
+  sourceId: string,
+  completed: boolean,
+) {
+  const settle = async (tx: Prisma.TransactionClient) => {
+    const [thread] = await tx.$queryRaw<{ id: string }[]>`SELECT t.id FROM threads t
+      JOIN recruiting_roles r ON r."sourceThreadId"=t.id AND r."spaceId"=t."spaceId" AND r."userId"=t."userId"
+      WHERE t.id=${scope.threadId} AND t."spaceId"=${scope.spaceId} AND t."userId"=${scope.userId}
+        AND r.id=${binding.roleId} FOR NO KEY UPDATE OF t`;
+    if (!thread) throw new IsolationError();
+    await markRecruitingSearchCollected(tx, binding, sourceId, completed && !!binding.roundDirections?.length);
+    await releaseRecruitingDiscovery(tx, binding);
+    if (!completed || !binding.requestId || binding.candidateKeys.length) return;
+    const terminal = await tx.sessionInput.findFirst({
+      where: {
+        session: {
+          threadId: scope.threadId,
+          botId: scope.botId,
+          spaceId: scope.spaceId,
+          userId: scope.userId,
+        },
+        payload: {
+          path: ["wakeKey"],
+          equals: `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${binding.runId}:ended`,
+        },
+      },
+      select: { id: true },
+    });
+    if (!terminal)
+      await continueRoleDiscovery(
+        tx,
+        { ...scope, roleId: binding.roleId },
+        `collected:${binding.creationKey}`,
+        binding.requestId,
+        true,
+      );
+  };
+  return "$transaction" in db ? db.$transaction(settle) : settle(db);
 }
 
 /** Create receipts survive a restart between provider response, countdown and collection. */
