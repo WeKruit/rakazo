@@ -156,6 +156,8 @@ describe("maintained recruiting defaults", () => {
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("Skip details already shown on a card");
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("preserve line breaks");
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("Screenshots establish only what was visible then");
+    expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("An unshown status is unknown");
+    expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("including visible wraps");
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("Keep supplied body text intact");
     expect(text).toContain("Report new job results, send receipts and mailbox readiness");
   });
