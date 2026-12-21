@@ -1,7 +1,8 @@
-import type { BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
+import type { BackgroundJob, BackgroundJobHandlers, JobPublisher } from "@rakazo/adapter-kit";
 import type { Pool, PrismaClient } from "@rakazo/db"
 import type { ThreadEvents } from "@rakazo/domain/conversations";
 import { describe, expect, it, vi } from "vitest";
+import { InMemoryJobQueue } from "./wakeup.js";
 import { returnChildJobs } from "./child-jobs.js";
 import {
   createJobReconciler,
@@ -62,6 +63,37 @@ function profileQueries(prisma: PrismaClient, answers: unknown[][] = []) {
 }
 
 describe("createJobReconciler", () => {
+  it("queues pending Contacts per account only on the in-memory host", async () => {
+    const prisma = fakePrisma();
+    const accounts = [
+      { userId: "u", spaceId: "a" },
+      { userId: "u", spaceId: "b" },
+      { userId: "v", spaceId: "a" },
+    ];
+    vi.mocked(prisma.$queryRaw).mockImplementation((async (query: { sql: string }) =>
+      query.sql.includes("recruiting_contact_people_pending") ? accounts : []) as never);
+    const remote = publisher();
+    await createJobReconciler({ prisma, jobs: remote.jobs }).reconcileOnce();
+    expect(remote.enqueue).not.toHaveBeenCalled();
+    const jobs = new InMemoryJobQueue();
+    const built: typeof accounts = [];
+    const handlers: Partial<BackgroundJobHandlers> = {
+      "recruiting_contacts.build": async (payload) => { built.push(payload); },
+    };
+    await jobs.start(handlers as BackgroundJobHandlers);
+    vi.useFakeTimers();
+    try {
+      const reconciler = createJobReconciler({ prisma, jobs });
+      await reconciler.reconcileOnce();
+      await reconciler.reconcileOnce();
+      await jobs.awaitIdle();
+      expect(built).toEqual(accounts);
+    } finally {
+      vi.useRealTimers();
+      await jobs.close();
+    }
+  });
+
   it("discovers only newly marked profile intents, pages by metadata and recovers them after restart", async () => {
     const prisma = fakePrisma();
     const rows = [1, 2].map((n) => ({

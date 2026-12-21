@@ -29,6 +29,7 @@ import { rearmRecruitingAgentRunWaits } from "./recruiting-agent-run-wait.js";
 import { REPLY_SAFETY_NET_MINUTES, sweepRecruitingCheckins } from "./recruiting-checkin.js";
 import { reconcileRecruitingQuestions } from "./recruiting-question-nudge.js";
 import { reconcileStuckWork } from "./stuck-work.js";
+import { InMemoryJobQueue } from "./wakeup.js";
 
 const DEFAULT_INTERVAL_MS = 30_000;
 const DEFAULT_BATCH_SIZE = 100;
@@ -215,6 +216,28 @@ export function createJobReconciler(
           getLogger().error("auxiliary reconciliation", result.reason);
       }
 
+      if (stopped) return;
+      // Without Graphile the trigger only records pending people. A running build holds
+      // its deleted rows until commit; skip those rather than queue another whole build.
+      if (deps.jobs instanceof InMemoryJobQueue) {
+        try {
+          const accounts = await deps.prisma.$queryRaw<{ userId: string; spaceId: string }[]>(Prisma.sql`
+            SELECT user_id AS "userId", space_id AS "spaceId"
+            FROM recruiting_contact_people_pending
+            WHERE to_regnamespace('graphile_worker') IS NULL
+              AND id IN (SELECT min(id) FROM recruiting_contact_people_pending GROUP BY user_id, space_id)
+            ORDER BY id LIMIT ${batchSize} FOR KEY SHARE SKIP LOCKED
+          `);
+          await Promise.all(accounts.map((payload) => deps.jobs.enqueue({
+            name: "recruiting_contacts.build",
+            payload,
+            replaceKey: `recruiting_contacts.build:${payload.userId}:${payload.spaceId}`,
+            keepExisting: true,
+          })));
+        } catch (error) {
+          getLogger().error("recruiting contacts reconciliation", error);
+        }
+      }
       if (stopped) return;
       const now = new Date();
       await reconcileApprovalVerifications(deps.prisma, deps.jobs, now, batchSize).catch(
