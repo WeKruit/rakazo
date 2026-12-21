@@ -661,6 +661,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     "transient",
     "blocked",
     "recovered",
+    "recovered after calibration",
     "after collection",
     "empty results",
     "prior refusal",
@@ -681,14 +682,17 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       await prisma.botMcpServer.create({
         data: { spaceId, userId, botId, serverId: route.resourceId, allowedTools: ["agent_run"] },
       });
+      // The visible roster and CSV finish an initial sample that arrived in parts (P6).
+      // A recovered search after approval instead leaves the same people in Results (P22).
+      const calibrating = ["recovered", "after collection", "unpublished", "published directly"].includes(failure);
       await prisma.recruitingCalibrationRound.create({
         data: {
           roleId: scope.roleId,
           round: 1,
           ownerBotId: botId,
-          candidateKeys: Array.from({ length: 10 }, (_, n) => "prior-" + n),
+          candidateKeys: Array.from({ length: calibrating ? 1 : 10 }, (_, n) => "prior-" + n),
           effectId: "prior-" + f.run.id,
-          approvedAt: new Date(),
+          approvedAt: calibrating ? null : new Date(),
         },
       });
       const target = ["target filled", "credit ownership", "fulfilled in Results"].includes(failure)
@@ -1378,14 +1382,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         await Promise.all([check(start + 180_000), check(start + 180_000)]);
         const expected = failure === "blocked" ? 1 : 2;
         expect(await wakes()).toHaveLength(expected);
-        if (
-          [
-            "recovered",
-            "after collection",
-            "unpublished",
-            "published directly",
-          ].includes(failure)
-        ) {
+        if (calibrating || failure === "recovered after calibration") {
           expect(await roleRequestProgress(prisma, scope)).toMatchObject({
             counted: 0,
             remaining: target - 1,
@@ -1520,9 +1517,30 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
               },
               { ...call, invocationId: "publish-" + providerId },
             );
-          await publishSavedPeople();
+          if (calibrating && failure !== "unpublished")
+            expect((await roleRequestProgress(prisma, scope)).searchDelivery).toBe("pending");
+          const receipt = await publishSavedPeople();
           await check(start + 900_000);
           const progress = await roleRequestProgress(prisma, scope);
+          if (!calibrating) {
+            expect(receipt).toMatchObject({ status: "results_only" });
+            expect(await publishSavedPeople()).toEqual(receipt);
+            expect(progress).toMatchObject({
+              requestId: f.message.id, counted: 0, verifiedAwaitingPresentation: 1, remaining: target - 1,
+            });
+            expect(verifiedRequestCount(progress)).toBe(1);
+            expect(await recruiting.roleRequestState(prisma, actor, scope.roleId)).toMatchObject({
+              requestId: f.message.id, counted: 1, remaining: target - 1,
+              qualifyingNotShownInChat: [{ candidateKey, name: "Protocol Person", shownInList: null }],
+            });
+            const results = await recruiting.listRecruitingCandidates(prisma, actor, { roleId: scope.roleId });
+            expect(results.items.map((row) => row.candidateKey)).toContain(candidateKey);
+            expect(await prisma.message.count({ where: { threadId: f.thread.id, role: "bot" } })).toBe(0);
+            expect(await prisma.recruitingCalibrationRound.count({ where: { roleId: scope.roleId } })).toBe(1);
+            expect(await nextRound()).toHaveLength(0);
+            expect(methods.filter((m) => m === "POST")).toHaveLength(1);
+            return;
+          }
           expect(progress).toMatchObject({
             requestId: f.message.id,
             counted: 1,

@@ -152,6 +152,76 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       ...(await runAdmission({ roleId: role.role.id }, { runId: run.id, threadId: thread.id })),
     };
   }
+  it("keeps automatic roster batches in Results after the first calibration sample", async () => {
+    const { thread, run, role, message } = await roleRunFixture("Find 410 engineers");
+    const roleId = role.role.id;
+    await prisma.thread.update({ where: { id: thread.id }, data: { activeRecruitingRoleId: roleId } });
+    await prisma.run.update({ where: { id: run.id }, data: { trigger: "recruiting_research", sourceMessageId: null } });
+    await prisma.$transaction((tx) =>
+      recruiting.setRoleSearchTarget(tx, { ...actor, roleId }, message, { asked: 410 }),
+    );
+    const keys = Array.from({ length: 410 }, (_, i) => `linkedin:/in/test-${i}`);
+    await prisma.recruitingCandidate.createMany({ data: keys.map((candidateKey) => ({ roleId, candidateKey })) });
+    const artifact = await prisma.artifact.create({ data: {
+      spaceId, userId, name: "page.json", mimeType: "application/json", size: 2,
+      hash: "a".repeat(64), storageKey: crypto.randomUUID(),
+    } });
+    const page = await prisma.externalEffect.create({ data: {
+      runId: run.id, spaceId, kind: "recruiting_research", request: {},
+      status: "completed", idempotencyKey: crypto.randomUUID(),
+    } });
+    await prisma.recruitingCandidatePage.create({ data: {
+      effectId: page.id, roleId, roleRevisionId: role.revision.id, observedAt: new Date(),
+      artifactId: artifact.id, artifactHash: artifact.hash, rowCount: keys.length,
+    } });
+    await prisma.recruitingCandidateOccurrence.createMany({
+      data: keys.map((candidateKey, rowIndex) => ({
+        roleId, candidateKey, pageId: page.id, rowIndex, issues: [], name: `Engineer ${rowIndex}`,
+        linkedinUrl: `https://linkedin.com/in/test-${rowIndex}`,
+      })),
+    });
+    const { researchTool } = await import("../../agent/src/tools/recruiting/research.js");
+    const { candidatesTool } = await import("../../agent/src/tools/recruiting/candidates.js");
+    const { createEffectLedger } = await import("../../agent/tools/_kit/effects.js");
+    const notify = vi.fn(async () => {});
+    const deps = { prisma, artifacts: {}, events: { notify } } as never;
+    const call = () => ({
+      scope: { spaceId, userId, threadId: thread.id, botId }, operationId: run.id,
+      invocationId: crypto.randomUUID(), signal: new AbortController().signal, services: { effects: createEffectLedger(prisma) },
+    }) as never;
+    const tool = researchTool(deps);
+    const offer = async (candidateKeys: string[]) => {
+      const request = { operation: "calibration_round", requestId: message.id, replyLanguage: "en",
+        expectedRoleRevision: role.role.revision, candidateKeys };
+      const invocation = call();
+      const receipt = await tool.run(request, invocation);
+      expect(await tool.run(request, invocation)).toEqual(receipt);
+      return receipt;
+    };
+    expect(await offer(keys.slice(0, 4))).toMatchObject({ shownToRecruiter: { listed: 4 } });
+    expect(await offer(keys.slice(4, 54))).toMatchObject({ shownToRecruiter: { listed: 6 } });
+    expect(await offer(keys.slice(10, 60))).toMatchObject({ status: "results_only" });
+    await recruiting.approveRecruitingCalibrationRound(prisma, actor, { threadId: thread.id, round: 2 });
+    const before = await recruiting.roleRequestProgress(prisma, { ...actor, roleId });
+    for (let i = 10; i < keys.length; i += 50)
+      expect(await offer(keys.slice(i, i + 50))).toMatchObject({ status: "results_only" });
+    expect(await recruiting.roleRequestProgress(prisma, { ...actor, roleId })).toEqual(before);
+    expect(await prisma.recruitingCandidate.count({ where: { roleId } })).toBe(410);
+    expect(await prisma.recruitingCalibrationRound.count({ where: { roleId } })).toBe(2);
+    expect(await prisma.message.count({ where: { threadId: thread.id, role: "bot" } })).toBe(2);
+    expect(notify).toHaveBeenCalledTimes(2);
+
+    const requested = await createThreadMessage(prisma, {
+      threadId: thread.id, role: "user", blocks: [{ kind: "text", text: "Show the selected engineers." }],
+    });
+    await prisma.run.update({ where: { id: run.id }, data: { trigger: "user", sourceMessageId: requested.id } });
+    const selection = { operation: "subset", show: true, roleId, roleRevisionId: role.revision.id,
+      criterion: "Selected engineers", matchedKeys: keys.slice(10, 12), otherKeys: [...keys.slice(0, 10), ...keys.slice(12)] };
+    const requestedList = await candidatesTool(deps).run(selection, call());
+    expect(requestedList).toMatchObject({ details: { count: 2 } });
+    expect(await prisma.message.count({ where: { threadId: thread.id, role: "bot" } })).toBe(3);
+  });
+
   async function endLiveRuns(thread: string) {
     await prisma.run.updateMany({
       where: {

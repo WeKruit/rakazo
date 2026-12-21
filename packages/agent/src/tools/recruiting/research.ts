@@ -315,14 +315,18 @@ async function replayRound(
 ): Promise<ToolOutput> {
   const result = stored?.result as {
     roleId?: string;
+    status?: string;
     candidateKeys?: string[];
   } | null;
   if (
     stored?.status !== "completed" ||
     !result?.roleId ||
-    result.roleId !== turn.thread.activeRecruitingRoleId ||
-    !Array.isArray(result.candidateKeys)
+    result.roleId !== turn.thread.activeRecruitingRoleId
   )
+    throw new Error("No completed calibration call was found for this role.");
+  if (result.status === "results_only")
+    return { status: result.status, roleId: result.roleId, requestAfterList: request };
+  if (!Array.isArray(result.candidateKeys))
     throw new Error("No completed calibration call was found for this role.");
   const message = await deps.prisma.message.findFirst({
     where: {

@@ -458,7 +458,14 @@ export async function roleRequestFacts(
         -- completes, no chat update is coming (prod 12-14: "Preparing chat update" beside a stop).
         WHEN w.status='completed' THEN NULL ELSE 'pending' END AS state
       FROM observed a LEFT JOIN LATERAL (${terminalDeliveryAttemptSql(Prisma.sql`a."threadId"`, Prisma.sql`a."botId"`, Prisma.sql`a.key`)}) w ON true
-      WHERE a.active OR EXISTS(SELECT 1 FROM awaiting p WHERE p.receipt=a.receipt)
+      -- A published sample settles its own delivery even when unverified rows remain in Results.
+      WHERE a.active OR (EXISTS(SELECT 1 FROM awaiting p WHERE p.receipt=a.receipt)
+        AND NOT EXISTS (
+          SELECT 1 FROM recruiting_candidate_occurrences o
+          JOIN shown s ON s."roleId"=o."roleId" AND s.key=o."candidateKey"
+          JOIN requests q ON q."roleId"=s."roleId" AND s.first_round>q."afterRound"
+          WHERE o."roleId"=a."roleId" AND o."profileSourceEffectId"=a.receipt
+        ))
       ORDER BY a."roleId",a."createdAt" DESC
     ), people AS (
       SELECT s.* FROM shown s LEFT JOIN requests q ON q."roleId"=s."roleId"

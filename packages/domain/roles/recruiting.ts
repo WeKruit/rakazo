@@ -123,6 +123,7 @@ import {
   catalogApprovalRequest,
   deriveRecruitingCrmImportStatus,
   extractRecruitingCrmTarget,
+  isAutomationRunTrigger,
   normalizeRecruitingCandidateRow,
   parseRecruitingCrmImportReceipt,
   projectRecruitingCandidateReport,
@@ -175,7 +176,7 @@ import {
   RecruitingSourceCheckError,
   staleRoleRevision,
 } from "./recruiting-errors.js";
-import { requestPresentationPeople } from "../search/recruiting-request-ownership.js";
+import { listRoom, requestPresentationPeople } from "../search/recruiting-request-ownership.js";
 import { recordFirstGrades, recordRecruitingVerdict } from "../candidates/recruiting-person-record.js";
 import type { RoleRequestFacts } from "../search/recruiting-request-progress.js";
 import { requestPeople } from "../search/recruiting-request-count.js";
@@ -7779,7 +7780,7 @@ export async function saveRecruitingCalibrationRound<P>(
   });
   if (current?.status === "completed") return current.result;
   const planned = await planCalibrationRound(prisma, actor, trusted.runId, input);
-  const prepared = await prepare(planned);
+  const prepared = planned.candidateKeys.length ? { value: await prepare(planned) } : null;
   let continuation: (Actor & { roleId: string; threadId: string; botId: string; round: number }) | undefined;
   const saved = await prisma.$transaction(async (tx) => {
     const { run, thread } = await lockLiveRecruitingRun(tx, actor, trusted.runId, false);
@@ -7801,59 +7802,63 @@ export async function saveRecruitingCalibrationRound<P>(
     )
       throw new IsolationError();
     if (saving.status === "completed") return saving.result;
-    // A run paused on the recruiter's card is live: the system posts people found beyond the
-    // target under it (round AZ 12-11).
     if (!["running", "waiting_input", "waiting_takeover"].includes(run.status)) throw new IsolationError();
     if (saving.status !== "executing" || thread.activeRecruitingRoleId !== planned.roleId)
       throw new IsolationError();
     const role = await requireRole(tx, actor, planned.roleId, true, thread);
     if (role.revision !== input.expectedRoleRevision) throw new RecruitingConflictError();
-    const keys = planned.candidateKeys;
-    const alreadyShown = await tx.recruitingCalibrationRound.findFirst({
-      where: { roleId: role.id, candidateKeys: { hasSome: [...keys] } },
-      select: { round: true },
-    });
-    if (alreadyShown)
-      throw new RecruitingCalibrationRoundError(
-        `Candidates already published in round ${alreadyShown.round} cannot be shown in a new calibration round.`,
-      );
-    const previous = await tx.recruitingCalibrationRound.findFirst({
-      where: { roleId: role.id },
-      orderBy: { round: "desc" },
-      select: { round: true },
-    });
-    // Another round landed while this one was built: its number and file name are stale.
-    if ((previous?.round ?? 0) + 1 !== planned.round) throw new RecruitingConflictError();
-    const round = await tx.recruitingCalibrationRound.create({
-      data: {
-        roleId: role.id,
-        round: planned.round,
-        candidateKeys: [...keys],
-        effectId: saving.id,
-        ownerBotId: run.botId,
-      },
-    });
-    const recorded = {
-      roleId: role.id,
-      round: round.round,
-      candidateKeys: round.candidateKeys,
-    };
-    const result = {
-      status: "saved",
-      ...recorded,
-      ...(await publish(tx, planned, prepared)),
-    };
-    if (input.requestId) {
-      await settlePublishedTerminal(tx, {
-        roleId: role.id,
-        spaceId: actor.spaceId,
-        requestId: input.requestId,
-        threadId: thread.id,
-        messageId: result.shownToRecruiter.messageId,
-        effectId: saving.id,
-        candidateKeys: keys,
+    let result;
+    if (!prepared) {
+      result = { status: "results_only", roleId: role.id };
+    } else {
+      const keys = planned.candidateKeys;
+      const alreadyShown = await tx.recruitingCalibrationRound.findFirst({
+        where: { roleId: role.id, candidateKeys: { hasSome: [...keys] } },
+        select: { round: true },
       });
-      continuation = { ...actor, roleId: role.id, threadId: thread.id, botId: run.botId, round: round.round };
+      if (alreadyShown)
+        throw new RecruitingCalibrationRoundError(
+          `Candidates already published in round ${alreadyShown.round} cannot be shown in a new calibration round.`,
+        );
+      const previous = await tx.recruitingCalibrationRound.findFirst({
+        where: { roleId: role.id },
+        orderBy: { round: "desc" },
+        select: { round: true, approvedAt: true },
+      });
+      // Another round landed while this one was built: its number and file name are stale.
+      if ((previous?.round ?? 0) + 1 !== planned.round) throw new RecruitingConflictError();
+      if (isAutomationRunTrigger(run.trigger) && previous?.approvedAt) throw new RecruitingConflictError();
+      const round = await tx.recruitingCalibrationRound.create({
+        data: {
+          roleId: role.id,
+          round: planned.round,
+          candidateKeys: [...keys],
+          effectId: saving.id,
+          ownerBotId: run.botId,
+        },
+      });
+      const recorded = {
+        roleId: role.id,
+        round: round.round,
+        candidateKeys: round.candidateKeys,
+      };
+      result = {
+        status: "saved",
+        ...recorded,
+        ...(await publish(tx, planned, prepared.value)),
+      };
+      if (input.requestId) {
+        await settlePublishedTerminal(tx, {
+          roleId: role.id,
+          spaceId: actor.spaceId,
+          requestId: input.requestId,
+          threadId: thread.id,
+          messageId: result.shownToRecruiter.messageId,
+          effectId: saving.id,
+          candidateKeys: keys,
+        });
+        continuation = { ...actor, roleId: role.id, threadId: thread.id, botId: run.botId, round: round.round };
+      }
     }
     const completed = await tx.externalEffect.updateMany({
       where: {
@@ -7914,13 +7919,18 @@ async function planCalibrationRound(
     actor,
     await tx.run.findFirst({
       where: { id: runId, spaceId: actor.spaceId, userId: actor.userId },
-      select: { spaceId: true, userId: true, threadId: true },
+      select: { spaceId: true, userId: true, threadId: true, trigger: true },
     }),
   );
   const thread = await requireThread(tx, actor, run.threadId);
   if (!thread.activeRecruitingRoleId) throw new IsolationError();
   const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, false, thread);
   if (role.revision !== input.expectedRoleRevision) throw new RecruitingConflictError();
+  const previous = await tx.recruitingCalibrationRound.findFirst({
+    where: { roleId: role.id },
+    orderBy: { round: "desc" },
+    select: { round: true },
+  });
   const facts = (
     await roleRequestFacts(tx, actor, [role.id], input.candidateKeys)
   ).get(role.id);
@@ -7995,15 +8005,13 @@ async function planCalibrationRound(
     throw new RecruitingCalibrationRoundError(
       `Candidates already published in round ${alreadyShown.round} cannot be shown in a new calibration round.`,
     );
-  const previous = await tx.recruitingCalibrationRound.findFirst({
-    where: { roleId: role.id },
-    orderBy: { round: "desc" },
-    select: { round: true },
-  });
+  // Automatic turns fill the review sample only. Subsequent batches are already in Results.
+  const automatic = isAutomationRunTrigger(run.trigger);
+  const room = automatic ? (calibrating ? listRoom(facts) : 0) : keys.length;
   return {
     roleId: role.id,
     round: (previous?.round ?? 0) + 1,
-    candidateKeys: [...keys],
+    candidateKeys: keys.slice(0, room),
     roleTitle: role.title,
     calibrationSample: calibrating,
     qualifications: facts.candidates,
