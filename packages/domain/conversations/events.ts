@@ -1201,8 +1201,10 @@ export async function commitAnswerRunInput(
       ...(answerMessageId ? { messageId: answerMessageId } : {}),
       payload: {
         ...cardResult,
+        // Test copies show their own recipients on the card, outside the candidate mail list.
         ...(approvalAsk && answerText === "deny" && !answerMessageId &&
-          approvedMailRecipients(approvalEffect!.result, approvalEffect!.request).length > 0
+          (pendingAsk.reviewedEmails?.some((email) => email.to.length > 0) ||
+            approvedMailRecipients(approvalEffect!.result, approvalEffect!.request).length > 0)
           ? { cancellationShownOnCard: true } : {}),
         ...(pendingAsk.toolCallId ? { toolCallId: pendingAsk.toolCallId } : {}),
         runId: input.runId,

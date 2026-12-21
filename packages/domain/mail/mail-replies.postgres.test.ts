@@ -858,6 +858,7 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     const card = async (record: typeof f, args: Prisma.InputJsonValue = request) => {
       await prisma.message.update({ where: { id: record.message.id }, data: { blocks: [{
         kind: "ask", text: "Send test?", approvalEffectId: record.effect.id, toolCallId: "test",
+        reviewedEmails: emails.map(({ step, subject, html }) => ({ from, to, step, subject, body: html })),
         status: "pending", actions: [{ id: "allow", label: "Send" }, { id: "deny", label: "Cancel" }],
       }] } });
       await prisma.externalEffect.update({ where: { id: record.effect.id }, data: { kind, request: args, result: {} } });
@@ -952,6 +953,10 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     const denied = await fixture(false, identity.botId, randomUUID());
     await card(denied, { to, test: request.test });
     expect(await answerRunInput(prisma, { ...denied.input, answer: "deny" })).toBeTruthy();
+    const decision = await prisma.sessionInput.findFirstOrThrow({
+      where: { kind: "cardAnswer", payload: { path: ["effectId"], equals: denied.effect.id } },
+    });
+    expect(decision.payload).toMatchObject({ approved: false, cancellationShownOnCard: true });
     expect(await read(recipient)).toMatchObject([{
       effectId: denied.effect.id, approved: false, testStatus: "denied", provider: null,
     }]);
