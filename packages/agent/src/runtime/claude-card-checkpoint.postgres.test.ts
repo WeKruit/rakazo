@@ -70,4 +70,19 @@ postgres("the card a Claude session waits on (PostgreSQL)", () => {
     );
     expect(await currentClaudeCard(prisma, key, null)).toMatchObject({ id: "paused-call" });
   });
+
+  it("distinguishes an unread follow-up written before the question from the answer after it", async () => {
+    await client.query(`
+      INSERT INTO messages (id, "threadId", seq, role, "botId", "runId", blocks)
+        VALUES ('second', 'thread', 3, 'bot', 'role', 'run', '[{"kind":"ask","toolCallId":"second-call"}]');
+      INSERT INTO messages (id, "threadId", seq, role, blocks) VALUES
+        ('earlier', 'thread', 2, 'user', '[]'), ('later', 'thread', 4, 'user', '[]'),
+        ('elsewhere', 'other', 2, 'user', '[]');
+      INSERT INTO session_inputs (id, "sessionId", seq, kind, "messageId", payload, trigger) VALUES
+        ('queued', 'session', 1, 'message', 'earlier', '{}', 'user'),
+        ('answer', 'session', 2, 'message', 'later', '{}', 'user'),
+        ('other', 'session', 3, 'message', 'elsewhere', '{}', 'user');
+    `);
+    expect(await currentClaudeCard(prisma, key, null)).toMatchObject({ beforeCard: ["queued"] });
+  });
 });

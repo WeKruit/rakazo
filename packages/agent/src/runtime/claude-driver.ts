@@ -1023,7 +1023,7 @@ async function runClaudeQuery(
               text: first.payload.text,
               // A suspended resume can publish another card before reading this message.
               // Its words predate that card and cannot answer it.
-              typed: first === runOriginal ? "before_card" : true,
+              typed: first === runOriginal || deferred.beforeCard?.includes(first.id) ? "before_card" : true,
               ...(first.messageId ? { messageId: first.messageId } : {}),
             };
       if (
@@ -1155,7 +1155,9 @@ async function runClaudeQuery(
         await saveReturn({ ...owed, runId: resumed.id });
       }
       await forwardedReturn(first, resumed.id);
-      if (!withdrawn && answer.typed === true && deferred.effectId && first.messageId) {
+      // A message older than the card cannot confirm it (adoptCardConfirmation refuses
+      // before_card); the offer only lets this run's end close the card its paused call left.
+      if (!withdrawn && answer.typed && deferred.effectId && first.messageId) {
         await offerCardConfirmation(db, key, {
           runId: resumed.id,
           messageId: first.messageId,

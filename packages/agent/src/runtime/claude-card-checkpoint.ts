@@ -5,6 +5,7 @@ export type ClaudeCardCheckpoint = {
   id: string;
   runId?: string;
   sourceMessageId?: string;
+  beforeCard?: string[];
   name?: string;
   effectId?: string;
   cursor?: string;
@@ -27,13 +28,14 @@ export async function currentClaudeCard(
       name: string | null;
       runId: string;
       sourceMessageId: string | null;
+      beforeCard: string[];
       cursor: string | null;
       assistantCursor: string | null;
       resumedCall: string | null;
     }[]
   >`
     WITH waiting_card AS (
-      SELECT n.id AS run_id, n."sourceMessageId", b->>'toolCallId' AS call, b->>'approvalEffectId' AS effect
+      SELECT n.id AS run_id, n."sourceMessageId", m.seq, b->>'toolCallId' AS call, b->>'approvalEffectId' AS effect
       FROM runs n JOIN messages m ON m."threadId"=n."threadId" AND m."runId"=n.id AND m.role='bot'
       CROSS JOIN LATERAL jsonb_array_elements(m.blocks) AS b
       WHERE n."threadId"=${key.threadId} AND n."botId"=${key.botId} AND n."spaceId"=${key.spaceId}
@@ -56,6 +58,9 @@ export async function currentClaudeCard(
       ORDER BY m.seq DESC LIMIT 1
     )
     SELECT w.call AS id, w.effect AS "effectId", w.run_id AS "runId", w."sourceMessageId",
+      ARRAY(SELECT pending.id FROM session_inputs pending JOIN messages msg ON msg.id=pending."messageId"
+        WHERE pending."sessionId"=${key.sessionId} AND pending."deliveredAt" IS NULL
+          AND pending.kind='message' AND msg."threadId"=${key.threadId} AND msg.seq<w.seq) AS "beforeCard",
       CASE WHEN i.kind='cardAnswer' THEN i.payload->>'toolCallId' END AS "resumedCall",
       native.name, native.uuid AS "assistantCursor",
       (SELECT a.body->>'uuid' FROM session_entries a WHERE a."sessionId"=${key.sessionId}
@@ -80,7 +85,7 @@ export async function currentClaudeCard(
     saved.cursor === cursor &&
     Boolean(saved.interruptedBeforeDeferral) === !card.cursor
   )
-    return { ...saved, sourceMessageId: card.sourceMessageId ?? saved.sourceMessageId };
+    return { ...saved, sourceMessageId: card.sourceMessageId ?? saved.sourceMessageId, beforeCard: card.beforeCard };
   const continued =
     saved &&
     (card.runId === saved.runId ||
@@ -91,6 +96,7 @@ export async function currentClaudeCard(
     name: card.name ?? undefined,
     runId: card.runId,
     sourceMessageId: card.sourceMessageId ?? undefined,
+    beforeCard: card.beforeCard,
     effectId: card.effectId ?? undefined,
     cursor,
     interruptedBeforeDeferral: !card.cursor,

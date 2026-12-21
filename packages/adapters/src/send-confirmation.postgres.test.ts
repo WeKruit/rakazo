@@ -408,6 +408,31 @@ describe.skipIf(skip)("send confirmation (Postgres)", () => {
     });
   });
 
+  it("a press on the card after a typed offer is not closed with the offered run", async () => {
+    const earlier = await typed();
+    const { effect, shown } = await card();
+    const offered = await run("running");
+    await offerCardConfirmation(p, lane, {
+      runId: offered.id,
+      effectIds: [effect.id],
+      messageId: earlier.id,
+    });
+    expect(
+      await answerRunInput(p, {
+        spaceId: id,
+        threadId: lane.threadId,
+        answeredByUserId: id,
+        runId: effect.runId,
+        messageId: shown.id,
+        answer: "allow",
+      }),
+    ).toBe(true);
+    expect(await closeUnusedCardConfirmations(p, lane, offered.id)).toBe(0);
+    expect(await p.externalEffect.findUnique({ where: { id: effect.id } })).toMatchObject({
+      status: "approved",
+    });
+  });
+
   it("a press that reached the run as words confirms only in that run", async () => {
     const { effect } = await card({ status: "approved" });
     const pressed = await run("running");

@@ -1536,6 +1536,45 @@ it("keeps a typed message pending when another card defers the resume before the
   expect(native.delivered.mock.calls.map((call) => call[2])).toContain(steer.id);
 });
 
+it("closes an approval card published before the SDK read the message, without that message answering it", async () => {
+  const { offerCardConfirmation } = await import("@rakazo/adapters/modules/send-confirmation");
+  vi.mocked(offerCardConfirmation).mockClear();
+  const steer = { ...human, messageId: "written-before-card", payload: { text: "Yes, send the first one" } };
+  // The resume of this message published the approval card before the SDK read the message.
+  const state = new Map<string, unknown>([["deferred", {
+    id: "send", name: "mcp__recruiting__mail__reply_to_email", runId: "earlier", effectId: "effect-b",
+    sourceMessageId: steer.messageId, interruptedBeforeDeferral: true,
+  }]]);
+  await worker([steer], async function* (_stop, next) {
+    expect(await next()).toBe(steer.id);
+    yield { type: "assistant", user_message_uuid: steer.id, uuid: "reply", message: { content: [] } };
+    yield success(steer.id);
+  }, state);
+  // The card's paused call returned unanswered. Its effect is offered to this run only so the run's
+  // end closes it; the confirmation refuses a message older than the card (before_card).
+  expect(offerCardConfirmation).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({
+    messageId: steer.messageId, effectIds: ["effect-b"],
+  }));
+  expect(recordTypedCardAnswers).not.toHaveBeenCalled();
+  // The paused call already returned: nothing keeps waiting on this card.
+  expect(state.get("deferred")).toBeFalsy();
+});
+
+it("delivers an unread follow-up independently when a different input opened the next question", async () => {
+  const steer = { ...human, messageId: "earlier", payload: { text: "Also check the second profile" } };
+  const state = new Map<string, unknown>([["waitingCard", {
+    id: "ask", name: "mcp__recruiting__ask_user", runId: "prior", cursor: "pause",
+    sourceMessageId: "opening-message", beforeCard: [steer.id],
+  }]]);
+  await worker([steer], async function* (_stop, next) {
+    yield success("prior");
+    expect(await next()).toBe(steer.id);
+    yield success(steer.id);
+  }, state);
+  expect(recordTypedCardAnswers).not.toHaveBeenCalled();
+  expect(native.delivered.mock.calls.map((call) => call[2])).toContain(steer.id);
+});
+
 it("dispatches a later approved reply in the same worker after the preceding card settled", async () => {
   const earlier = { ...human, messageId: "show-the-second-candidate" };
   const answer = {

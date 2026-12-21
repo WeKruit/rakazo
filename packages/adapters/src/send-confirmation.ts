@@ -363,8 +363,9 @@ export async function closeUnusedCardConfirmations(
     for (const effect of offered) {
       const offer = confirmationOffer(effect.result);
       if (!offer || offer.used) continue;
+      // A typed offer holds only a waiting card: a press that approved it since is the card's own.
       const updated = await tx.externalEffect.updateMany({
-        where: { id: effect.id, status: { in: ["intended", "approved"] } },
+        where: { id: effect.id, status: offer.press ? "approved" : "intended" },
         data: {
           status: "failed",
           result: {
