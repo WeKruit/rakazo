@@ -617,6 +617,11 @@ export async function executeRecruitingCandidatesTool(
           csv: clientHandoffCsv(handoff.items),
         };
       }
+      const preparing = {
+        operation: input.operation,
+        preparing: true,
+        status: "The Contacts index is still building. The list and count are not available yet.",
+      };
       if (input.export) {
         // The Contacts page's Export: every matching person, the page's columns (contactsCsv).
         const people = [];
@@ -628,6 +633,10 @@ export async function executeRecruitingCandidatesTool(
             cursor,
             limit: 100,
           });
+          if (next.preparing) {
+            succeeded = true;
+            return preparing;
+          }
           people.push(...next.items);
           cursor = next.nextCursor ?? undefined;
         } while (cursor && people.length < CONTACTS_EXPORT_MAX);
@@ -646,12 +655,12 @@ export async function executeRecruitingCandidatesTool(
         cursor: input.cursor,
         limit: Math.min(input.limit ?? 25, 50),
       });
-      itemCount = page.items.length;
       succeeded = true;
+      if (page.preparing) return preparing;
+      itemCount = page.items.length;
       return {
         operation: input.operation,
-        activitySource:
-          "Recorded provider sends and stored correspondence. An empty result means no matching recorded activity. The owning role can check current correspondence in its conversation.",
+        activitySource: "The email dates reflect recorded sends and stored correspondence only.",
         total: page.total,
         nextCursor: page.nextCursor,
         items: page.items.map((person) => ({

@@ -16,6 +16,7 @@ const db = vi.hoisted(() => ({
   workspace: vi.fn(),
   roleId: vi.fn(),
   today: vi.fn(),
+  contacts: vi.fn(),
   report: vi.fn(),
   material: vi.fn(),
   mailMaterials: vi.fn(),
@@ -29,7 +30,10 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("../../candidate-mail-materials.js", () => ({ readCandidateMailMaterials: db.mailMaterials }));
 const overview = vi.hoisted(() => ({ read: vi.fn() }));
-vi.mock("../roles/account.js", () => ({ readRecruitingAccountView: overview.read }));
+vi.mock("../roles/account.js", () => ({
+  readRecruitingAccountView: overview.read,
+  listRecruitingAccountContacts: db.contacts,
+}));
 const lookups = vi.hoisted(() => ({
   saved: vi.fn(async () => new Map()),
   searched: vi.fn(async () => new Map<string, Set<string>>()),
@@ -255,6 +259,23 @@ describe("native saved candidate reads", () => {
       async (...args: unknown[]) =>
         ((await db.workspace(...args)) as typeof workspace | null)?.role.id ?? null,
     );
+  });
+
+  it("distinguishes a Contacts index being built from an empty page or export", async () => {
+    const f = fixture();
+    const read = (exportFile = false) => executeRecruitingCandidatesTool(
+      f.deps, trusted, { operation: "contacts", export: exportFile }, context,
+    );
+    const empty = { items: [], total: 0, nextCursor: null };
+    db.contacts.mockResolvedValue({ ...empty, preparing: true });
+    for (const result of [await read(), await read(true)]) {
+      expect(result).toMatchObject({ operation: "contacts", preparing: true });
+      expect(result).not.toHaveProperty("total");
+      expect(result).not.toHaveProperty("csv");
+    }
+    db.contacts.mockResolvedValue(empty);
+    expect(await read()).toMatchObject({ ...empty, operation: "contacts" });
+    expect(await read(true)).toMatchObject({ exported: 0, csv: expect.any(String) });
   });
 
   it("reads Today in the active role and accepts a named role from the account", async () => {
