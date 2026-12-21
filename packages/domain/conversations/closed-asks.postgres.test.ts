@@ -1,3 +1,4 @@
+import { endVoiceCall } from "./card-blocks.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -125,4 +126,51 @@ postgres("held-open questions (PostgreSQL)", () => {
     expect((await blocks("later"))[0]).toMatchObject({ status: "expired" });
     expect(await heldOpenQuestions(prisma, "thread")).toEqual([]);
   });
+
+  it.each(["created", "updated"])(
+    "replays a failed call end with its marker %s",
+    async (action) => {
+      const callId = action;
+      const clientNonce = `call:${callId}:marker`;
+      const where = { threadId: key.threadId, clientNonce };
+      const initial = [{ kind: "voice_call", callId, title: "", farewell: "" }];
+      if (action === "updated") {
+        await prisma.message.create({
+          data: { ...where, role: "bot", blocks: initial, seq: 6 },
+        });
+      }
+      const run = { ...key, id: "run-1", trigger: "user" };
+      const title = "Call";
+      const farewell = "Goodbye";
+      const end = () => endVoiceCall(prisma, run, { callId, title, farewell });
+      await pool.query(
+        "ALTER TABLE pg_temp.events ADD CONSTRAINT fail_end CHECK (type <> 'thread.call.ended') NOT VALID",
+      );
+      try {
+        await expect(end()).rejects.toThrow(/fail_end/);
+      } finally {
+        await pool.query("ALTER TABLE pg_temp.events DROP CONSTRAINT fail_end");
+      }
+      const beforeRetry = await prisma.message.findFirst({ where });
+      const seqs = await end();
+      expect(await end()).toEqual([]);
+      const marker = await prisma.message.findFirstOrThrow({ where });
+      const events = await prisma.event.findMany({
+        where: { runId: run.id, payload: { path: ["callId"], equals: callId } },
+        orderBy: { seq: "asc" },
+      });
+      expect(seqs).toEqual(events.map((e) => e.seq));
+      expect(events.map((e) => e.type)).toEqual([`thread.message.${action}`, "thread.call.ended"]);
+      expect(beforeRetry?.blocks).toEqual(action === "updated" ? initial : undefined);
+      expect(events[1]?.payload).toMatchObject({
+        botId: key.botId,
+        threadId: key.threadId,
+        runId: run.id,
+        messageId: marker.id,
+        callId,
+        title,
+        farewell,
+      });
+    },
+  );
 });
