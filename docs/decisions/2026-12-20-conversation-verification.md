@@ -10,7 +10,29 @@ Local integration review on 2026-12-20. The unit of work is a recruiter request.
 | Reply sender is provisioning | Missing address on the verified sender error | The exact authorized address reaches the existing mailbox wait handler. No reply is sent by readiness. |
 | Two of fifteen people lack email | One missing address could stop the batch | 13 eligible, 2 named exclusions. Explicit selection of one stays one. Chromium checks passed at 390 and 1440 pixels. |
 | Recruiter interrupts, steers, or edits an answer | A mandatory reply format could force another question | Five local product cases passed with a scripted Messages server and real SDK, API, worker and PostgreSQL. |
+| Directory selection to shortlist | Batch lookup rejected a source-qualified directory key for a saved person | Resolve scoped identities as the page does. Verify single and batch writes, replay, removal, another role, and refresh on revision conflict. |
+| User changes direction mid-search | A parallel discovery continued after stop | Stop all current discoveries for the request. Keep unrelated rechecks and collected work independent. A preference edit preserves the target. |
+| Automatic results | Further batches could publish a chat roster each time | The role test fills 4 then 6 slots, replays eight further batches of 50 with no extra roster, and allows an explicit two-person subset. |
+| Candidate question | Resolving a card could be confused with sending mail | Today closes the answered ask. Inbox keeps the reply due until outbound mail is observed. Verify same-person notes in separate roles and lookup beyond 50 effects. |
+| Exclusions after drafting | An excluded person could remain in a preview | Recheck the audience at approval and dispatch. Local activation selected 12 of 16 and left six people on another role alone. Test messages leave a paused campaign paused. |
+| Inbox changes in two browser tabs | The notification trigger looked for the wrong column names | After migration, send, reply and second send refreshed both tabs at 390 and 1440 pixels. Matched person counts went 1/0, 1/1, 1/1. Unknown addresses cannot establish a distinct person's identity. |
 
-Repeat the search, quick search, closed question and run projection PostgreSQL suites with VERIFY_DATABASE=1 against an empty, migrated disposable database. These four suites passed 57/57. For the product checks use infra/acceptance/product-role-return.mjs with modes steer, decision, queued-stop, edit and withdraw in separate disposable databases and separate runtime directories. No production data or external mail is required.
+## Run locally
 
-Local results do not establish model behavior on unrecorded prompts, live mailbox delivery or deployment status. The release owner must verify the combined revision on Stage. Exercise a forwarded request, a second role in the same account, a delayed provider result, an approval cancellation and the resulting Emails list.
+- Use Node 24 and the pinned pnpm with a clean checkout. Run `pnpm check:catalogs` to compare the registered tool contracts and the skill files with the generated artifacts. Tool availability also depends on the session, role and connections. Exercise actual connector catalogs for each account route.
+- Run the PostgreSQL suites with `VERIFY_DATABASE=1` on disposable migrated databases. Give each parallel suite its own database and runtime directory. The local review ran 20 files, including role, search, shortlist, contact, send confirmation, inbox, replay and selective stop tests. The inbox trigger needs migration `20261220220000_recruiting_inbox_change_signal`.
+- Use an isolated local PostgreSQL server with database creation rights and the product runner. The 17 cases ran with four workers, local API, real worker, Claude SDK and a scripted local Messages endpoint. Restart points include before submitting, before answering, and after publishing before acknowledgment. The journal must link the answer to the consumed request. A later private message must stay private.
+
+```sh
+pnpm test:local -- --cases crash,receiver,published,instructions,personal-skills,new-hiring-brief,duplicate,uncertain,refuse,edit,withdraw,stop,adjacent,steer,decision,queued-stop,double --workers 4
+```
+
+## Provider checks
+
+The [Exa run lifecycle](https://exa.ai/docs/reference/agent-api/create-a-run) and [concurrency guidance](https://exa.ai/docs/agent/best-practices) inform the continuation and dispatch tests. Only a completed, owned run can be continued. With a synthetic one-second delay on saved-profile grading, the first fresh save moved from 1,111 to 155 ms and the first grade from 1,149 to 199 ms. Quick completion was 1,192 vs 1,144 ms. This measures overlap on injected data. Model time, browser rendering and live search time remain unmeasured.
+
+Use [Instantly test mail](https://developer.instantly.ai/api-reference/email/send-a-test-email) for previews and the [original email identity](https://developer.instantly.ai/api-reference/email/reply-to-an-email) for replies. Compare [ContactOut](https://api.contactout.com/), [LeadMagic](https://leadmagic.io/docs/api-reference/personal-email-finder) and [FullEnrich](https://docs.fullenrich.com/api/v1/contact/enrich/bulk/get) fixtures against the provider status, address, credit and job fields. Keep unknown outcomes separate from confirmed misses. These checks used simulated responses.
+
+## Stage acceptance
+
+The release owner should verify the exact combined revision, migration and runtime versions first. Use isolated internal accounts and recipients. Exercise varied requests and unseen paraphrases with a live model, covering vague instructions, source URLs and images, steering, independent subtasks, role handoff and recovery after restart. Verify the requested final state from both chat and the page after each action. Measure time to first response, first visible graded person and final result separately. Check that an answered question and a sent reply each have their own receipts. Any cross-role leak, unapproved send, duplicate charge, lost instruction or stale shortlist blocks release. Local results cannot establish live model quality or supplier delivery.

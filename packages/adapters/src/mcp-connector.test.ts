@@ -14,7 +14,6 @@ import { loadGroupContext } from "./group-handoff.js";
 import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 import {
   allowlistDrift,
-  CONNECTION_REFUSED_TTL_MS,
   DISCOVERY_CACHE_TTL_MS,
   DISCOVERY_FAILURE_TTL_MS,
   DISCOVERY_REFRESH_OPERATION,
@@ -2835,7 +2834,7 @@ describe("MCP connector session cache", () => {
           expect(names).toEqual(["mcp__demo__ensure_role_campaign", "mcp__demo__get_weather"]);
         }
         // It is never permanent: after the window the connection is offered and called again.
-        vi.useFakeTimers({ now: Date.now() + CONNECTION_REFUSED_TTL_MS + 1, toFake: ["Date"] });
+        vi.useFakeTimers({ now: Date.now() + DISCOVERY_CACHE_TTL_MS + 1, toFake: ["Date"] });
         expect((await connector.discoverTools(context as never)).map((t) => t.name)).toContain(
           "mcp__mail__create_draft",
         );

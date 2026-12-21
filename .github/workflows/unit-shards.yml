@@ -52,4 +52,6 @@ jobs:
       - run: pnpm db:generate
         env:
           DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+      - if: matrix.shard == 1
+        run: pnpm check:catalogs
       - run: pnpm exec vitest run packages apps/api apps/worker apps/web --shard=${{ matrix.shard }}/6

@@ -855,7 +855,7 @@ export const DISCOVERY_CACHE_TTL_MS = 10 * 60_000;
  */
 export const DISCOVERY_FAILURE_TTL_MS = 30_000;
 /** A server that refused the credential stays skipped until the window ends or a reconnect. */
-export const CONNECTION_REFUSED_TTL_MS = DISCOVERY_CACHE_TTL_MS;
+const CONNECTION_REFUSED_TTL_MS = DISCOVERY_CACHE_TTL_MS;
 /** Discovery with this operation id lists every server again, refreshing the cache for runs. */
 export const DISCOVERY_REFRESH_OPERATION = "discovery.prewarm";
 /** How long a background re-list of an old tool list may take. */
