@@ -19,8 +19,7 @@ import {
 } from "../../recruiting-agent-run-wait.js";
 import { isPeopleSearchEndpoint, linkedinPersonKey } from "../candidates/profiles.js";
 import type { CriterionVerdict, TextJudge } from "../judge/judge.js";
-import type { PoolPerson } from "./account-pool.js";
-import { poolPeople } from "./account-pool.js";
+import { startPoolPeople } from "./account-pool.js";
 import { roleExclusionSource } from "./source-exclusions.js";
 import { saveReturnedPeopleReceipt } from "./terminal-collection.js";
 
@@ -272,14 +271,14 @@ export async function runQuickPeopleSearch(
   const freshWanted = Math.min(QUICK_FRESH_MAX, wanted);
   const [pool, found] = await Promise.all([
     criteria && questions.length
-      ? poolPeople(
+      ? startPoolPeople(
           deps,
           { query, excluded, limit: wanted, judge: { criteria }, questions: [...questions, ...preferred] },
         ).catch((error: unknown) => {
           log.warn("recruiting.quick_search.pool_failed", { ...payload, error: String(error) });
-          return { people: [] as PoolPerson[], costUsd: 0 };
+          return { people: [], costUsd: 0 };
         })
-      : { people: [] as PoolPerson[], costUsd: 0 },
+      : { people: [], costUsd: 0 },
     searchPeople(query, objective, Math.min(100, freshWanted + excluded.size), deps).catch((error: unknown) => {
       log.warn("recruiting.quick_search.failed", { ...payload, error: String(error) });
       return undefined;
@@ -300,11 +299,12 @@ export async function runQuickPeopleSearch(
 
   // A pause during the search call saves nothing new (round X 12-10: a pause landed while the
   // call ran and 4 people were added after "paused").
-  const request = await deps.prisma.recruitingSearchRequest.findFirst({
-    where: { roleId: scope.roleId, sourceMessageId: binding.requestId },
+  const requestId = binding.requestId;
+  const readRequest = () => deps.prisma.recruitingSearchRequest.findFirst({
+    where: { roleId: scope.roleId, sourceMessageId: requestId },
     select: { stoppedAt: true },
   });
-  if (request?.stoppedAt)
+  if ((await readRequest())?.stoppedAt)
     return log.info("recruiting.quick_search.skipped", { ...payload, reason: "request stopped" });
   const saveScope = {
     run: { ...run, botId: run.botId },
@@ -339,7 +339,11 @@ export async function runQuickPeopleSearch(
     Number.POSITIVE_INFINITY,
   );
   const floor = TIER_RANK.Promising * 1_000;
-  const reused = pool.people
+  // Only ranking needs the pool verdicts. Fresh profiles and their grades can stream meanwhile.
+  const offered = await Promise.all(pool.people);
+  if (offered.length && (await readRequest())?.stoppedAt)
+    return log.info("recruiting.quick_search.skipped", { ...payload, reason: "request stopped" });
+  const reused = offered
     .filter((person) => !freshKeys.has(person.key))
     .map((person) => ({ person, rank: rankOf(person.answer, person.url) }))
     .filter(
@@ -377,7 +381,6 @@ export async function runQuickPeopleSearch(
   });
   if (!rows.some((row) => !row.alreadyInPool)) return;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
-  const requestId = binding.requestId;
   const sessionId = await deps.prisma.$transaction(async (tx) => {
     const facts = (await roleRequestFacts(tx, scope, [scope.roleId])).get(scope.roleId);
     if (!facts || facts.progress.requestId !== requestId || facts.progress.stopped) return null;

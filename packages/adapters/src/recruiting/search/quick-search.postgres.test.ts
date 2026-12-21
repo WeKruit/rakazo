@@ -463,8 +463,11 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
         costDollars: { total: 0.01 },
       });
     });
+    let releasePool!: () => void;
+    const poolGate = new Promise<void>((resolve) => { releasePool = resolve; });
     const criteria = vi.fn(async (state: Record<string, unknown>, questions: readonly { id: string }[]) => {
       const profile = String(state.profile);
+      if (!profile.includes("2019")) await poolGate;
       const answers = new Map<string, CriterionVerdict>([["k8s", profile.includes("Kubernetes")
         ? { level: "strong", confidence: 0.9, against: 0, evidence: "Kubernetes in production" }
         : { level: "silent", confidence: 0.8, against: 0 }]]);
@@ -474,7 +477,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
           : { level: "opposite", confidence: 0.8, against: 1, evidence: "a game studio" });
       return answers;
     });
-    await runQuickPeopleSearch(
+    const searchJob = runQuickPeopleSearch(
       {
         prisma, artifacts: new LocalArtifactStore(dir), events: { wakeSessions: vi.fn(async () => undefined) },
         judge: { resolve: async () => ({ criteria }) },
@@ -482,6 +485,16 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
       },
       { threadId: thread.id, botId, creationEffectId: creation.id },
     );
+    // A slow pool verdict must not hold back a fresh profile or its grade.
+    try {
+      await vi.waitFor(async () => {
+        const grades = await recruiting.readOriginalExaGrades(prisma, roleId);
+        expect(grades.get("linkedin:/in/new")).toMatchObject({ grade: "Strong" });
+      }, { interval: 25, timeout: 3000 });
+    } finally {
+      releasePool();
+      await searchJob;
+    }
     // The pool's matching profiles were offered and re-read, whichever account found them; the paid
     // search was asked for the people still missing (plus the people it must skip).
     const contents = bodies.filter((b) => String(b.url).endsWith("/contents"));

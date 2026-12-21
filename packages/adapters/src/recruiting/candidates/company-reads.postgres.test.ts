@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@rakazo/db";
 import { createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { poolPeople } from "../search/account-pool.js";
+import { startPoolPeople } from "../search/account-pool.js";
 import { readNewCompanies } from "./company-reads.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -117,7 +117,7 @@ describePostgres("company reads (PostgreSQL)", () => {
         }),
       );
       const criteria = vi.fn(async () => new Map());
-      const found = await poolPeople(
+      const found = await startPoolPeople(
         { prisma, fetch: fetch as unknown as typeof globalThis.fetch, apiKey: "offline-test" },
         {
           query: "card payments",
@@ -127,7 +127,7 @@ describePostgres("company reads (PostgreSQL)", () => {
           questions: [{ id: "pay", statement: "Worked in payments" }],
         },
       );
-      expect(found.people.map((person) => person.key)).toEqual(["linkedin:/in/rae"]);
+      expect((await Promise.all(found.people)).map((person) => person.key)).toEqual(["linkedin:/in/rae"]);
       expect(criteria).toHaveBeenCalledWith(
         {
           profile:

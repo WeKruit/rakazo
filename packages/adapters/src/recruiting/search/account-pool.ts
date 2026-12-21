@@ -13,14 +13,11 @@ export type PoolPerson = {
 };
 
 /**
- * People already in our internal pool (found by any account, recruiter 2026-12-13/14: people
- * already searched must be reused; the pool is ours and never shown as such), offered to a new
- * search before it pays for new ones. Pool profiles are matched by the search's own words, each match's full profile is read again (a
- * contents read, a fraction of a search) and the judge grades it against this role's hard
- * requirements: a first grade for this role (P2, P3). The caller saves them through the same path
- * as quick-search people and pays for a search only for what is still missing.
+ * Re-read matching pool profiles and start one full-profile judgment per person for this role.
+ * Return the contents cost immediately so the caller can record it with the search receipt
+ * and save fresh profiles while those judgments run.
  */
-export async function poolPeople(
+export async function startPoolPeople(
   deps: { prisma: PrismaClient; fetch?: typeof fetch; apiKey?: string },
   input: {
     query: string;
@@ -29,7 +26,7 @@ export async function poolPeople(
     judge: { criteria: NonNullable<TextJudge["criteria"]> };
     questions: { id: string; statement: string }[];
   },
-): Promise<{ people: PoolPerson[]; costUsd: number }> {
+): Promise<{ people: Promise<PoolPerson>[]; costUsd: number }> {
   const keys = await poolPersonKeys(
     deps.prisma,
     input.query,
@@ -48,18 +45,16 @@ export async function poolPeople(
     const key = linkedinPersonKey(item.url);
     if (key && typeof item.text === "string" && item.text.trim()) byKey.set(key, item);
   }
-  const people = await Promise.all(
-    keys.flatMap((key) => {
-      const item = byKey.get(key);
-      if (!item || input.excluded.has(key)) return [];
-      return [
-        input.judge
-          .criteria({ profile: withOrganizations(item.text as string, organizations.get(key)) }, input.questions)
-          .catch(() => undefined)
-          .then((answer) => ({ item, key, url: String(item.url), answer })),
-      ];
-    }),
-  );
+  const people = keys.flatMap((key) => {
+    const item = byKey.get(key);
+    if (!item || input.excluded.has(key)) return [];
+    return [
+      input.judge
+        .criteria({ profile: withOrganizations(item.text as string, organizations.get(key)) }, input.questions)
+        .catch(() => undefined)
+        .then((answer) => ({ item, key, url: String(item.url), answer })),
+    ];
+  });
   return { people, costUsd };
 }
 
