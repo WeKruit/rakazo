@@ -19,6 +19,8 @@ import {
   toolReadsExternalText,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
+  isSenderIdentityTool,
+  senderIdentityChange,
   UNATTENDED_MEMORY_WRITE_REFUSAL,
   unattendedMemoryWrite,
   unattendedTriggerToolRequiresApproval,
@@ -52,10 +54,21 @@ describe("internalMcpWriteEndpoint", () => {
     );
     expect(toolRequiresApproval("delegate_work", false)).toBe(false);
   });
-  it("does not open a send card to choose a sending address", () => {
+  it("confirms creating or selecting a sending address, never reading or proposing one", () => {
     const route = { connectorId: "mcp", toolName: "native_instantly_ensure_sender" };
-    for (const operation of ["read", "propose", "confirm", "select"])
+    for (const operation of ["read", "propose"])
       expect(toolRequiresExplicitApproval("renamed", route, { operation })).toBe(false);
+    for (const operation of ["confirm", "select"])
+      expect(toolRequiresExplicitApproval("renamed", route, { operation })).toBe(true);
+  });
+  it("names a sender identity change in one place, apart from sending", () => {
+    const route = { connectorId: "mcp", toolName: "native_instantly_ensure_sender" };
+    expect(isSenderIdentityTool(route)).toBe(true);
+    expect(isSenderIdentityTool({ connectorId: "composio", toolName: route.toolName })).toBe(false);
+    expect(isSenderIdentityTool({ connectorId: "mcp", toolName: "native_instantly_activate_campaign" })).toBe(false);
+    for (const operation of ["read", "propose"]) expect(senderIdentityChange(route, { operation })).toBe(false);
+    for (const operation of ["confirm", "select"]) expect(senderIdentityChange(route, { operation })).toBe(true);
+    expect(senderIdentityChange({ connectorId: "mcp", toolName: "native_instantly_activate_campaign" }, { operation: "select" })).toBe(false);
   });
   it("treats Instantly writes that never send as internal, and keeps activation confirmed", () => {
     for (const name of [

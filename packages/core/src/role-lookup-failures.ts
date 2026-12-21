@@ -9,6 +9,11 @@ export const EMAIL_LOOKUP_FAILURES = {
     nextStep:
       "Report the unchecked count and next month's reset, and continue with addresses already held.",
   },
+  not_configured: {
+    code: "not_configured",
+    nextStep:
+      "Ask the platform administrator to check email lookup setup and assignment. Continue with addresses already held.",
+  },
   unconfirmed: {
     code: "unconfirmed",
     nextStep: "Check the original lookup receipt before another lookup.",
@@ -59,12 +64,11 @@ export function classifyEmailLookupError(error: unknown): EmailLookupFailure | u
     const failure = emailLookupFailure(code);
     if (text === failure.message || text === failure.nextStep) return failure;
   }
-  const asksForCustomerKey =
-    text.includes("request_connection") &&
-    (text.includes("CONTACTOUT") ||
-      text.includes("LEADMAGIC") ||
-      text.includes("ContactOut") ||
-      text.includes("LeadMagic"));
-  if (asksForCustomerKey) return emailLookupFailure("unconfirmed");
+  if (
+    text === "Contact enrichment is not configured on this server" ||
+    (error.name === "IsolationError" && text === "MCP tool is not assigned to this bot") ||
+    /(?:^|[.;:]\s+)call request_connection\b/i.test(text)
+  )
+    return emailLookupFailure("not_configured");
   return undefined;
 }

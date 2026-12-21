@@ -29,9 +29,17 @@ describe("email lookup failures", () => {
     const failure = classifyEmailLookupError(
       new Error("ContactOut is missing. Call request_connection with CONTACTOUT_API_KEY."),
     );
-    expect(failure?.code).toBe("unconfirmed");
+    expect(failure?.code).toBe("not_configured");
+    expect(failure?.nextStep).toContain("platform administrator");
+    expect(failure?.message).not.toContain("receipt");
     expect(failure?.message).not.toContain("request_connection");
     expect(failure?.message).not.toContain("CONTACTOUT");
+  });
+
+  it("leaves unrelated diagnostics and stale assignments intact", () => {
+    expect(classifyEmailLookupError(new Error("ContactOut response has an invalid request_connection field"))).toBeUndefined();
+    expect(classifyEmailLookupError(new Error("Invalid input. Do not call request_connection."))).toBeUndefined();
+    expect(classifyEmailLookupError(new Error("MCP server changed; rediscover the tool before trying again"))).toBeUndefined();
   });
 
   it("keeps an aborted lookup unconfirmed", () => {

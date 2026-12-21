@@ -2,6 +2,7 @@ import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/
 import {
   GMAIL_MCP_ENDPOINT,
   GOOGLE_CALENDAR_ENDPOINT,
+  isSenderIdentityTool,
   PLACEHOLDER_NOTE,
   unfilledPlaceholder,
 } from "@rakazo/core";
@@ -49,7 +50,6 @@ import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
  */
 
 const ACTIVATE = "native_instantly_activate_campaign";
-const SENDER = "native_instantly_ensure_sender";
 const TEST_EMAIL = "native_instantly_send_test_email";
 const GUEST_EMAIL = "native_instantly_email_interview_guests";
 const CHANGE_EMAILS = "native_instantly_change_role_emails";
@@ -192,7 +192,7 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
     return guestEmailCard({ ...input, route: { ...route, resourceId: route.resourceId } });
   if (route.toolName === CHANGE_EMAILS && route.resourceId)
     return changeEmailsCard({ ...input, route: { ...route, resourceId: route.resourceId } });
-  if (route.toolName === SENDER) {
+  if (isSenderIdentityTool(route)) {
     const instantlySender = await senderApprovalDisplay(input.prisma, input.context, args);
     return instantlySender ? { request: args, display: { instantlySender } } : undefined;
   }

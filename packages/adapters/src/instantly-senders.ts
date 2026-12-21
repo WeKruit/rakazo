@@ -6,6 +6,7 @@ import {
   boundDirectApprovalDetails,
   catalogApprovalDetails,
   GMAIL_MCP_ENDPOINT,
+  senderIdentityChange,
   userConnectionAt,
 } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
@@ -371,10 +372,10 @@ async function requireSenderApproval(
   const route = direct?.route ?? catalog?.route;
   const savedArgs = direct?.args ?? catalog?.args.arguments;
   if (
-    route?.connectorId !== "mcp" ||
+    !route ||
+    !senderIdentityChange(route, savedArgs as Record<string, unknown> | undefined) ||
     route.resourceId !== serverId ||
     route.resourceRevision !== source.revision ||
-    route.toolName !== "native_instantly_ensure_sender" ||
     stableJsonValue(savedArgs) !== stableJsonValue(args)
   )
     throw new IsolationError();

@@ -3721,6 +3721,45 @@ describe("deployment contact enrichment", () => {
     endpoint: "https://mcp.fullenrich.com/mcp",
   };
 
+  it.each(["unassigned", "unconfigured", "request_connection diagnostic"])(
+    "reports contact lookup setup before any provider call (%s)",
+    async (cause) => {
+      vi.stubEnv("FULLENRICH_API_KEY", "");
+      const fetch = vi.fn();
+      const diagnostic = "Invalid request_connection field in lookup metadata";
+      const findFirst = cause === "request_connection diagnostic"
+        ? vi.fn().mockRejectedValue(new Error(diagnostic))
+        : vi.fn().mockResolvedValue(cause === "unassigned" ? null : {
+            ...ASSIGNMENT, server: { ...SERVER, endpoint: saved.endpoint },
+          });
+      const connector = new McpConnector({
+        botMcpServer: { findFirst },
+        $queryRaw: vi.fn(async (query) =>
+          JSON.stringify(query).includes("rakazo_account_plan") ? [UNLIMITED_PLAN] : [],
+        ),
+        recruitingCandidateOccurrence: { findMany: vi.fn().mockResolvedValue([]) },
+      } as never, {} as never, { network: { ...TEST_NETWORK, fetch } });
+      try {
+        const events = [];
+        for await (const event of connector.execute({
+          tool: "mcp__contacts__find_emails",
+          executionId: "lookup",
+          route: { connectorId: "mcp", resourceId: SERVER.id, resourceRevision: SERVER.revision, toolName: "native_find_emails" },
+          args: { people: [{ name: "Test", linkedin_url: "https://www.linkedin.com/in/test" }] },
+        }, { ...context, botId: ASSIGNMENT.botId } as never)) events.push(event);
+        expect(fetch).not.toHaveBeenCalled();
+        if (cause === "request_connection diagnostic") {
+          expect(events).toEqual([{ type: "error", message: "Contact lookup failed. " + diagnostic }]);
+        } else {
+          expect(events).toMatchObject([{ type: "error", code: "not_configured", nextStep: expect.stringContaining("platform administrator") }]);
+          expect(JSON.stringify(events)).not.toMatch(/request_connection|receipt|API_KEY/);
+        }
+      } finally {
+        await connector.close();
+      }
+    },
+  );
+
   it("uses the product's key even for an account holding an old or undecryptable saved key", async () => {
     vi.stubEnv("FULLENRICH_API_KEY", "platform-enrich-key");
     const findFirst = vi.fn();

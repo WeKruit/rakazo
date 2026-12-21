@@ -30,7 +30,6 @@ import {
   GOOGLE_CALENDAR_ENDPOINT,
   GOOGLE_CALENDAR_SCHEDULING_TOOLS,
   classifyEmailLookupError,
-  emailLookupFailure,
   emailLookupNotices,
   platformToolGroup,
   recruitingBotKey,
@@ -2661,13 +2660,7 @@ export class McpConnector implements ConnectorProvider {
             : error instanceof Error
               ? ` ${sanitizeConnectorError(error, redactions)}`
               : " Check the current assigned connection and continue with the addresses already held.";
-      const message = `Contact lookup failed.${detail}`;
-      if (message.includes("request_connection")) {
-        const failure = emailLookupFailure("unconfirmed");
-        yield { type: "error", message: failure.message, code: failure.code, nextStep: failure.nextStep };
-        return;
-      }
-      yield { type: "error", message };
+      yield { type: "error", message: `Contact lookup failed.${detail}` };
     } finally {
       await safeFetch.close().catch(() => undefined);
     }

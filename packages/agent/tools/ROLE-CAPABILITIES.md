@@ -41,6 +41,7 @@ Receipt: When a lookup is still running or unconfirmed, read the original job be
 Card: No card. Finding an address is not an outside send.
 - no_role: Open the saved role or pass the selected people.
 - over_monthly_limit: Report the unchecked count and next month's reset, and continue with addresses already held.
+- not_configured: Ask the platform administrator to check email lookup setup and assignment. Continue with addresses already held.
 - unconfirmed: Check the original lookup receipt before another lookup.
 
 ## email_sending
@@ -49,6 +50,6 @@ Exposed: mail__ensure_sender, mail__get_campaign, mail__activate_campaign, mail_
 Self-fill: Use the role selection, the saved draft, the chosen sender, and reply_to_uuid from the latest message in that thread.
 Partial: Keep approval for unchanged recipients and resume only the confirmed unsent remainder.
 Receipt: After a confirmation, a partial result, or a restart, read read_send_receipts for each recipient.
-Card: Show a card only for an outside send of recipient, content, and time. Reads and drafts do not open one.
+Card: Show a card for an outside send of recipient, content, and time, and for creating or selecting a sender. Reads, proposals, and drafts do not open one.
 - preview_failed: Reread the role selection, saved draft, and sender, and correct only those inputs.
 - unconfirmed_delivery: Read the send receipt for that recipient before sending again.

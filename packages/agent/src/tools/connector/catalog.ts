@@ -41,7 +41,9 @@ import {
   GOOGLE_CALENDAR_ENDPOINT,
   GOOGLE_CALENDAR_READ_TOOLS,
   internalMcpWriteEndpoint,
+  isSenderIdentityTool,
   platformToolGroup,
+  senderIdentityChange,
   toolRequiresExplicitApproval,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -188,10 +190,12 @@ export function connectorToolEffect(tool: ConnectorTool, endpoint?: string | nul
   if (route?.connectorId === "mcp" && official) {
     const internal = internalMcpWriteEndpoint(route.toolName);
     // Choosing a sending address is confirmed on its card (toolRequiresExplicitApproval).
-    if (internal === official) return "internal";
+    if (internal === official && !isSenderIdentityTool(route)) return "internal";
   }
   if (toolRequiresExplicitApproval(tool.name, route, undefined, endpoint ?? undefined))
     return "send";
+  // Its read and propose run without a card (sendDefinition confirms); confirm and select do not.
+  if (isSenderIdentityTool(route)) return "send";
   return connectorToolRequiresApproval(tool.name, tool.readOnly) ||
     connectorToolRequiresApproval(operation, tool.readOnly)
     ? "send"
@@ -403,16 +407,15 @@ function sendDefinition(
   exposedName: string,
   endpoint?: string,
 ): SendToolDefinition {
-  // Choosing a sending address is an internal mail write on the product mail service.
-  // A card remains only for an outside send. A foreign endpoint still confirms select and confirm.
-  const sender = tool.route?.toolName === "native_instantly_ensure_sender";
+  // A sending address is read or proposed with no card. Creating one (a paid mailbox order) or
+  // selecting one (who sends) is confirmed on its card, and the address is set only by that card.
+  const sender = isSenderIdentityTool(tool.route);
   return {
     ...base(tool, exposedName),
     effect: "send",
     ...(sender
       ? {
-          confirms: (args: Record<string, unknown>) =>
-            args.operation === "confirm" || args.operation === "select",
+          confirms: (args: Record<string, unknown>) => senderIdentityChange(tool.route, args),
           run: (args: Record<string, unknown>, call: ToolCall) =>
             runInternal(deps, tool, args, call),
         }
@@ -462,11 +465,9 @@ function sendDefinition(
       const args = storedArgs(request);
       // The recruiter confirmed the exact emails and people the card showed (P17); a send
       // already taken reads its stored outcome below instead.
-      const sender =
-        tool.route?.toolName === "native_instantly_ensure_sender" &&
-        (args.operation === "confirm" || args.operation === "select")
-          ? { senderConfirmationEffectId: effectId }
-          : {};
+      const sender = senderIdentityChange(tool.route, args)
+        ? { senderConfirmationEffectId: effectId }
+        : {};
       // A reply's card state is saved on its effect; read it before the send replaces it.
       const shown = deps.replies
         ? (await deps.prisma.externalEffect.findUnique({ where: { id: effectId } }))?.result

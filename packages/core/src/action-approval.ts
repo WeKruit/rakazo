@@ -115,9 +115,28 @@ export function recruitingMailSourceRead(endpoint: string | null, providerMessag
   return null;
 }
 
+const SENDER_IDENTITY_TOOL = "native_instantly_ensure_sender";
+
+/** The tool that reads, proposes, creates or selects this account's sending address. */
+export function isSenderIdentityTool(route?: { connectorId: string; toolName: string }): boolean {
+  return route?.connectorId === "mcp" && route.toolName === SENDER_IDENTITY_TOOL;
+}
+
+/**
+ * A change to who sends, confirmed on its own card: `confirm` creates an address (a paid mailbox
+ * order) or attaches one, `select` makes a saved one the sender. It is an identity write, not a
+ * send of mail. `read` and `propose` change nothing and stay internal.
+ */
+export function senderIdentityChange(
+  route: { connectorId: string; toolName: string } | undefined,
+  args: Record<string, unknown> | undefined,
+): boolean {
+  return isSenderIdentityTool(route) && (args?.operation === "confirm" || args?.operation === "select");
+}
+
 /** Instantly writes that never send: draft campaigns, enrolling leads into draft/paused campaigns, interest, pause. */
 const INSTANTLY_NATIVE_INTERNAL_WRITES = new Set([
-  "native_instantly_ensure_sender",
+  SENDER_IDENTITY_TOOL,
   "native_instantly_create_campaign",
   "native_instantly_ensure_role_campaign",
   "native_instantly_add_leads",
@@ -235,6 +254,7 @@ export function toolRequiresExplicitApproval(
   args?: Record<string, unknown>,
   serverEndpoint?: string | null,
 ): boolean {
+  if (senderIdentityChange(route, args)) return true;
   if (
     EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName) ||
     (route?.connectorId === "mcp" && EXPLICIT_APPROVAL_MCP_OPERATIONS.has(route.toolName))

@@ -89,11 +89,7 @@ export const ROLE_CAPABILITIES: readonly RoleCapability[] = [
     receipt:
       "When a lookup is still running or unconfirmed, read the original job before another paid call.",
     card: "No card. Finding an address is not an outside send.",
-    failures: [
-      EMAIL_LOOKUP_FAILURES.no_role,
-      EMAIL_LOOKUP_FAILURES.over_monthly_limit,
-      EMAIL_LOOKUP_FAILURES.unconfirmed,
-    ],
+    failures: Object.values(EMAIL_LOOKUP_FAILURES),
   },
   {
     id: "email_sending",
@@ -117,7 +113,7 @@ export const ROLE_CAPABILITIES: readonly RoleCapability[] = [
       "Keep approval for unchanged recipients and resume only the confirmed unsent remainder.",
     receipt:
       "After a confirmation, a partial result, or a restart, read read_send_receipts for each recipient.",
-    card: "Show a card only for an outside send of recipient, content, and time. Reads and drafts do not open one.",
+    card: "Show a card for an outside send of recipient, content, and time, and for creating or selecting a sender. Reads, proposals, and drafts do not open one.",
     failures: [
       {
         code: "preview_failed",

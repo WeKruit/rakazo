@@ -9,6 +9,8 @@ import {
   INSTANTLY_MCP_ENDPOINT,
 } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
+import type { ConfirmationDecision } from "../../../tools/_kit/contract.js";
+import { buildOperations } from "../../../tools/_kit/factory.js";
 import { z } from "zod";
 import type { AdapterContextDeps } from "../adapter-context.js";
 import { adapterContextFor } from "../adapter-context.js";
@@ -49,10 +51,10 @@ describe("connectorToolEffect", () => {
       "send",
     ],
     [
-      "choosing a sending address on the product mail service",
+      "choosing a sending address on the product mail service (its card confirms select and confirm)",
       tool("native_instantly_ensure_sender"),
       INSTANTLY_MCP_ENDPOINT,
-      "internal",
+      "send",
     ],
     [
       "only reads availability on the assigned Google Calendar",
@@ -848,5 +850,115 @@ describe("the one email send", () => {
     await definition.dispatch(prepared[0] as never, call, "effect-1");
     expect(ran).toEqual([`inv:people:${JSON.stringify({ candidates: [candidate] })}`]);
     expect(dispatched).toEqual([{ recipients: ["cy@x.test"] }]);
+  });
+});
+
+// A sending address is read without friction; creating one (a paid mailbox order) or selecting
+// one (who sends) runs only through its card, and a declined card changes nothing.
+describe("choosing a sending address", () => {
+  function sender(decision: ConfirmationDecision) {
+    const calls: { args: Record<string, unknown>; context: AdapterContext }[] = [];
+    const connector = {
+      execute: vi.fn(async function* (call: { args: Record<string, unknown> }, context: AdapterContext) {
+        calls.push({ args: call.args, context });
+        yield { type: "result" as const, data: { ok: true } };
+      }),
+    };
+    const effects = {
+      claim: vi.fn(async () => ({ effectId: "effect-1" })),
+      begin: vi.fn(async () => true),
+      complete: vi.fn(async () => undefined),
+      outcome: vi.fn(),
+    };
+    const prisma = {
+      recruitingSendingMailbox: {
+        findMany: vi.fn(async () => [{ email: "jo@send.example.test", displayName: "Jo", domain: "send.example.test", attached: false, emailProvider: null }]),
+      },
+      externalEffect: {
+        findUniqueOrThrow: vi.fn(async () => ({
+          idempotencyKey: "key", spaceId: "space", status: "approved", result: null, createdAt: new Date(),
+        })),
+        findUnique: vi.fn(async () => null),
+        count: vi.fn(async () => 0),
+      },
+    };
+    const deps = {
+      prisma,
+      connector,
+      effects,
+      context: async () => ({ spaceId: "space", userId: "user", runId: "run-1", botId: "bot" }),
+    };
+    const [definition] = connectorDefinitions(
+      deps as never,
+      [
+        tool("mcp__mail__ensure_sender", {
+          readOnly: false,
+          route: { connectorId: "mcp", toolName: "native_instantly_ensure_sender", resourceId: "mail" },
+        }),
+      ],
+      new Map([["mail", INSTANTLY_MCP_ENDPOINT]]),
+    );
+    const decide = vi.fn(async (_input: unknown) => decision);
+    const { tools } = buildOperations([definition!], {
+      services: {
+        effects: deps.effects,
+        confirmation: { parameter: { type: "object" }, split: (args: Record<string, unknown>) => ({ args }), decide },
+      } as never,
+    });
+    const run = (args: Record<string, unknown>) =>
+      tools[0]!.execute(args, {
+        scope: { spaceId: "space", userId: "user", botId: "bot", threadId: "thread", sessionId: "s", roleId: null, hideVendors: true },
+        toolCallId: "call",
+        invocationId: "inv",
+        operationId: "run-1",
+        signal: new AbortController().signal,
+        progress: vi.fn(),
+        memo: { getMemo: vi.fn(), setMemo: vi.fn() },
+      });
+    return { run, decide, calls };
+  }
+
+  it("reads and proposes with no card", async () => {
+    const { run, decide, calls } = sender({ kind: "settled", result: {} });
+    await run({ operation: "read" });
+    expect(decide).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.context.senderConfirmationEffectId).toBeUndefined();
+  });
+
+  it("shows a card for a select and runs nothing until it is answered", async () => {
+    const { run, decide, calls } = sender({
+      kind: "card",
+      effectId: "effect-1",
+      result: { content: [{ type: "text", text: "Card shown." }], details: {} },
+    });
+    const result = await run({ operation: "select", email: "jo@send.example.test" });
+    expect(decide).toHaveBeenCalledOnce();
+    expect(decide.mock.calls[0]![0]).toMatchObject({
+      send: { display: { instantlySender: { email: "jo@send.example.test", displayName: "Jo", select: true } } },
+    });
+    expect(result).toMatchObject({ terminate: true });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("changes nothing when the card is declined", async () => {
+    const { run, calls } = sender({
+      kind: "settled",
+      result: { content: [{ type: "text", text: "Declined." }], details: { approved: false } },
+    });
+    await run({ operation: "select", email: "jo@send.example.test" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("dispatches an approved select with the card's evidence for the sender check", async () => {
+    const { run, calls } = sender({
+      kind: "confirmed",
+      effectId: "effect-1",
+      request: { operation: "select", email: "jo@send.example.test" },
+    });
+    await run({ operation: "select", email: "jo@send.example.test" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.args).toMatchObject({ operation: "select", email: "jo@send.example.test" });
+    expect(calls[0]!.context.senderConfirmationEffectId).toBe("effect-1");
   });
 });
