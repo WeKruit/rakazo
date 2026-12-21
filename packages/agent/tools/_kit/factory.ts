@@ -120,13 +120,13 @@ function withFact(output: ToolOutput, name: string, value: unknown): ToolOutput 
   return { result: output, [name]: value };
 }
 
-/** Marks the card of a held call, so only such a card's request runs on its press. */
-const OWNER_RULE_EVIDENCE = { ownerRule: true } as const;
-
-/** Whether a card's stored result marks a call an owner's rule held. */
-export function heldByOwnerRule(result: JsonValue | null | undefined): boolean {
+/** Only the host's approval evidence can bind the action to a consumed prompt. */
+export function heldByOwnerRule(
+  result: JsonValue | null | undefined,
+): result is { ownerRule: true; promptMessageId?: string } {
   return Boolean(
-    result && typeof result === "object" && !Array.isArray(result) && result.ownerRule === true,
+    result && typeof result === "object" && !Array.isArray(result) && result.ownerRule === true &&
+    (result.promptMessageId === undefined || (typeof result.promptMessageId === "string" && result.promptMessageId)),
   );
 }
 
@@ -145,7 +145,7 @@ async function runHeld(
     send: {
       request: args as JsonValue,
       card: { title: "", recipients: [], content: "" },
-      evidence: OWNER_RULE_EVIDENCE,
+      evidence: { ownerRule: true, ...(call.promptMessageId ? { promptMessageId: call.promptMessageId } : {}) },
       ownerRule: true,
     },
   });
@@ -230,7 +230,11 @@ export async function dispatchApproved(
   );
   const definition = owner ?? set.byName.get(effect.kind);
   if (definition && definition.effect !== "send" && heldByOwnerRule(effect.result))
-    return toToolResult(await runApprovedAction(definition, effect.request, call, effect.id));
+    return toToolResult(await runApprovedAction(
+      definition, effect.request,
+      effect.result.promptMessageId ? { ...call, promptMessageId: effect.result.promptMessageId } : call,
+      effect.id,
+    ));
   if (definition?.effect !== "send") throw new Error(`No send tool ${effect.kind} for this card.`);
   return toToolResult(
     sendResult(definition.name, await definition.dispatch(effect.request, call, effect.id)),

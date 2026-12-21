@@ -103,7 +103,11 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
       if (claimed.duplicate) {
         const stored = storedOutcome(claimed.duplicate, toolName);
         if ("result" in stored) return { kind: "settled", result: stored.result };
-        if (stored.open === "approved")
+        if (stored.open === "approved") {
+          const evidence = claimed.duplicate.result;
+          if (send.ownerRule && (!isObject(evidence) || evidence.ownerRule !== true ||
+              evidence.promptMessageId !== call.promptMessageId))
+            throw new Error("The approved action belongs to a different prompt.");
           return {
             kind: "confirmed",
             effectId: claimed.effectId,
@@ -114,6 +118,7 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
               })
             ).request as JsonValue,
           };
+        }
         if (
           stored.open === "intended" &&
           claimed.duplicate.result &&

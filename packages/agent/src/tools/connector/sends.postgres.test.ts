@@ -18,8 +18,10 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MessageBlock } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
-import { createDb, conversationWork, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db"
-import { answerRunInput } from "@rakazo/domain/conversations"
+import { createDb, createThreadMessage, conversationWork, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db"
+import { getRecruitingWorkspace } from "@rakazo/domain/roles";
+import { roleTool } from "../recruiting/role.js";
+import { answerRunInput, createGroupRepos } from "@rakazo/domain/conversations"
 import { ACCOUNT_PREFERENCES_FILE, listStandingChoices, removeStandingChoice, ROLE_PREFERENCES_FILE } from "@rakazo/domain/approvals";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { REVIEWED_EMAIL_BODIES } from "@rakazo/adapters/modules/approval-ask";
@@ -34,7 +36,7 @@ import { offerCardConfirmation, sendRequestHash } from "@rakazo/adapters/modules
 import { createSendConfirmation } from "../../../tools/_kit/confirmation.js";
 import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../../../tools/_kit/contract.js";
 import { createEffectLedger, effectKey } from "../../../tools/_kit/effects.js";
-import { dispatchApproved } from "../../../tools/_kit/factory.js";
+import { buildOperations, dispatchApproved } from "../../../tools/_kit/factory.js";
 import { buildToolSet } from "../../runtime/pi-tool-set.js";
 import { createReplySteps, type ReplyStepsDeps } from "../connector-reply.js";
 import { fileLinkKey, openFileLink } from "@rakazo/adapters/modules/file-link";
@@ -176,6 +178,59 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     progress: () => undefined,
     memo: invocation(operationId),
     services,
+  });
+
+  it("keeps the correction cited by an owner-held role edit across approval restart", async () => {
+    const actor = { spaceId: id, userId: id, email: "", isDeploymentOwner: false };
+    const member = { id, organizationId: id, userId: id, createdAt: new Date(), role: "owner" };
+    await p.member.create({ data: member });
+    await p.spaceMember.create({ data: { ...member, spaceId: id } });
+    const peer = await p.bot.create({ data: { spaceId: id, userId: id, name: "Search", color: "green" } });
+    const group = await createGroupRepos(p).createGroup(actor, {
+      name: "Engineer", botIds: [scope.botId, peer.id], role: true,
+    });
+    const target = { ...scope, threadId: group.threadId, roleId: group.roleId! };
+    const message = (text: string) => createThreadMessage(p, {
+      threadId: target.threadId, role: "user", blocks: [{ kind: "text", text }],
+    });
+    const first = await message("Remote is fine.");
+    const origin = { spaceId: id, userId: id, botId: scope.botId, threadId: target.threadId,
+      sourceMessageId: first.id, status: "running", trigger: "user" };
+    const current = await p.run.create({ data: origin });
+    const quote = "Actually Rust is a must.";
+    const correction = await message(quote);
+    const tool = () => roleTool({ prisma: p, events: {} as never, artifacts: {} as never });
+    const edit = tool();
+    const args = edit.prepareArguments!({
+      operation: "update", roleId: target.roleId,
+      expectedRevision: (await getRecruitingWorkspace(p, actor, target))!.role.revision,
+      intent: { basis: "direct", quote },
+      brief: { fields: [], questions: [], searchFilters: [], rules: [] },
+      criteria: { upsert: [{ id: "rust", priority: "hard", statement: "Rust experience",
+        sourceRefs: [{ kind: "recruiter_verified", anchor: { kind: "message" } }] }] },
+    });
+    const { services } = harness(() => []);
+    const held = buildOperations([edit], { services, heldByRule: () => true });
+    const input = { ...call(services, current.id), scope: target, toolCallId: "edit" };
+    await held.tools[0]!.execute(args, { ...input, promptMessageId: correction.id });
+    const card = await p.message.findFirstOrThrow({ where: { runId: current.id, role: "bot" } });
+    const effect = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+    expect(card.blocks).toMatchObject([{ approvalEvidenceHash: sendRequestHash(args) }]);
+    expect(await answerRunInput(p, { spaceId: id, threadId: target.threadId, runId: current.id,
+      messageId: card.id, answeredByUserId: id, answer: "allow" })).toBe(true);
+    await expect(held.tools[0]!.execute(args, { ...input, promptMessageId: first.id }))
+      .rejects.toThrow("The approved action belongs to a different prompt.");
+    await p.run.update({ where: { id: current.id }, data: { status: "completed" } });
+    const resumed = await p.run.create({ data: { ...origin, trigger: "card_answer" } });
+    const fresh = harness(() => []).services;
+    const result = await runApprovedCall({
+      prisma: p, services: fresh, scope: target, signal: new AbortController().signal,
+      config: { toolSet: buildToolSet([tool()], { services: fresh }) },
+    }, resumed.id, null, effect.id);
+    expect(result.isError, JSON.stringify(result.content)).toBe(false);
+    const saved = (await getRecruitingWorkspace(p, actor, target))!.revision;
+    expect(saved.criteria).toMatchObject([{ sourceRefs: [{ anchor: { messageId: correction.id }, quote }] }]);
+    expect((await p.run.findUniqueOrThrow({ where: { id: resumed.id } })).sourceMessageId).toBe(first.id);
   });
 
   it("reserves the last Gmail delivery once across simultaneous approvals", async () => {
