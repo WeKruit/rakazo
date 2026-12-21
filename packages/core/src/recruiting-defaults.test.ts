@@ -40,6 +40,13 @@ describe("maintained recruiting defaults", () => {
       expect.arrayContaining(RECRUITING_DEFAULT_SKILLS.map((s) => [s.description, s.body])),
     );
   });
+  it("keeps a transient watch failure quiet and discloses incomplete checks on direct requests", () => {
+    const watch = RECRUITING_DEFAULT_SKILLS.find((skill) => skill.name === KRUIT_WATCH_SKILL_NAME);
+    expect(watch?.body).toContain("transient read failure");
+    expect(watch?.body).toContain("NO_RESPONSE");
+    expect(watch?.body).toContain("When asked directly");
+  });
+
   it("loads the same shared instructions in the harness role bundle", () => {
     const roleBundle = readFileSync(
       new URL("../../../docs/wekruit/handoff-2026-11-30/bakeoff/bundle/CLAUDE.md", import.meta.url),
