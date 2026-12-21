@@ -479,6 +479,7 @@ export function createClaudeToolServer(
         name, args, run,
         invoke: () => prepared.invoke(async (title, request, client, search) => {
           const role = await peer.openRole(title, request, run.showRole, client, search);
+          if (!prepared.needsAssignment(role)) return role;
           const assignment = { ...request, materialRef: role.materialRef };
           const delivered = await peer.deliverOpening(role, assignment, run.signal).catch((error: unknown) => {
             getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) });

@@ -164,6 +164,7 @@ async function fixture(
   const selected = vi.fn((id?: string) => id && id !== "human" ? undefined : { messageId: "human" });
   const prepareSend = vi.fn(async (_address: string) => true);
   const deliverRecruiterMessage = vi.fn(async () => "forward-1");
+  const deliverOpening = vi.fn(async () => "delivery-1");
   const endpoint = createClaudeToolServer(
     config,
     db as never,
@@ -171,7 +172,7 @@ async function fixture(
     async (promptId) => promptId === "new-input" ? { ...run, promptMessageId: "correction" } : run,
     { recruiting: true, title: peerTitle, nativeSessionId: "native-session", addresses: async () => peerTitle === "kruit"
       ? [{ address: "role-1", groupId: "group-1", label: "Role 1" }]
-      : [{ address: "kruit", label: "Kruit" }], archivedRoles, restoreRole, openRole, prepareSend, roleNow: async () => ({ target: 5, counted: 4, remaining: 1, searching: false, stopped: false }), deliverOpening: async () => "delivery-1", sourceFor: async (_to: string, note: string) => note, deliverRecruiterMessage } as never,
+      : [{ address: "kruit", label: "Kruit" }], archivedRoles, restoreRole, openRole, prepareSend, roleNow: async () => ({ target: 5, counted: 4, remaining: 1, searching: false, stopped: false }), deliverOpening, sourceFor: async (_to: string, note: string) => note, deliverRecruiterMessage } as never,
     selected,
     withdrawn,
     bindSource,
@@ -206,6 +207,7 @@ async function fixture(
     openRole,
     restoreRole,
     selected,
+    deliverOpening,
     deliverRecruiterMessage,
     prepareSend,
     execute,
@@ -405,6 +407,39 @@ describe("product tools on the Claude SDK", () => {
       } finally {
         await f.client.close();
       }
+    }
+  });
+
+  it("returns the empty role receipt without assigning a second turn, but delivers other work on search hold", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      const call = async (id: string, args: Record<string, unknown>) => {
+        const name = "new_role";
+        expect(await f.before(id, { tool_name: "mcp__recruiting__new_role", tool_input: args }))
+          .toMatchObject({ permissionDecision: "allow" });
+        return f.client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": id } });
+      };
+      const onHold = { title: "Designer", client: null, peopleWanted: 10 };
+      const justOpen = { ...onHold, emptyRoleQuote: "just the role for now" };
+      const saved = { title: "Designer", groupId: "new", address: "role-new", search: null };
+      f.openRole.mockResolvedValue(saved);
+      const result = await call("empty", justOpen);
+      expect(f.openRole).toHaveBeenCalledWith("Designer", { messageId: "human" }, f.run.showRole, undefined,
+        { peopleWanted: 10, notYetQuote: justOpen.emptyRoleQuote });
+      expect(result.content).toEqual([{ type: "text", text: JSON.stringify(saved) }]);
+      expect(f.deliverOpening).not.toHaveBeenCalled();
+      expect(f.bindSource).not.toHaveBeenCalled();
+      expect(f.prepareSend).not.toHaveBeenCalled();
+      await call("file", { ...onHold, materialRef: "role.pdf", notYetQuote: "no people for now" });
+      expect(f.deliverOpening).toHaveBeenCalledOnce();
+      expect(f.bindSource).toHaveBeenCalledOnce();
+      // A pending search in the durable receipt still belongs to its role.
+      const searching = { ...saved, search: { target: 10, stoppedAt: null } };
+      f.openRole.mockResolvedValue(searching);
+      await call("pending", justOpen);
+      expect(f.deliverOpening).toHaveBeenCalledTimes(2);
+    } finally {
+      await f.client.close();
     }
   });
 
