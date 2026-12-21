@@ -29,6 +29,7 @@ import {
 import { defaultSendingMailbox, senderApprovalDisplay } from "./instantly-senders.js";
 import {
   composeTestEmails,
+  eligiblePreviewPeople,
   roleEmailChangeDisplay,
   sampleTestPerson,
   testEmailDisplay,
@@ -252,9 +253,10 @@ async function testEmailCard(
         where: { id: input.context.userId },
         select: { name: true },
       });
+  const eligible = await eligiblePreviewPeople(input.prisma, input.context, roleId, leads, binding.staged);
   const person = args.as_person
-    ? testPerson(args.as_person, leads, binding.staged)
-    : sampleTestPerson(leads, binding.staged, { email: args.to[0]!, name: recruiter?.name });
+    ? testPerson(args.as_person, eligible.leads, eligible.staged)
+    : sampleTestPerson(eligible.leads, eligible.staged, { email: args.to[0]!, name: recruiter?.name });
   const emails = composeTestEmails({ campaign, binding, person, steps: args.steps, drafts: args.drafts });
   const request = testEmailRequest(input.args, binding.eaccount, emails);
   return { request, display: { instantlyTest: testEmailDisplay(request) } };

@@ -1,3 +1,4 @@
+import type { PrismaClient } from "@rakazo/db";
 import type { EmailPersonFields } from "@rakazo/core";
 import { z } from "zod";
 import {
@@ -16,6 +17,7 @@ import {
   requireOwnMailbox,
   SendTestEmailInput,
 } from "./instantly-native-writes.js";
+import { outreachStops } from "./outreach-stops.js";
 import { requireInternalRecipients } from "./stage-delivery.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 import { daysBeforeSteps } from "./instantly-step-delays.js";
@@ -175,6 +177,25 @@ export function sampleTestPerson(
   };
 }
 
+/** Provider leads and staged drafts can outlive a role decision. */
+export async function eligiblePreviewPeople(
+  prisma: PrismaClient,
+  owner: { spaceId: string; userId: string },
+  roleId: string,
+  leads: Record<string, unknown>[],
+  staged: Record<string, Person> | undefined,
+) {
+  const emails = [...leads, ...Object.values(staged ?? {})].flatMap((person) =>
+    typeof person.email === "string" ? [person.email] : [],
+  );
+  const stops = await outreachStops(prisma, owner, roleId, emails);
+  const eligible = (email: unknown) => typeof email === "string" && !stops.has(email.trim().toLowerCase());
+  return {
+    leads: leads.filter((lead) => eligible(lead.email)),
+    staged: Object.fromEntries(Object.entries(staged ?? {}).filter(([, person]) => eligible(person.email))),
+  };
+}
+
 /**
  * The person the role's page shows its emails filled in for, picked the way a test picks one
  * (sampleTestPerson): the first person on the role's sending list with a first name, else a
@@ -182,13 +203,16 @@ export function sampleTestPerson(
  * email fills in; never an address.
  */
 export async function rolePreviewPerson(
+  prisma: PrismaClient,
+  owner: { spaceId: string; userId: string },
+  roleId: string,
   rest: InstantlyRest,
-  campaignId: string,
-  binding: { staged?: Record<string, Person> } | null | undefined,
+  binding: { campaignId: string; staged?: Record<string, Person> },
 ): Promise<EmailPersonFields> {
-  const listed = await rest("POST", "/leads/list", { campaign: campaignId, limit: 10 });
+  const listed = await rest("POST", "/leads/list", { campaign: binding.campaignId, limit: 10 });
   const leads = (Array.isArray(listed?.items) ? listed.items : []) as Record<string, unknown>[];
-  const person = sampleTestPerson(leads, binding?.staged, { email: "" });
+  const eligible = await eligiblePreviewPeople(prisma, owner, roleId, leads, binding.staged);
+  const person = sampleTestPerson(eligible.leads, eligible.staged, { email: "" });
   return Object.fromEntries(
     (["first_name", "last_name", "company_name"] as const).flatMap((key) =>
       typeof person[key] === "string" && person[key] ? [[key, person[key]]] : [],

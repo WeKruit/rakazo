@@ -83,7 +83,7 @@ import { outreachStopRefusal, outreachStops, stopContact } from "./outreach-stop
 import { providerAnswer } from "./platform-tool-text.js";
 import type { EmailNotice, FoundEmail } from "./recruiting/candidates/contact-lookup.js";
 import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
-import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/research.js";
+import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/looked-up-contacts.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import type { HeldHours } from "./send-now-hours.js";
 import { stillWaiting, withSentNow } from "./send-now-hours.js";
@@ -3098,11 +3098,11 @@ async function addShortlistLeads(
       })
       .map((candidate) => candidate.candidateKey),
   );
-  // People the recruiter asked never to contact again are not added either.
+  // A different lead key can still point to a stopped address in this role.
   const doNotContact = await outreachStops(
     prisma,
     context,
-    null,
+    role.id,
     candidates.flatMap((c) => (c.email ? [c.email] : [])),
   );
   for (const c of candidates)
@@ -4013,7 +4013,7 @@ async function roleDraft(
     existing ? rest("GET", `/campaigns/${existing.binding.campaignId}`) : null,
     rest("GET", "/accounts?limit=100"),
     existing
-      ? rolePreviewPerson(rest, existing.binding.campaignId, existing.binding).catch(
+      ? rolePreviewPerson(prisma, context, role.id, rest, existing.binding).catch(
           () => undefined,
         )
       : undefined,

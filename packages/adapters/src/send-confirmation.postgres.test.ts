@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { createDb, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db"
+import { listRecruitingCandidates, setCandidateDecisionInTransaction } from "@rakazo/domain/roles";
+import { ownMailboxSendRefusal } from "./own-mailbox-sends.js";
+import { candidateMailCardRefusal } from "./send-cards.js";
+import { humanMessageInclude, createDb, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db"
 import { acquireSessionLease, answerRunInput, releaseSessionLease, submitConversationInput } from "@rakazo/domain/conversations";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -165,6 +168,65 @@ describe.skipIf(skip)("send confirmation (Postgres)", () => {
       expect(stored.request).toEqual(REQUEST);
     },
   );
+
+  it("drops four people only from this role and refuses the earlier all-person card", async () => {
+    const scope = { spaceId: id, userId: id };
+    const actor = { ...scope, email: `${id}@test.invalid`, isDeploymentOwner: false };
+    const roster = Array.from({ length: 6 }, (_, n) => `person${n}@example.test`);
+    const removed = roster.slice(0, 4);
+    const roleId = lane.threadId;
+    const other = `${id}-other`;
+    for (const key of [roleId, other]) {
+      await p.$transaction(async (tx) => {
+        await tx.recruitingRole.create({
+          data: { ...scope, id: key, title: key, sourceThreadId: key, currentRevisionId: key, revision: 1 },
+        });
+        await tx.recruitingRoleRevision.create({
+          data: { id: key, roleId: key, revision: 1, sourceRefs: [], criteria: [], preferences: [], definitionQuestions: [] },
+        });
+        await tx.thread.update({ where: { id: key }, data: { activeRecruitingRoleId: key } });
+        await tx.recruitingCandidate.createMany({
+          data: roster.map((contactEmail) => ({
+            roleId: key, candidateKey: `contact:${contactEmail}`, contactName: "Alex", contactEmail, shortlisted: true,
+          })),
+        });
+      });
+    }
+    const directory = async (key: string) => {
+      const page = await listRecruitingCandidates(p, actor, { roleId: key });
+      return page.items.map((person) => person.email!).sort();
+    };
+    const shown = await directory(roleId);
+    const shownAt = new Date();
+    expect(shown).toEqual(roster);
+    const quote = `Remove ${removed.join(", ")} from this role and email everyone else.`;
+    const msg = await message(roleId, "user", [{ kind: "text", text: quote }]);
+    const human = await p.message.findUniqueOrThrow({ where: { id: msg.id }, include: humanMessageInclude });
+    const keys = removed.map((email) => `contact:${email}`);
+    await p.$transaction((tx) => setCandidateDecisionInTransaction(
+      tx, actor, roleId, keys, keys.map((candidateKey) => ({ candidateKey, expectedRevision: 0 })),
+      "pass", human, quote, false, true,
+    ));
+    expect(await directory(roleId)).toEqual(roster.slice(4));
+    expect(await directory(other)).toEqual(roster);
+    const check = (key: string, emails: string[]) =>
+      candidateMailCardRefusal(p, { ...scope, roleId: key }, emails, shownAt);
+    expect(await check(other, shown)).toBeUndefined();
+    expect(await check(roleId, roster.slice(4))).toBeUndefined();
+    const current = { ...scope, runId: (await run("completed")).id };
+    const parallel = { ...scope, runId: (await run("completed", "other")).id };
+    expect(await ownMailboxSendRefusal(p, parallel, { to: roster[0]! })).toBeUndefined();
+    expect(await ownMailboxSendRefusal(p, current, { to: roster[4]! })).toBeUndefined();
+    expect(await ownMailboxSendRefusal(p, current, { to: roster[0]! })).toMatch(/passed on for this role/);
+    // A second identity at the same address cannot bypass the exclusion or inherit the decision.
+    const alias = await p.recruitingCandidate.create({
+      data: { roleId, candidateKey: "second-identity", contactEmail: roster[0]!.toUpperCase() },
+    });
+    expect(alias.consideration).toBeNull();
+    const refusal = await check(roleId, shown);
+    expect(refusal).toMatch(/passed on for this role/);
+    for (const email of removed) expect(refusal).toContain(email);
+  });
 
   it("a typed yes beside the card, offered to the run it started, confirms that card once", async () => {
     const { effect, shown } = await card();

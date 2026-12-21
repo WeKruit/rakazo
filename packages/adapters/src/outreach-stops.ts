@@ -7,7 +7,7 @@ import { z } from "zod";
 import { oneAtATime } from "./one-at-a-time.js";
 import { roleContactAddressRows } from "./recruiting/candidates/candidate-contact-address.js";
 import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
-import { lookedUpContactEmails } from "./recruiting/search/research.js";
+import { lookedUpContactEmails } from "./recruiting/search/looked-up-contacts.js";
 import { providerAnswer } from "./platform-tool-text.js";
 
 /**
@@ -117,6 +117,7 @@ export async function outreachStops(
     },
     select: {
       candidateKey: true,
+      contactEmail: true,
       consideration: true,
       occurrences: { select: { linkedinUrl: true } },
     },
@@ -140,8 +141,8 @@ export async function outreachStops(
 }
 
 /**
- * The addresses this account holds for a role's people: the role campaign's records and saved
- * contact lookups, by the person's key and LinkedIn keys.
+ * The role’s registered address, campaign records and saved lookups. A contact can be
+ * removed before its first campaign or delivery creates a separate address binding.
  */
 export async function roleAddressBook(
   prisma: PrismaClient,
@@ -181,13 +182,18 @@ export async function roleAddressBook(
       byKey.set(item.candidateKey, [...(byKey.get(item.candidateKey) ?? []), item.address]);
   }
   const found = await lookedUpContactEmails(prisma, context);
-  return (candidate: { candidateKey: string; occurrences: { linkedinUrl: string | null }[] }) => {
+  return (candidate: {
+    candidateKey: string;
+    contactEmail?: string | null;
+    occurrences: { linkedinUrl: string | null }[];
+  }) => {
     const keys = [
       candidate.candidateKey,
       ...candidate.occurrences.map((occurrence) => linkedinPersonKey(occurrence.linkedinUrl)),
     ].filter((key): key is string => Boolean(key));
     return [
       ...new Set([
+        ...(candidate.contactEmail ? [address(candidate.contactEmail)] : []),
         ...(z.email().safeParse(candidate.candidateKey).success
           ? [address(candidate.candidateKey)]
           : []),

@@ -6,6 +6,7 @@ import { IsolationError } from "@rakazo/db";
 import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { candidateMailCardRefusal, prepareSendCard } from "./send-cards.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import * as candidateArrival from "./candidate-mail-arrival.js";
 import * as calendarApproval from "./google-calendar-approval.js";
@@ -4390,7 +4391,7 @@ describe("local native Instantly campaign and lead tools", () => {
     const result = (events: unknown[]) =>
       (events[0] as { data: { structuredContent: { result: Record<string, unknown> } } }).data
         .structuredContent.result;
-    return { state, run, result, prisma, context, roles, senders };
+    return { state, run, result, prisma, context, roles, senders, connector };
   }
 
   it("queues pending and provisioning sender rows from an authorized read at their request origin", async () => {
@@ -5369,9 +5370,10 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(JSON.stringify(create?.body)).toContain("America/Detroit");
   });
 
-  it("sends a confirmed test from the role's mailbox and leaves the role's sending as it was", async () => {
+  it.each([0, 2])("sends a confirmed test from the role's mailbox without changing campaign status %i", async (status) => {
     const f = fixture();
     await f.run("ensure_role_campaign", { role_id: "role-1" });
+    f.state.campaign.status = status;
     f.state.requests.length = 0;
     // Only a request a card confirmed carries the emails; the tool's own input sends nothing.
     const unconfirmed = await f.run("send_test_email", { to: ["me@example.test"] });
@@ -5395,7 +5397,7 @@ describe("local native Instantly campaign and lead tools", () => {
         },
       },
     ]);
-    expect(f.state.campaign.status).toBe(0);
+    expect(f.state.campaign.status).toBe(status);
   });
 
   it("emails a guest on the role's booked interview on its own, never as a campaign lead", async () => {
@@ -5668,6 +5670,69 @@ describe("local native Instantly campaign and lead tools", () => {
       f.state.requests.filter(
         (r) => r.path.endsWith("/activate") || r.path === "/api/v2/leads/add",
       );
+
+    it.each(["lead", "contact"])("keeps four removed people out of preview, approval and activation (%s)", async (source) => {
+      const { f } = await roleWithSixteen();
+      const all = [ABE, ...OTHERS].map((person) => person.email);
+      const rest = all.slice(4);
+      Object.assign(f.prisma, {
+        thread: { findUnique: async () => ({ activeRecruitingRoleId: f.state.activeRoleId }) },
+        chatGroup: { findMany: async () => [] },
+        user: { findUnique: async () => ({ name: "Recruiter" }) },
+      });
+      const review = {
+        prisma: f.prisma as never,
+        connector: f.connector,
+        context: { ...f.context, operationId: "run-1", traceId: "trace-1" },
+        threadId: "thread-1",
+        roleId: "role-1",
+        executionId: "review",
+      };
+      const card = (recipients?: string[]) => prepareSendCard({
+        ...review, route: route("activate_campaign"), args: recipients ? { recipients } : {},
+      });
+      const original = await card(all);
+      const shownAt = new Date();
+      expect(original?.display?.instantlyActivation?.recipientCount).toBe(16);
+      f.state.candidates = all.slice(0, 4).map((email) => ({
+        ...(source === "lead"
+          ? { candidateKey: `key-${email}` }
+          : { candidateKey: `contact:${email}`, contactEmail: email.toUpperCase() }),
+        occurrences: [],
+        consideration: { operation: "pass" },
+        removedAt: new Date(),
+      }));
+      // Existing provider leads can use different keys than the saved contacts.
+      const preview = f.result(await f.run("add_shortlist_leads", {
+        dry_run: true,
+        candidates: all.map((email) => ({ candidate_key: `key-${email}`, email })),
+      }));
+      expect(preview.onHoldOrPassed).toEqual(all.slice(0, 4).map((email) => `key-${email}`));
+      expect(Object.values(preview.resolvedEmails as Record<string, string>)).toEqual(rest);
+      await expect(card()).rejects.toThrow(/passed on for this role/);
+      await expect(card(all)).rejects.toThrow(/passed on for this role/);
+      const refusal = await candidateMailCardRefusal(
+        f.prisma as never, { ...f.context, roleId: "role-1" }, all, shownAt, original!.evidence,
+      );
+      for (const email of all.slice(0, 4)) expect(refusal).toContain(email);
+      const draft = f.result(await f.run("get_role_draft", { role_id: "role-1" }));
+      expect(draft.example).toEqual({ first_name: "P3" });
+      const test = await prepareSendCard({
+        ...review,
+        route: route("send_test_email"),
+        args: { to: ["me@example.test"], drafts: [{ subject: "Hello {{firstName}}", body: "An opening" }] },
+      });
+      expect(test?.display?.instantlyTest?.emails[0]?.subject).toBe("[Test] Hello P3");
+      const stale = await f.run("activate_campaign", original!.request);
+      expect(stale[0]).toMatchObject({ type: "error", message: expect.stringContaining("passed on for this role") });
+      expect(sends(f)).toEqual([]);
+      const current = await card(rest);
+      expect(current?.display?.instantlyActivation?.recipients.map((r) => r.email)).toEqual(rest);
+      expect(f.result(await f.run("activate_campaign", current!.request))).toMatchObject({
+        activated: true, recipients: rest,
+      });
+      expect(f.state.campaignLeads.map((lead) => lead.email)).toEqual(rest);
+    });
 
     it("refuses to email people another of this account's campaigns is already sending to", async () => {
       // Sim 11-14: one request opened two roles, both cards were confirmed, and both campaigns
