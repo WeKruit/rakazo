@@ -331,9 +331,19 @@ async function runClaudeQuery(
   let backgroundTasks = new Set<string>();
   let releaseResident: (() => void) | undefined;
   let run: Run | undefined;
-  /** Steps taken in each run on a recruiter's own message; -1 once something is visible. */
   let openingRun: Promise<void> | undefined;
-  let admittingPeer: Promise<void> | undefined;
+  // The input pump, peer stream and concurrent hooks can all observe an idle session.
+  // Serialize only admission so the winner owns a single run before the next check.
+  let admitting: Promise<void> | undefined;
+  const admit = async (claim: () => Promise<void>) => {
+    while (admitting) await admitting;
+    try {
+      admitting = claim();
+      await admitting;
+    } finally {
+      admitting = undefined;
+    }
+  };
   let outcome: SessionHostOutcome | "reload_tools" = "released";
   let fatal: Error | undefined;
   let pumping: Promise<void> | undefined;
@@ -758,7 +768,7 @@ async function runClaudeQuery(
     };
     let awaitingBackground = false;
     const beforeRoleStops = async (event: StopHookInput) => {
-      await admittingPeer;
+      await admitting;
       if (event.agent_id || event.session_id !== endpoint.nativeSessionId) return {};
       // A parent can stop between native child notifications, including when the
       // recruiter addressed this role directly and no peer return is owed.
@@ -1080,25 +1090,19 @@ async function runClaudeQuery(
     // A hook needs that same turn before the result, even for parallel reads.
     const journaledPeer = async (field: "promptId" | "id", value: string) => {
       if (endpoint.title !== "kruit" || (run && field === "promptId")) return;
-      if (admittingPeer) await admittingPeer;
-      if ([...submitted.values()].some((i) => i.payload.nativePeer?.[field] === value)) return;
-      admittingPeer = (async () => {
+      await admit(async () => {
+        if ([...submitted.values()].some((i) => i.payload.nativePeer?.[field] === value)) return;
         const input = (await pending()).find((i) => i.payload.nativePeer?.[field] === value);
         if (!input?.payload.nativePeer || closing) return;
         const { prompt } = input.payload.nativePeer;
         submitted.set(prompt, input);
         if (!run) await start({ id: prompt, input });
-      })();
-      try {
-        await admittingPeer;
-      } finally {
-        admittingPeer = undefined;
-      }
+      });
     };
     const effective = async (): Promise<ClaudeToolRun> => {
       // SDK hooks execute concurrently with user/peer stream consumption. A published
       // in-memory turn is not writable until its scoped run transaction commits.
-      await admittingPeer;
+      await admitting;
       await openingRun;
       if (!run) throw new Error("A native tool call has no authenticated conversation turn.");
       const current = run;
@@ -1341,9 +1345,6 @@ async function runClaudeQuery(
             press: true,
           });
       }
-      // A native peer can start a run while the pump is loading grants for a mail wake.
-      // Mail starts its own turn, so its original can never attach to unrelated native work.
-      if (roleAgent && roleMailInputId(i) && run && run.id !== i.id) return;
       // The run's opening and the input's context reads do not depend on each other: run them
       // together so the model starts after the slower of the two, not after both in turn.
       // What the person attached goes to the model whole, as the message's own content blocks.
@@ -1368,15 +1369,13 @@ async function runClaudeQuery(
           : false,
       ]);
       reads.catch(() => undefined);
-      if (!run)
-        await start({
-          id: i.id,
-          input: i,
-          source: await source(i),
-        });
-      else if (i.messageId) {
-        await deps.runner.operations?.steered(run.id, i.messageId);
-      }
+      await admit(async () => {
+        if (!run) await start({ id: i.id, input: i, source: await source(i) });
+        else if (!queuedForNextTurn(i) && i.messageId)
+          await deps.runner.operations?.steered(run.id, i.messageId);
+      });
+      // A peer can start a run while the pump is reading the grants.
+      if (queuedForNextTurn(i)) return;
       const recruiterMessageId =
         endpoint.title === "kruit" && i.trigger === "user" && !i.payload.internal && i.messageId
           ? i.messageId
@@ -1446,6 +1445,9 @@ async function runClaudeQuery(
       seenWhenConsumed.set(i.id, caught.seenThrough);
       wake?.();
     };
+    const queuedForNextTurn = (row: Input) =>
+      run && run.input?.id !== row.id && row.kind !== "stop" &&
+      (row.kind === "followUp" || row.trigger !== "user");
     const pump = () => {
       if (recoveringReturn || settling || pumping || closing) return;
       pumping = (async () => {
@@ -1455,13 +1457,7 @@ async function runClaudeQuery(
           if (closing || settling || allSignals.aborted) return;
           // Only a live recruiter message can steer the current turn. A queued follow-up
           // and an independent check-in keep their source and run until this turn settles.
-          if (
-            run &&
-            run.id !== row.id &&
-            row.kind !== "stop" &&
-            (row.kind === "followUp" || row.trigger !== "user")
-          )
-            continue;
+          if (queuedForNextTurn(row)) continue;
           // The CLI replays the blocked tool as the first turn on resume. Injecting another
           // message before this result makes the provider see a synthetic missing-tool error.
           if (resumeInput && row.id !== resumeInput.id && row.kind !== "stop") continue;
@@ -1639,7 +1635,7 @@ async function runClaudeQuery(
               });
             throw new Error("The parked SDK permission closed without a human decision.");
           }
-          await admittingPeer;
+          await admitting;
           return (
             (run &&
               (await tools.resumePermission(
@@ -1847,7 +1843,7 @@ async function runClaudeQuery(
                     to?: string;
                     message?: string;
                   };
-                  await admittingPeer;
+                  await admitting;
                   const intendedRun = run;
                   const target =
                     owed?.replyAddress && raw.to === owed.replyAddress && owed.runId === run?.id
@@ -2076,12 +2072,11 @@ async function runClaudeQuery(
         if (m.type === "system" && ["mirror_error", "session_writes_lost"].includes(m.subtype))
           throw new Error("The recruiting session transcript could not be persisted.");
         if (m.type === "user" && m.origin?.kind === "peer" && !m.parent_tool_use_id && m.uuid) {
-          await admittingPeer;
           previewPrompt = undefined;
           await discardPreview();
           const origin = m.origin;
           const deliveryId = m.uuid;
-          admittingPeer = (async () => {
+          await admit(async () => {
             const incoming =
               endpoint.title === "kruit"
                 ? await db.$transaction((tx) =>
@@ -2123,9 +2118,7 @@ async function runClaudeQuery(
                 close();
               }
             } else if (source) await deps.runner.operations?.steered(run.id, source.messageId);
-          })();
-          await admittingPeer;
-          admittingPeer = undefined;
+          });
         }
         if (m.type === "assistant" && !m.parent_tool_use_id && run) {
           run.apiFailure = m.error;

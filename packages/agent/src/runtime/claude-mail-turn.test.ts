@@ -13,6 +13,7 @@ const native = vi.hoisted(() => ({
   pending: vi.fn(),
   delivered: vi.fn(),
   stopped: vi.fn(),
+  opened: vi.fn(),
   finish: vi.fn(),
   dispatch: vi.fn(),
   toolContext: vi.fn(async () => ({ ...key, roleId: "role-one", hideVendors: true })),
@@ -104,7 +105,7 @@ vi.mock("./claude-tool-server.js", () => ({
 vi.mock("./claude-transcript.js", () => ({ claudeTranscript: vi.fn() }));
 vi.mock("./run-projection.js", () => ({
   createRunProjection: () => ({
-    openRun: vi.fn(),
+    openRun: native.opened,
     endTool: vi.fn(),
     finishRun: native.finish,
     postText: native.post,
@@ -814,8 +815,12 @@ it("lets Kruit verify a journaled peer report before the SDK echoes its result",
     await call(undefined);
     await call("hook", "another-session");
     await expect(active()).rejects.toThrow("no authenticated conversation");
-    await Promise.all([call("hook"), call("hook")]);
+    // The first hook read just before the receipt committed. Parallel waiters
+    // must claim the new entry only once, even while its run is being created.
+    native.pending.mockResolvedValueOnce([]);
+    await Promise.all([call("hook"), call("hook"), call("hook")]);
     expect((await active()).id).toBe("entry");
+    expect(native.opened.mock.calls.map(([id]) => id)).toEqual([human.id, "entry"]);
     yield { ...success("entry"), origin: { kind: "peer", msg_id: peer.id } };
   });
   expect(native.finish.mock.calls.map(([id]) => id)).toEqual([human.id, "entry"]);
