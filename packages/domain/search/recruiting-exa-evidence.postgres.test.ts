@@ -47,7 +47,7 @@ import {
   TEST_NETWORK,
 } from "../../adapters/src/testing/mcp-connector-fixture.js";
 import { saveLanguageCapacityFixture } from "../../adapters/src/testing/recruiting-language-capacity-fixture.js";
-import { startWorkEstimate } from "../../adapters/src/work-estimate.js";
+import { startWorkEstimate } from "@rakazo/domain/search";
 import { parseCsv } from "../../core/src/csv.js";
 import type { Prisma, PrismaClient } from "../../db/src/client.js";
 import { createDb, Prisma as PrismaSql } from "../../db/src/client.js";

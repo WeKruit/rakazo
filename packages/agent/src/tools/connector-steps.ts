@@ -17,7 +17,7 @@ import {
   startWorkEstimate,
   withWorkNote,
   workStartNote,
-} from "@rakazo/adapters/modules/work-estimate";
+} from "@rakazo/domain/search";
 import { emailLookupFailure } from "@rakazo/core";
 import type { ToolCall } from "../../tools/_kit/contract.js";
 import { effectKey } from "@rakazo/domain/approvals";

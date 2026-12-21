@@ -91,7 +91,7 @@ import { isUniqueViolation } from "../tools/builtin/define.js";
 
 import { RoleHandoffs, roleResults } from "./claude-role-handoff.js";
 import { ROLE_CONTEXT_KEY } from "../input/role-context.js";
-import { ownSearchRunning } from "@rakazo/adapters/modules/work-estimate";
+import { ownSearchRunning } from "@rakazo/domain/search";
 import { admitResidentSession, makeRoomForSessions } from "./resident-sessions.js";
 
 const STATE = "claude-agent-sdk";

@@ -1,12 +1,13 @@
 // @ts-nocheck
 import { ORPCError } from "@orpc/server";
-import { fillRecruitingRoleProfiles, readRecruitingAccountView, recruitingRoundCsv, requirementsEdit, roleInterviews, wakeRoleOnPageEdit, workEstimateForRecruiter } from "@rakazo/adapters";
+import { fillRecruitingRoleProfiles, readRecruitingAccountView, recruitingRoundCsv, requirementsEdit, roleInterviews, wakeRoleOnPageEdit } from "@rakazo/adapters";
 import type { CrmMembershipReads, CrmRoleListReads } from "@rakazo/adapters/recruiting-reads";
 import { streamRecruitingOverview } from "@rakazo/core";
 import { clearRecruitingFailedSend, editRecruitingRoleFacts, openNewRecruitingRole, readRecruitingAnalytics, readRecruitingAnalyticsPeople, readRecruitingRoleIdealProfiles, readRecruitingRoleOutreach, readRecruitingToday, recruitingOverviewRoster } from "@rakazo/domain/roles";
 import { markRecruitingThreadHandled } from "@rakazo/domain/mail";
 import { readSavedInterviews } from "@rakazo/domain/interviews";
 import { readSavedRoleInterest } from "@rakazo/domain/outreach";
+import { workEstimateForRecruiter } from "@rakazo/domain/search";
 import { accountCorrespondenceReads, approveRecruitingCalibrationRound, archiveRecruitingRole, bindRecruitingRole, createRecruitingReminder, createRecruitingRole, deleteRecruitingReminder, editRecruitingCriteria, editRecruitingRequirements, editRecruitingRoleIdeals, getRecruitingCorrespondence, getRecruitingRoleCampaign, getRecruitingWorkspace, listRecruitingFeedback, listRecruitingReminders, notifyRecruitingChange, readRecruitingCalibrationRound, authenticated as recruitingAuthenticated, restorePreviousRecruitingCriteria, reviseRecruitingRole, updateRecruitingReminder } from "../recruiting.js";
 import { readRecruitingView } from "../recruiting-read-view.js";
 import { resolveGroupTargets, resolveThreadTarget } from "../thread-target.js";

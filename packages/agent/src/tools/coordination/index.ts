@@ -1,7 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { agentRequestProgress } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
-import { roleRequestProgress } from "@rakazo/domain/search";
+import { roleRequestProgress, waitWithCountdown } from "@rakazo/domain/search";
 import { waitForBackgroundWork } from "@rakazo/adapters/modules/background-wait";
 import { builtinAgentTools } from "../../../tools/registry.js";
 import { delegateWork } from "@rakazo/adapters/modules/delegate-work";
@@ -13,7 +13,6 @@ import {
   isUserProgressClientNonce,
   userProgressClientNonce,
 } from "@rakazo/adapters/modules/user-progress";
-import { waitWithCountdown } from "@rakazo/adapters/modules/work-estimate";
 import { publishMessage } from "../../runtime/run-projection.js";
 import { defineBuiltin, sourceTool } from "../builtin/define.js";
 import type { BuiltinOperation, BuiltinServices } from "../builtin/services.js";

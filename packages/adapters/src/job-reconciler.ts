@@ -24,7 +24,7 @@ import { fillClientCompanies } from "./recruiting/roles/client-company-fill.js";
 import { queueOpeningAddresses } from "./open-sending-address.js";
 import { askEndedInterviewOutcomes } from "./recruiting/scheduling/interview-ended.js";
 import { wakeUpcomingInterviews } from "./recruiting/scheduling/interview-upcoming.js";
-import { reconcileLongSearchEmails } from "./recruiting/search/long-search-notice.js";
+import { reconcileLongSearchEmails } from "./recruiting/search/long-search-email.js";
 import { rearmRecruitingAgentRunWaits } from "./recruiting-agent-run-wait.js";
 import { REPLY_SAFETY_NET_MINUTES, sweepRecruitingCheckins } from "./recruiting-checkin.js";
 import { reconcileRecruitingQuestions } from "./recruiting-question-nudge.js";

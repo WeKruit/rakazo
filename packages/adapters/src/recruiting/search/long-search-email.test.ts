@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { reconcileLongSearchEmails } from "./long-search-notice.js";
+import { reconcileLongSearchEmails } from "./long-search-email.js";
 
 it("claims a chosen email only after counting, so a failed count leaves it to the next sweep", async () => {
   const notice = { status: "intended" };

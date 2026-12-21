@@ -5,7 +5,7 @@ import type { ExecutorDeps } from "@rakazo/adapters/modules/executor";
 import { ROUTINE_PROBE_TIMEOUT_MS, runRoutineProbe } from "@rakazo/adapters/modules/routine-probe";
 import { storeToolOutputArtifact } from "@rakazo/adapters/modules/thread-artifacts";
 import { createWebProvider } from "@rakazo/adapters/modules/web/web-provider-factory";
-import { withWorkNote } from "@rakazo/adapters/modules/work-estimate";
+import { withWorkNote } from "@rakazo/domain/search";
 import { redactSecrets } from "@rakazo/core";
 import type { SessionLoadDeps, SessionRunnerTools } from "../../src/runtime/session-load.js";
 import { adapterContextFor } from "../../src/tools/adapter-context.js";

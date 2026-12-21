@@ -138,7 +138,6 @@ export * from "./recruiting/roles/account.js";
 export { roleInterviews } from "./recruiting-account-interviews.js";
 export * from "./recruiting-interview-agent.js";
 export * from "./recruiting/roles/page-edit-wake.js";
-export { chooseLongSearch, reconcileLongSearchEmails, workEstimateForRecruiter } from "./recruiting/search/long-search-notice.js";
 export * from "@rakazo/providers/exa";
 export {
   classifyRecruitingResearchResult,
@@ -201,5 +200,4 @@ export * from "./web/web-limits.js";
 export * from "./web/web-provider-factory.js";
 export * from "./web/web-ssrf.js";
 export * from "./web/web-tools.js";
-export { currentWorkEstimate } from "./work-estimate.js";
 export { recruitingRoundCsv } from "./turn-end-guard.js";

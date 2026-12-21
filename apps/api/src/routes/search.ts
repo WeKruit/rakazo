@@ -1,6 +1,5 @@
 // @ts-nocheck
-import { chooseLongSearch } from "@rakazo/adapters";
-import { readRecruitingSearchQuality } from "@rakazo/domain/search";
+import { chooseLongSearch, readRecruitingSearchQuality } from "@rakazo/domain/search";
 import { listRecruitingResearch } from "../recruiting.js";
 import { resolveThreadTarget } from "../thread-target.js";
 

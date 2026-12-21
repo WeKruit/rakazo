@@ -1,11 +1,9 @@
-import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
-import type { LongSearchChoice, ReplyLanguage, WorkEstimate } from "@rakazo/core";
+import type { LongSearchChoice, WorkEstimate } from "@rakazo/core";
 import { LONG_SEARCH_ASK_AFTER_MS } from "@rakazo/core";
 import { Prisma, type PrismaClient } from "@rakazo/db";
-import { requestSearchRunning, roleRequestFacts } from "@rakazo/domain/search";
 import { getLogger } from "@rakazo/logging";
-import { recruiterScreenLanguage } from "../../recruiter-language.js";
-import { currentOpenEstimate, lockSearchEstimate, WORK_ESTIMATE_KIND } from "../../work-estimate.js";
+import { requestSearchRunning, roleRequestFacts } from "./recruiting-request-progress.js";
+import { currentOpenEstimate, lockSearchEstimate, WORK_ESTIMATE_KIND } from "./work-estimate.js";
 
 /**
  * A people search still running after a minute offers the recruiter an email when it finishes
@@ -14,7 +12,7 @@ import { currentOpenEstimate, lockSearchEstimate, WORK_ESTIMATE_KIND } from "../
  * every wave that continues the same ask; the standing choice is
  * the recruiter's notification preference. Nothing here talks to the agent or the search.
  */
-export const LONG_SEARCH_NOTICE_KIND = "long_search_notice";
+const LONG_SEARCH_NOTICE_KIND = "long_search_notice";
 const key = (estimateId: string) => `${LONG_SEARCH_NOTICE_KIND}:${estimateId}`;
 /** A finished search is emailed about only this long after it ended. */
 const EMAIL_WINDOW_MS = 6 * 60 * 60_000;
@@ -96,14 +94,11 @@ export async function chooseLongSearch(
  * search, or by their standing choice for a search that ran past a minute. Sent after the role
  * reported the search in its conversation, so the link opens the result.
  */
-export async function reconcileLongSearchEmails(deps: {
-  prisma: PrismaClient;
-  email?: TransactionalEmailProvider;
-  webOrigin?: string;
-  now: Date;
-  batchSize: number;
-}) {
-  if (!deps.email) return;
+export async function reconcileLongSearchNotices(
+  deps: { prisma: PrismaClient; now: Date; batchSize: number },
+  deliver: (owner: Owner, threadId: string, roleId: string | undefined, added: number | null) =>
+    Promise<{ sent: string } | { failed: string }>,
+) {
   // Waves of one search share its first wave's id and start; only its last wave is emailed about.
   // Limit only ready notices. Newer searches that need no email must not crowd out older ones.
   type Cursor = { updatedAt: Date; id: string };
@@ -214,7 +209,7 @@ export async function reconcileLongSearchEmails(deps: {
       if (!claimedId) continue;
       claimed++;
       // The row keeps what happened to the email, so a missing one can be told from a sent one.
-      const outcome = await emailSearchDone(deps, owner, row.threadId, roleId, added).catch(
+      const outcome = await deliver(owner, row.threadId, roleId, added).catch(
         (error: unknown) => {
           getLogger().error("long search email", error);
           return { failed: error instanceof Error ? error.message : String(error) };
@@ -232,79 +227,4 @@ export async function reconcileLongSearchEmails(deps: {
     }
     if (claimed >= deps.batchSize) break;
   }
-}
-
-const DONE_EMAIL: Record<
-  ReplyLanguage,
-  {
-    subject: (role: string | undefined) => string;
-    text: (role: string | undefined, added: number | null) => string;
-    open: (link: string) => string;
-  }
-> = {
-  en: {
-    subject: (role) => (role ? `${role}: the search finished` : "Your search finished"),
-    text: (role, added) =>
-      [
-        role ? `Kruit finished the search for ${role}.` : "Kruit finished your search.",
-        added === null
-          ? ""
-          : added === 1
-            ? "1 new person is in Results."
-            : `${added} new people are in Results.`,
-      ]
-        .filter(Boolean)
-        .join(" "),
-    open: (link) => `Open it: ${link}`,
-  },
-  zh: {
-    subject: (role) => (role ? `${role}：人选找好了` : "人选找好了"),
-    text: (role, added) =>
-      [
-        role ? `Kruit 已为「${role}」找完人选。` : "Kruit 已找完人选。",
-        added === null ? "" : `结果里新增 ${added} 人。`,
-      ]
-        .filter(Boolean)
-        .join(""),
-    open: (link) => `打开查看：${link}`,
-  },
-};
-
-async function emailSearchDone(
-  deps: { prisma: PrismaClient; email?: TransactionalEmailProvider; webOrigin?: string },
-  owner: Owner,
-  threadId: string,
-  roleId: string | undefined,
-  added: number | null,
-): Promise<{ sent: string } | { failed: string }> {
-  const [user, thread] = await Promise.all([
-    deps.prisma.user.findUnique({
-      where: { id: owner.userId },
-      select: { email: true, emailVerified: true },
-    }),
-    deps.prisma.thread.findUnique({
-      where: { id: threadId, activeRecruitingRoleId: roleId ?? null },
-      select: {
-        group: { select: { id: true } },
-        activeRecruitingRole: { select: { title: true } },
-      },
-    }),
-  ]);
-  if (!thread) return { failed: "the role changed before the notification" };
-  if (!deps.email) return { failed: "no account email provider" };
-  if (!user?.emailVerified || !user.email) return { failed: "the recruiter has no verified email" };
-  const language =
-    (await recruiterScreenLanguage(deps.prisma, owner).catch(() => undefined)) ?? "en";
-  const copy = DONE_EMAIL[language];
-  const title = thread?.activeRecruitingRole?.title?.trim() || undefined;
-  const link =
-    deps.webOrigin && thread?.group
-      ? new URL(`/app/g/${thread.group.id}`, deps.webOrigin).href
-      : "";
-  await deps.email.send({
-    to: user.email,
-    subject: copy.subject(title),
-    text: [copy.text(title, added), link ? copy.open(link) : ""].filter(Boolean).join("\n\n"),
-  });
-  return { sent: new Date().toISOString() };
 }

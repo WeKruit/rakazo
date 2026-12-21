@@ -1,6 +1,6 @@
 import type { WorkEstimate } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { chooseLongSearch } from "./recruiting/search/long-search-notice.js";
+import { chooseLongSearch } from "@rakazo/domain/search";
 
 /**
  * "Email me when the search finishes", said in chat: the same choice the search's countdown card

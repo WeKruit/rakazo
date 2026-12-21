@@ -10,7 +10,7 @@ import { isBackgroundRunTrigger } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db"
 import type { PlannedCalibrationRound } from "@rakazo/domain/roles";
 import { RecruitingCalibrationRoundError, saveRecruiterSuppliedContact, saveRecruitingCalibrationRound, saveRoleSearchTarget } from "@rakazo/domain/roles"
-import { RecruitingDiscoveryDeferred, readRecruitingAssessments, requestNeedsSourcing, roleDiscoveryGate, settleRecruitingSearchReceipt } from "@rakazo/domain/search";
+import { RecruitingDiscoveryDeferred, readRecruitingAssessments, requestNeedsSourcing, roleDiscoveryGate, settleRecruitingSearchReceipt, withWorkNote, workEstimateAfterAgentRun } from "@rakazo/domain/search";
 import { getLogger } from "@rakazo/logging";
 import { readRoleState } from "@rakazo/adapters/modules/recruiting/candidates/candidate-page";
 import { isPeopleSearchEndpoint } from "@rakazo/adapters/modules/recruiting/candidates/profiles";
@@ -38,7 +38,6 @@ import {
   saveRecruitingPeopleSearch,
 } from "@rakazo/adapters/modules/recruiting-tools";
 import { recruitingRoundDelivery, roundOrder } from "@rakazo/adapters/modules/turn-end-guard";
-import { withWorkNote, workEstimateAfterAgentRun } from "@rakazo/adapters/modules/work-estimate";
 import { persistMessageInTransaction } from "../../runtime/run-projection.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
 import { effectKey } from "@rakazo/domain/approvals";
