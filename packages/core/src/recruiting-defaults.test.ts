@@ -139,6 +139,8 @@ describe("maintained recruiting defaults", () => {
     expect(RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS).toContain("Briefs, notes and searches need their own receipts");
     expect(RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS).toContain("only what changed since your last update");
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("Keep internal handoffs private");
+    expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("Verify who has access before claiming exclusivity");
+    expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("Ask only for a decision needed now");
     expect(RECRUITING_DEFAULT_BOTS.find(bot => bot.key === "main")?.instructions)
       .toContain("Keep the role chat about this role alone");
     expect(RECRUITING_DEFAULT_BOTS.find(bot => bot.key === "main")?.instructions)
