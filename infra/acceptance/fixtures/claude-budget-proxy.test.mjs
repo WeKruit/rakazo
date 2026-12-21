@@ -6,12 +6,30 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   admitSearchDispatch,
+  admitQuickPeopleSearch,
   boundedSearchBody,
   recordSearchConnectFailure,
   isAcceptanceExaDiscovery,
   reserveAcceptanceSearchTargets,
   startTestModelBudget,
 } from "./claude-budget-proxy.mjs";
+
+test("the live quick people request shares deep search slots and refuses extra features", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "exa-quick-"));
+  try {
+    const request = { category: "people", query: "role", numResults: 3, contents: { text: true } };
+    for (const change of [{ type: "deep" }, { category: "company" }, { contents: { summary: true } },
+      { contents: { text: true, highlights: true } }, { numResults: -1 }, { numResults: 7 }, { numResults: 0.2 }]) {
+      assert.equal(admitQuickPeopleSearch(dir, { ...request, ...change }, 6, true), false);
+    }
+    assert.equal(admitQuickPeopleSearch(dir, request, 6, false), false);
+    assert.equal(admitQuickPeopleSearch(dir, request, 6, true), true);
+    assert.ok(admitSearchDispatch(dir, { outputSchema: { properties: { people: { maxItems: 3 } } } }, 6, true));
+    assert.equal(admitQuickPeopleSearch(dir, request, 6, true), false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("the acceptance budget caps metered searches without changing fixed effort or allowing add-ons", () => {
   const source = { query: "a role", budget: { maxCostDollars: 100 } };

@@ -53,7 +53,21 @@ export function boundedSearchBody(body, ceiling) {
 // Slots are shared by the entire isolated acceptance round, including restarted workers.
 // Every requested person uses a slot even if Exa returns fewer people or the response is lost.
 export function reserveAcceptanceSearchTargets(directory, body, limit = 25) {
-  const requested = body?.outputSchema?.properties?.people?.maxItems;
+  return reserveTargets(directory, body?.outputSchema?.properties?.people?.maxItems, limit);
+}
+
+// The product races a text-only /search request against the long-running search.
+// Admit just that request shape and debit both paths against the same round.
+export function admitQuickPeopleSearch(directory, body, limit, mayStart) {
+  if (!mayStart || body?.category !== "people" || typeof body.query !== "string" ||
+      typeof (body.objective ?? "") !== "string" || body.contents?.text !== true ||
+      Object.keys(body.contents).length !== 1 ||
+      Object.keys(body).some(key => !["category", "query", "objective", "numResults", "contents"].includes(key)))
+    return false;
+  return reserveTargets(directory, body.numResults, limit);
+}
+
+function reserveTargets(directory, requested, limit) {
   if (
     !Number.isInteger(limit) ||
     limit < 0 ||
@@ -471,11 +485,32 @@ if (import.meta.main) {
       process.env.RAKAZO_EXA_BIG_ASK_RECORD === "1"))
     throw new Error("A per-run ceiling requires bounded search targets");
   const searchRunLimit = Number(process.env.RAKAZO_LAUNCH_SEARCH_RUN_LIMIT ?? 4);
+  const targets = "/app/test-report/authorized-exa-targets";
   if (!Number.isInteger(searchRunLimit) || searchRunLimit < 0 || searchRunLimit > 6)
     throw new Error("Choose an acceptance search limit between zero and six provider runs");
   globalThis.fetch = async (input, init) => {
     const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
     if (process.env.RAKAZO_LAUNCH_TOTAL_TARGETS) {
+      if (!authDb && costLimit !== undefined && Number.isSafeInteger(Number(costLimit)) &&
+          Number(costLimit) >= 1 && process.env.RAKAZO_LAUNCH_QUICK_PEOPLE === "1" &&
+          url.href === "https://api.exa.ai/search" && method === "POST") {
+        const body = await exaRequestJson(input, init);
+        if (!admitQuickPeopleSearch(targets, body, targetLimit, search.created < searchRunLimit)) {
+          search.denied++;
+          console.log("launch-search-receipt", JSON.stringify(search));
+          return Response.json({ message: "Acceptance search limit or unsupported quick search" }, { status: 402 });
+        }
+        search.created++;
+        search.attempts = (search.attempts ?? 0) + 1;
+        console.log("launch-search-receipt", JSON.stringify(search));
+        const response = await providerFetch(input, { ...init, redirect: "error" });
+        const receipt = await response.clone().json().catch(() => null);
+        console.log("launch-quick-receipt", JSON.stringify({
+          status: response.status, count: receipt?.results?.length, cost: receipt?.costDollars?.total,
+        }));
+        return response;
+      }
       if (url.hostname === "api.exa.ai" && !/^\/agent\/runs(?:\/|$)/.test(url.pathname))
         return Response.json(
           { message: "Only the bounded people-search run is available in this test" },
@@ -494,7 +529,6 @@ if (import.meta.main) {
     }
     if (url.hostname !== "api.exa.ai" || !url.pathname.startsWith("/agent/runs"))
       return providerFetch(input, init);
-    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
     const path = url.pathname.replace(/\/$/, "");
     const creating = method.toUpperCase() === "POST" && path === "/agent/runs";
     if (
@@ -534,7 +568,7 @@ if (import.meta.main) {
             { status: 402 },
           );
       }
-      admission = admitSearchDispatch("/app/test-report/authorized-exa-targets", body, targetLimit, search.created < searchRunLimit);
+      admission = admitSearchDispatch(targets, body, targetLimit, search.created < searchRunLimit);
       if (!admission) {
         search.denied++;
         console.log("launch-search-receipt", JSON.stringify(search));
