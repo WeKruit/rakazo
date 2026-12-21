@@ -293,6 +293,20 @@ describe("ensurePlatformServices", () => {
     });
   });
 
+  it("rechecks revocation under the setup lock before linking Outreach", async () => {
+    const f = fixture({
+      servers: { fullenrich: { id: "own", endpoint: ENRICH, secretId: "saved-id", enabled: true } },
+      missing: { fullenrich: ["outreach-bot"] },
+    });
+    // The last assignment disappears between the preflight read and the locked read.
+    f.tx.botMcpServer.count.mockResolvedValueOnce(1);
+    const enqueue = vi.fn(async () => {});
+    await ensurePlatformServices(f.prisma, actor, { enqueue });
+    expect(f.tx.botMcpServer.count).toHaveBeenCalledTimes(2);
+    expect(f.tx.botMcpServer.createManyAndReturn).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
   it("leaves unused customized or disabled connections and non-recruiting spaces alone", async () => {
     const enqueue = vi.fn(async () => {});
     for (const server of [

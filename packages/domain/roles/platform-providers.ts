@@ -20,6 +20,17 @@ export const PRODUCT_LOOKUP_CREDENTIALS = [
 
 export const ACCOUNT_AUTHORIZED_PROVIDERS = ["gmail", "calendar"] as const;
 
+/**
+ * Timeout and retry are operation policies. Search reconciles uncertain dispatches in
+ * packages/adapters/src/recruiting-agent-run-wait.ts (reconcileRecruitingSearchDispatches).
+ * Only definite refusals resume via ../search/recruiting-assessments.ts (wakeUnsubmittedRecruitingSearches).
+ * Both paths have coverage in ../search/recruiting-exa-evidence.postgres.test.ts.
+ *
+ * Narrower guarantees under packages/adapters/src/:
+ * recruiting/candidates/contact-lookup.test.ts checks saved job reads,
+ * mcp-gmail-send.test.ts checks Message-ID reconciliation and
+ * instantly-native-writes.test.ts checks that a rate-limited POST is never replayed.
+ */
 export const PROVISIONING_LIFECYCLE = [
   {
     state: "first_entry",

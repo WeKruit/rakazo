@@ -588,7 +588,8 @@ async function upgradeInTransaction(
       server.id !== managed.id ||
       serviceSignature(server) !== managed.signature ||
       server.endpoint !== service.endpoint ||
-      !server.enabled
+      !server.enabled ||
+      (await platformGrantRevoked(tx, actor, server))
     )
       continue;
     for (const key of service.bots) {
@@ -719,6 +720,18 @@ export async function upgradeRecruitingWorkspace(
   warmLinkedBots(options.jobs, linked);
 }
 
+async function platformGrantRevoked(
+  client: Pick<PrismaClient, "botMcpServer">,
+  { spaceId, userId }: GrantScope,
+  server: Pick<McpServer, "id" | "secretId"> & { assignments?: readonly unknown[] },
+): Promise<boolean> {
+  if (!server.secretId) return false;
+  const assigned =
+    server.assignments?.length ??
+    (await client.botMcpServer.count({ where: { spaceId, userId, serverId: server.id } }));
+  return assigned === 0;
+}
+
 /** Provision only a new private recruiting workspace; never repair or replace private choices. */
 export async function ensureRecruitingWorkspace(
   prisma: PrismaClient,
@@ -826,7 +839,7 @@ export async function ensureRecruitingWorkspace(
           ) {
             throw new IsolationError(`The existing ${service.name} connection is customized`);
           }
-          if (prior && !prior.enabled) continue;
+          if (prior && (!prior.enabled || (await platformGrantRevoked(tx, actor, prior)))) continue;
           const server =
             prior ??
             (await tx.mcpServer.create({
@@ -1374,13 +1387,7 @@ async function ensurePlatformService(
           server.transport !== "streamable_http" ||
           !server.enabled),
     );
-    const revoked = Boolean(
-      hasCrew &&
-        lead &&
-        !mismatched &&
-        server?.secretId &&
-        !(await client.botMcpServer.count({ where: { ...scope, serverId: server.id } })),
-    );
+    const revoked = server && !mismatched ? await platformGrantRevoked(client, scope, server) : false;
     const bots =
       hasCrew && lead && !mismatched && !revoked
         ? await client.bot.findMany({

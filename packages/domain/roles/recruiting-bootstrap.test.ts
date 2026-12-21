@@ -175,6 +175,9 @@ function fixture() {
       }),
     },
     botMcpServer: {
+      count: vi.fn(
+        async ({ where }) => assignments.filter((a) => a.serverId === where.serverId).length,
+      ),
       findMany: vi.fn(async () => assignments),
       createMany: vi.fn(async ({ data }) => {
         for (const row of data)
@@ -423,25 +426,33 @@ describe("ensureRecruitingWorkspace", () => {
     const f = fixture();
     const options = { sandboxKind: "fake" };
     await recruiting.ensureRecruitingWorkspace(f.prisma, actor, options);
+    const removed = f.assignments.shift()!;
     f.tx.botMcpServer.createMany.mockClear();
     f.tx.mcpServer.create.mockClear();
     await recruiting.ensureRecruitingWorkspace(f.prisma, actor, options);
     expect(f.tx.botMcpServer.createMany).not.toHaveBeenCalled();
     expect(f.tx.mcpServer.create).not.toHaveBeenCalled();
+    expect(f.assignments).not.toContainEqual(
+      expect.objectContaining({ botId: removed.botId, serverId: removed.serverId }),
+    );
     expect(f.prisma.$transaction).toHaveBeenLastCalledWith(
       expect.any(Function),
       expect.objectContaining({ isolationLevel: "ReadCommitted" }),
     );
   });
 
-  it("does not grant a disabled connection during first setup", async () => {
+  it.each([
+    { state: "disabled", enabled: false, secretId: undefined },
+    { state: "revoked", enabled: true, secretId: "saved-id" },
+  ])("preserves $state access on setup and restart", async ({ enabled, secretId }) => {
     const f = fixture();
     f.servers.push({
-      id: "disabled",
+      id: "existing",
       slug: "fullenrich",
       endpoint: "https://mcp.fullenrich.com/mcp",
       transport: "streamable_http",
-      enabled: false,
+      enabled,
+      secretId,
       revision: 1,
       args: [],
       headers: {},
@@ -449,16 +460,26 @@ describe("ensureRecruitingWorkspace", () => {
       command: null,
     });
     await recruiting.ensureRecruitingWorkspace(f.prisma, actor, { sandboxKind: "fake" });
-    expect(f.assignments.some((grant) => grant.serverId === "disabled")).toBe(false);
+    expect(f.assignments.filter((grant) => grant.serverId === "existing")).toEqual([]);
+    if (secretId)
+      expect(f.tx.botMcpServer.count).toHaveBeenCalledExactlyOnceWith({
+        where: { spaceId: actor.spaceId, userId: actor.userId, serverId: "existing" },
+      });
+    removeOutreachFromPreset(f);
+    await recruiting.ensureRecruitingWorkspace(f.prisma, actor, { sandboxKind: "fake" });
+    expect(f.bots.some((bot) => bot.name === "Outreach")).toBe(true);
+    expect(f.assignments.filter((grant) => grant.serverId === "existing")).toEqual([]);
     expect(f.tx.mcpServer.create).toHaveBeenCalledTimes(2);
   });
 
-  it("does not overwrite a customized FullEnrich endpoint during fresh setup", async () => {
+  it.each([
+    { endpoint: "https://custom.example.test/mcp", transport: "streamable_http" },
+    { endpoint: "https://mcp.fullenrich.com/mcp", transport: "sse" },
+  ])("rejects a mismatched FullEnrich connection ($transport) during setup", async (connection) => {
     const f = fixture();
     f.tx.mcpServer.findFirst.mockResolvedValueOnce({
       id: "private-contact-service",
-      endpoint: "https://custom.example.test/mcp",
-      transport: "streamable_http",
+      ...connection,
     } as never);
     await expect(
       recruiting.ensureRecruitingWorkspace(f.prisma, actor, { sandboxKind: "fake" }),
@@ -819,22 +840,27 @@ it("upgrades exact managed tool sets without changing a user-replaced assignment
   );
 });
 
-it("adds a new maintained role using the configured native sandbox, without reviving an archived one", async () => {
-  const f = fixture();
-  const options = { sandboxKind: "docker" };
-  await recruiting.ensureRecruitingWorkspace(f.prisma, actor, options);
+function removeOutreachFromPreset(f: ReturnType<typeof fixture>) {
   const state = f.presets[0]!.config as ManagedState;
-  const removed = f.bots.splice(2, 1)[0]!;
+  const index = f.bots.findIndex((bot) => bot.id === state.bots.outreach!.id);
+  const removed = f.bots.splice(index, 1)[0]!;
   delete state.bots.outreach;
   delete state.services.fullenrich!.assignments.outreach;
   f.getGroup()!.members = f.getGroup()!.members.filter((row) => row.botId !== removed.id);
   state.members = state.members.filter((id) => id !== removed.id);
   for (let i = f.assignments.length - 1; i >= 0; i--)
     if (f.assignments[i]!.botId === removed.id) f.assignments.splice(i, 1);
-  f.bots[1]!.archivedAt = new Date();
   f.presets[0]!.digest = "previous-release";
+}
+
+it("adds a new maintained role using the configured native sandbox, without reviving an archived one", async () => {
+  const f = fixture();
+  const options = { sandboxKind: "docker" };
+  await recruiting.ensureRecruitingWorkspace(f.prisma, actor, options);
+  removeOutreachFromPreset(f);
+  f.bots[1]!.archivedAt = new Date();
   f.tx.deploymentSettings.findUnique.mockResolvedValue({ computerHost: "this-mac" });
-  await recruiting.upgradeRecruitingWorkspace(f.prisma, actor, options);
+  await recruiting.ensureRecruitingWorkspace(f.prisma, actor, options);
   expect(native.bot).toHaveBeenLastCalledWith(
     f.tx,
     actor,
@@ -843,7 +869,19 @@ it("adds a new maintained role using the configured native sandbox, without revi
   );
   expect(native.bot).toHaveBeenCalledTimes(5);
   expect(f.bots[1]!.archivedAt).not.toBeNull();
-  expect(f.assignments.filter((row) => row.serverId === "fullenrich-a")).toHaveLength(2);
+  const outreach = f.bots.find((bot) => bot.name === "Outreach")!;
+  const grants = f.assignments.filter((row) => row.serverId === "fullenrich-a");
+  expect(grants).toHaveLength(2);
+  expect(grants).toContainEqual(
+    expect.objectContaining({
+      botId: outreach.id,
+      allowAllTools: false,
+      allowedTools: ["get_credits", "enrich_bulk", "get_enrichment_results"],
+    }),
+  );
+  f.tx.botMcpServer.createMany.mockClear();
+  await recruiting.ensureRecruitingWorkspace(f.prisma, actor, options);
+  expect(f.tx.botMcpServer.createMany).not.toHaveBeenCalled();
 });
 
 it("does not resurrect a deleted managed workspace or apply another actor's ledger", async () => {
