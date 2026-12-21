@@ -1405,8 +1405,8 @@ it("compacts a resumed session whose tools changed, once, before its next turn",
   expect(fresh.get("tools")).toBe(resumed.get("tools"));
 });
 
-it("keeps the next recruiter message ahead of new tools from an automatic SDK resume", async () => {
-  const steer = { ...human, messageId: "message-about-other-work" };
+it("steers a message typed during a held card into an automatic SDK resume without vetoing its tools", async () => {
+  const steer = { ...human, messageId: "message-about-other-work", payload: { text: "Also check Seattle" } };
   const state = new Map<string, unknown>([
     [
       "deferred",
@@ -1421,7 +1421,11 @@ it("keeps the next recruiter message ahead of new tools from an automatic SDK re
   await worker(
     [steer],
     async function* (_stop, next) {
-      await next();
+      expect(await next()).toBe(steer.id);
+      // The recruiter's words reach the SDK as a human steer with their own message.
+      const [typed] = native.capturedInput.mock.calls.map(([item]) => item);
+      expect(typed).toMatchObject({ uuid: steer.id, priority: "now", origin: { kind: "human" } });
+      expect(typed.message.content).toContainEqual({ type: "text", text: steer.payload.text });
       const config = native.query.mock.calls.at(-1)![0].options;
       expect(config.settings?.language).toBeUndefined();
       const toolName = "mcp__recruiting__mail__reply_to_email";
@@ -1443,22 +1447,67 @@ it("keeps the next recruiter message ahead of new tools from an automatic SDK re
       await before("prior-question");
       expect(native.prepareTool).toHaveBeenCalledTimes(1);
       native.prepareTool.mockClear();
-      expect(await before("new-decision")).toContainEqual(expect.objectContaining({
+      // A later tool round is the agent's own choice. It reaches the recruiting tool's
+      // own checks (cards, approvals, scope) instead of a host veto.
+      expect(await before("new-decision")).not.toContainEqual(expect.objectContaining({
         hookSpecificOutput: expect.objectContaining({ permissionDecision: "deny" }),
       }));
-      expect(native.prepareTool).not.toHaveBeenCalled();
+      expect(native.prepareTool).toHaveBeenCalledTimes(1);
+      // Text the automatic resume writes before the SDK echoes the recruiter's message stays private.
+      yield {
+        type: "assistant",
+        uuid: "resume-note",
+        message: { content: [{ type: "text", text: "Continuing the earlier step." }] },
+      };
       yield {
         type: "assistant",
         user_message_uuid: steer.id,
         uuid: "human-response",
         message: { content: [] },
       };
-      await before("new-decision");
-      expect(native.prepareTool).toHaveBeenCalledTimes(1);
       yield success(steer.id);
     },
     state,
   );
+  expect(native.post).not.toHaveBeenCalledWith(expect.anything(), "Continuing the earlier step.", expect.anything());
+  expect(native.post).toHaveBeenCalledWith(steer.id, "Done", expect.any(String));
+  expect(native.delivered.mock.calls.map((call) => call[2])).toContain(steer.id);
+});
+
+it("keeps a typed message pending when another card defers the resume before the SDK echoes it", async () => {
+  const steer = { ...human, messageId: "message-about-other-work", payload: { text: "Use the other mailbox" } };
+  const state = new Map<string, unknown>([
+    ["deferred", { id: "prior-question", name: "mcp__recruiting__ask_user", runId: "earlier", interruptedBeforeDeferral: true }],
+  ]);
+  await worker(
+    [steer],
+    async function* (_stop, next) {
+      expect(await next()).toBe(steer.id);
+      // A sibling card from the automatic resume suspends the session again before the SDK
+      // reads the recruiter's message: no frame names it as consumed.
+      yield { ...success(steer.id), user_message_uuids: [], deferred_tool_use: { id: "ask", name: "mcp__recruiting__ask_user" } };
+    },
+    state,
+  );
+  expect(native.delivered.mock.calls.map((call) => call[2])).not.toContain(steer.id);
+  expect(state.get("deferred")).toHaveProperty("id", "ask");
+  // The next worker hands the same typed reply, with its own words, to the card now waiting.
+  native.capturedInput.mockClear();
+  await worker(
+    [steer],
+    async function* (_stop, next) {
+      // The restored card finishes; its typed reply then goes to the SDK.
+      yield { ...success(steer.id), user_message_uuids: [] };
+      expect(await next()).toBe(steer.id);
+      const [typed] = native.capturedInput.mock.calls.map(([item]) => item);
+      expect(typed).toMatchObject({ uuid: steer.id, origin: { kind: "human" } });
+      expect(typed.message.content).toContainEqual({ type: "text", text: steer.payload.text });
+      yield { type: "assistant", user_message_uuid: steer.id, uuid: "reply", message: { content: [] } };
+      yield success(steer.id);
+    },
+    state,
+  );
+  expect(native.delivered.mock.calls.map((call) => call[2])).toContain(steer.id);
 });
 
 it("dispatches a later approved reply in the same worker after the preceding card settled", async () => {

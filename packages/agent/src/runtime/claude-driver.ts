@@ -938,7 +938,11 @@ async function runClaudeQuery(
     const interruptedInbox = new Set(queued.filter((i) => i.payload.nativePeer).map((i) => i.id));
     // A crash after persisting a native deferral but before acknowledging the originating
     // input is recoverable: the durable card proves this exact input has already run.
-    const parkedOriginal = deferred?.runId && queued.find((i) => i.id === deferred.runId);
+    // A typed reply the SDK never journaled did not run, even when its resume published the card.
+    const runOriginal = deferred?.runId && queued.find((i) => i.id === deferred.runId);
+    const parkedOriginal = runOriginal &&
+      !(runOriginal.kind === "message" && humanForCard(runOriginal) && !(await inTranscript([runOriginal])).length)
+      ? runOriginal : undefined;
     if (parkedOriginal) await mark(parkedOriginal, parkedOriginal.id);
     const nextInput = (items: Input[]) =>
       items.find((i) => i !== parkedOriginal && (deferred ? humanForCard(i) : i.kind !== "stop"));
@@ -973,8 +977,10 @@ async function runClaudeQuery(
       ).catch((): AttachmentContentBlock[] => [
         { type: "text", text: "The files attached to this message could not be read from storage." },
       ]);
+    // A reply typed while a card waits is a human steer (SDKUserMessage.priority "now"). The SDK
+    // types do not specify when it reaches the model relative to a resume's pending tool calls.
     const typedMessage = async (input: Input) =>
-      claudeUserInput(input, endpoint.nativeSessionId, [], await attachmentsFor(input));
+      claudeUserInput(input, endpoint.nativeSessionId, [], await attachmentsFor(input), "now");
     let outcomeInputId: string | undefined;
     async function submitResumeInput(decision: Input, toolCallId: string, answer: ClaudeCardAnswer) {
       humanDecisionSent = true;
@@ -1811,25 +1817,6 @@ async function runClaudeQuery(
                   if (event.hook_event_name !== "PreToolUse") return {};
                   if (!event.agent_id && event.session_id === endpoint.nativeSessionId && event.prompt_id)
                     await journaledPeer("promptId", event.prompt_id);
-                  // The SDK evaluates matching hooks concurrently. Check the queued human
-                  // message before a recruiting tool can publish a card or prepare an effect.
-                  if (
-                    !event.agent_id &&
-                    event.session_id === endpoint.nativeSessionId &&
-                    resumeInput?.kind === "message" &&
-                    !humanDecisionConsumed &&
-                    event.tool_use_id !== deferred?.id &&
-                    event.prompt_id !== resumeInput.id
-                  ) {
-                    return {
-                      hookSpecificOutput: {
-                        hookEventName: "PreToolUse",
-                        permissionDecision: "deny",
-                        permissionDecisionReason:
-                          "The recruiter has written a new message. End this automatic continuation so the SDK can deliver that message before another action.",
-                      },
-                    };
-                  }
                   if (!event.tool_name.startsWith("mcp__recruiting__")) return {};
                   // A replay already has a durable checkpoint. Let canUseTool hold that
                   // permission; deferring again would replay it on the next wake after Stop.
@@ -2529,7 +2516,14 @@ async function runClaudeQuery(
         const acknowledgements = consumed.flatMap((uuid) =>
           submitted.has(uuid) ? [submitted.get(uuid)!] : [],
         );
-        if (resumeInput) acknowledgements.push(resumeInput);
+        // Another card can suspend the resume before the SDK reads a typed reply. Without
+        // an echo or a transcript entry, the reply stays pending for the next card.
+        if (
+          resumeInput &&
+          (!held || resumeInput.kind !== "message" || humanDecisionConsumed ||
+            consumed.includes(resumeInput.id) || (await inTranscript([resumeInput])).length)
+        )
+          acknowledgements.push(resumeInput);
         for (const i of [...incoming, ...observedMailInputs.values()])
           if (!acknowledgements.some((a) => a.id === i.id)) acknowledgements.push(i);
         // Older error/deferral frames omit the UUID. Match only an unambiguous active original.
