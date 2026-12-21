@@ -1151,7 +1151,7 @@ describe("MCP loopback endpoints", () => {
     const create = vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
       ...data,
       id: "server-1",
-      secretId: null,
+      secretId: data.secretId ?? null,
       revision: 1,
       createdAt: new Date(0),
       updatedAt: new Date(0),
@@ -1623,6 +1623,32 @@ describe("MCP loopback endpoints", () => {
 
     expect(response.status).toBe(200);
     expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ enabled: true, description: "", args: [], env: {}, headers: {} }),
+    });
+  });
+
+  it("stores disabled MCP connections with owner-scoped credentials and only echoes header keys", async () => {
+    const { create, deps, prisma, handler } = mcpDeps();
+    deps.secrets = { put: vi.fn().mockResolvedValue({ id: "ref", ciphertext: "sealed" }) } as never;
+    prisma.secret.create = vi.fn();
+    const { response } = await handler.handle(
+      rpc("mcp/servers/create", { ...createInput, enabled: false, headers: { "X-Test": "fixture-value" } }),
+      { prefix: "/rpc", context: { actor: actor(true) } },
+    );
+
+    expect(response.status).toBe(200);
+    const owner = { spaceId: "workspace-1", userId: "owner-1" };
+    expect(prisma.secret.create).toHaveBeenCalledWith({
+      data: { ...owner, id: "ref", ciphertext: "sealed", kind: "mcp" },
+    });
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ ...owner, enabled: false, headers: { "X-Test": true }, secretId: "ref" }),
+    });
+    const { json } = await response.json();
+    expect(json).toMatchObject({ enabled: false, hasSecret: true, headerKeys: ["X-Test"] });
+    expect(json).not.toHaveProperty("headers");
+    expect(json).not.toHaveProperty("secretId");
   });
 
   it("refuses to start OAuth against a stored loopback endpoint for a non-owner", async () => {

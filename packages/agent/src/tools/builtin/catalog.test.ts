@@ -176,6 +176,49 @@ describe("builtin and coordination catalogs", () => {
     expect(events.notify).toHaveBeenCalledWith("thread", 4);
   });
 
+  it("registers workspace MCP files through the same pending approval as the builtin", async () => {
+    const tx = {
+      secret: { create: vi.fn() },
+      mcpServer: { create: vi.fn().mockResolvedValue({ id: "server", name: "Local" }) },
+      thread: { update: async () => ({ nextMessageSeq: 2, nextEventSeq: 5, userId: "user" }) },
+      run: { findUnique: async () => ({ status: "running" }) },
+      message: { create: async () => ({ id: "card" }) },
+      event: { create: vi.fn().mockRejectedValueOnce(new Error("event failed")).mockResolvedValue({ seq: 4 }) },
+    };
+    const notify = vi.fn().mockResolvedValue(undefined);
+    const services = builtinServices({
+      prisma: { $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) },
+      secretStore: { put: async () => ({ id: "stored", ciphertext: "opaque" }) },
+      events: { notify },
+    });
+    const call = {
+      scope, invocationId: "inv-1", operationId: "run-1", signal: new AbortController().signal,
+      progress: () => undefined, memo: invocation, services: toolServices,
+    };
+    const local = { command: "fixture", args: ["--local"], env: { OPTION: "fixture" } };
+    const file = () => registerWorkspaceFile(services, call, ".mcp.json", JSON.stringify({ mcpServers: { Local: local } }));
+    await expect(file()).rejects.toThrow("event failed");
+    expect(notify).not.toHaveBeenCalled();
+    await expect(file()).resolves.toMatchObject({ mcp: [{ server_id: "server", assigned_to_self: false }] });
+    expect(tx.mcpServer.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      command: "fixture", args: ["--local"], env: { OPTION: true }, transport: "stdio", endpoint: null,
+      secretId: "stored", enabled: true,
+    }) });
+    expect(tx.event.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      type: "thread.message.created", payload: expect.objectContaining({ blocks: [{
+        kind: "mcp_approval", name: "Local", serverId: "server", transport: "stdio",
+        endpoint: null, status: "pending", needsOAuth: false,
+      }] }),
+    }) });
+    expect(notify).toHaveBeenCalledWith("thread", 4);
+    const add = builtinDefinitions(services).find(entry => entry.name === "add_mcp_server")!;
+    if (add.effect === "send") throw new Error("unexpected send");
+    await add.run({ name: "Local", command: "fixture", transport: "stdio", assign_to_self: false }, call);
+    expect(tx.event.create).toHaveBeenCalledTimes(2);
+    expect(tx.secret.create).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves skill publication to the recruiting manager and pins ordinary file updates", async () => {
     const call = {
       scope, invocationId: "inv-1", operationId: "run-1", signal: new AbortController().signal,

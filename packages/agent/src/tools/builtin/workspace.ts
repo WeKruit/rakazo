@@ -1,6 +1,6 @@
 import type { ComputerCommand, MessageBlock } from "@rakazo/contracts";
 import { findSkillByName, isSkillFilePath, parseSkillMd, redactSecrets } from "@rakazo/core";
-import type { McpServer, Prisma } from "@rakazo/db";
+import { createMcpServerInTransaction } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { skillAtLocation, skillNameAtLocation } from "@rakazo/adapters/modules/agent-skills";
 import {
@@ -72,38 +72,10 @@ export async function addMcpServer(
     });
   }
   const oauthLikely = needsOAuthProbe(parsed);
-  let serverRow: McpServer;
-  let approvalEventSeq: number | undefined;
+  let created;
   try {
-    const created = await deps.prisma.$transaction(async (tx) => {
-      if (storedCredential) {
-        await tx.secret.create({
-          data: {
-            id: storedCredential.id,
-            userId: run.userId,
-            spaceId: run.spaceId,
-            kind: "mcp",
-            ciphertext: storedCredential.ciphertext,
-          },
-        });
-      }
-      const server = await tx.mcpServer.create({
-        data: {
-          spaceId: run.spaceId,
-          userId: run.userId,
-          slug: parsed.slug,
-          name: parsed.name,
-          description: parsed.description,
-          transport: parsed.transport,
-          endpoint: parsed.endpoint ?? null,
-          command: parsed.command ?? null,
-          args: parsed.args as unknown as Prisma.InputJsonValue,
-          env: Object.fromEntries(Object.keys(parsed.env).map((key) => [key, true])),
-          headers: Object.fromEntries(Object.keys(parsed.headers).map((key) => [key, true])),
-          secretId: storedCredential?.id,
-          enabled: true,
-        },
-      });
+    created = await deps.prisma.$transaction(async (tx) => {
+      const server = await createMcpServerInTransaction(tx, run, { ...parsed, enabled: true }, storedCredential);
       if (!parsed.assignToSelf) return { server };
       const blocks: MessageBlock[] = [
         {
@@ -119,8 +91,6 @@ export async function addMcpServer(
       const committed = await persistMessageInTransaction(tx, run, "bot", blocks);
       return { server, eventSeq: committed.eventSeq };
     });
-    serverRow = created.server;
-    approvalEventSeq = created.eventSeq;
   } catch (error) {
     if (isUniqueViolation(error)) {
       return {
@@ -129,14 +99,14 @@ export async function addMcpServer(
     }
     throw error;
   }
-  if (approvalEventSeq !== undefined) {
-    await deps.events.notify(run.threadId, approvalEventSeq).catch((error) => {
+  if (created.eventSeq !== undefined) {
+    await deps.events.notify(run.threadId, created.eventSeq).catch((error) => {
       getLogger().error("MCP approval realtime notification", error);
     });
   }
   return {
     ok: true,
-    server_id: serverRow.id,
+    server_id: created.server.id,
     assigned_to_self: false,
     next_step: parsed.assignToSelf
       ? oauthLikely

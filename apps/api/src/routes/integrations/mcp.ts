@@ -2,6 +2,7 @@
 import { ORPCError } from "@orpc/server";
 import { buildMcpCredentialBlob, persistPreparedSecret } from "@rakazo/adapters";
 import { IsolationError, Prisma } from "@rakazo/db";
+import { createMcpServerInTransaction } from "@rakazo/domain/conversations";
 import { assertUserConnection } from "../../developer-access.js";
 import { dismissMcpServerApprovals, resolveMcpApprovalCards, revertConnectedMcpApprovals } from "../../mcp-approval.js";
 import { buildMcpUpdateMaterial } from "../../mcp-material.js";
@@ -61,40 +62,9 @@ export function integrations_mcpRoutes(host: any) {
                 computerContext(context.actor, "mcp", "mcp.create"),
               )
             : null;
-          const row = await deps.prisma.$transaction(async (tx) => {
-            if (stored) {
-              await tx.secret.create({
-                data: {
-                  id: stored.id,
-                  userId: context.actor.userId,
-                  spaceId: context.actor.spaceId,
-                  kind: "mcp",
-                  ciphertext: stored.ciphertext,
-                },
-              });
-            }
-            return tx.mcpServer.create({
-              data: {
-                spaceId: context.actor.spaceId,
-                userId: context.actor.userId,
-                slug: input.slug,
-                name: input.name,
-                description: input.description,
-                transport: input.transport,
-                endpoint: "endpoint" in input ? input.endpoint : null,
-                command: "command" in input ? input.command : null,
-                args: ("args" in input ? input.args : []) as Prisma.InputJsonValue,
-                env: ("env" in input
-                  ? Object.fromEntries(Object.keys(input.env).map((key) => [key, true]))
-                  : {}) as Prisma.InputJsonValue,
-                headers: ("headers" in input
-                  ? Object.fromEntries(Object.keys(input.headers).map((key) => [key, true]))
-                  : {}) as Prisma.InputJsonValue,
-                secretId: stored?.id,
-                enabled: input.enabled,
-              },
-            });
-          });
+          const row = await deps.prisma.$transaction((tx) =>
+            createMcpServerInTransaction(tx, context.actor, input, stored),
+          );
           return mcpServerForActor(row, context.actor);
         }),
         update: ownerOnly.mcp.servers.update.handler(async ({ context, input }) => {

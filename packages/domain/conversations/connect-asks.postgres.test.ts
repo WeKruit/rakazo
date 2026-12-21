@@ -48,6 +48,30 @@ describe.skipIf(!url)("OAuth connection cards (PostgreSQL)", () => {
     });
     return { thread, run, pause: { spaceId, botId, threadId: thread.id, runId: run.id } };
   }
+  it("keeps the MCP credential and registration in the approval transaction", async () => {
+    const { userId, spaceId } = identity;
+    const server = {
+      slug: `fixture-${suffix}`, name: "Fixture", description: "", transport: "sse" as const,
+      endpoint: "https://example.test/events", headers: { Authorization: "fixture" }, enabled: true,
+    };
+    const stored = { id: randomUUID(), ciphertext: "opaque" };
+    await expect(prisma.$transaction(async tx => {
+      await recruiting.createMcpServerInTransaction(tx, identity, server, stored);
+      throw new Error("approval failed");
+    })).rejects.toThrow("approval failed");
+    expect(await prisma.secret.findUnique({ where: { id: stored.id } })).toBeNull();
+    const row = await prisma.$transaction(tx =>
+      recruiting.createMcpServerInTransaction(tx, identity, server, stored));
+    expect(row).toMatchObject({
+      userId, spaceId, transport: "sse", endpoint: server.endpoint, command: null,
+      args: [], env: {}, headers: { Authorization: true }, secretId: stored.id,
+    });
+    expect(await prisma.secret.findUnique({ where: { id: stored.id } })).toMatchObject({
+      userId, spaceId, kind: "mcp", ...stored,
+    });
+    expect(await prisma.botMcpServer.count({ where: { serverId: row.id } })).toBe(0);
+  });
+
   it("reuses one OAuth card across concurrent runs, retains the draft after leaving and verifies its own Google account", async () => {
     const { userId, spaceId, botId } = identity;
     const otherUserId = "foreign-recruiter";

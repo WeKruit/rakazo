@@ -1,5 +1,36 @@
-import { type AskConnection } from "@rakazo/contracts";
+import type { Actor, AskConnection, McpServerConfigInput } from "@rakazo/contracts";
 import type { Prisma } from "@rakazo/db";
+import type { SecretRecord } from "../ports/index.js";
+
+/** Registration shares the caller's transaction with any approval card. It never assigns a bot. */
+export async function createMcpServerInTransaction(
+  tx: Prisma.TransactionClient,
+  { spaceId, userId }: Pick<Actor, "spaceId" | "userId">,
+  input: Pick<McpServerConfigInput, "slug" | "name" | "description" | "transport" | "enabled"> & {
+    endpoint?: string;
+    command?: string;
+    args?: string[];
+    env?: Record<string, string>;
+    headers?: Record<string, string>;
+  },
+  stored: Pick<SecretRecord, "id" | "ciphertext"> | null,
+) {
+  if (stored) {
+    await tx.secret.create({
+      data: { id: stored.id, spaceId, userId, kind: "mcp", ciphertext: stored.ciphertext },
+    });
+  }
+  return tx.mcpServer.create({
+    data: {
+      spaceId, userId, slug: input.slug, name: input.name, description: input.description,
+      transport: input.transport, endpoint: input.endpoint ?? null, command: input.command ?? null,
+      args: input.args ?? [],
+      env: Object.fromEntries(Object.keys(input.env ?? {}).map(key => [key, true])),
+      headers: Object.fromEntries(Object.keys(input.headers ?? {}).map(key => [key, true])),
+      secretId: stored?.id, enabled: input.enabled,
+    },
+  });
+}
 
 type Db = Pick<Prisma.TransactionClient, "mcpServer" | "botMcpServer" | "message">;
 
