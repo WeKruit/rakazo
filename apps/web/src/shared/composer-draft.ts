@@ -1,5 +1,6 @@
 /** Per-thread composer draft persistence (survives tab reloads and discards). */
 
+import { RecruitingCandidateSelectionSchema, type RecruitingCandidateSelection } from "@rakazo/contracts";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
 export const COMPOSER_DRAFT_STORAGE_PREFIX = "rakazo.composerDraft.";
@@ -96,6 +97,69 @@ export function writeComposerDraft(
   } catch {
     // Quota or private-mode failures: the draft still lives in memory.
   }
+}
+
+export type SelectionScope = { account: string; roleId: string };
+type Fragment = { start: number; end: number; keys: string[] };
+type Draft = { text: string; parts: Fragment[]; nonce?: string };
+const selectedDraft = "\0selection:";
+
+function encode(draft: Draft, scope?: SelectionScope) {
+  if (draft.parts.length && scope) return selectedDraft + JSON.stringify({ ...draft, ...scope });
+  return draft.text.startsWith("\0") ? "\0" + draft.text : draft.text;
+}
+
+function restore(raw: string, scope?: SelectionScope): Draft {
+  if (!raw.startsWith(selectedDraft)) return { text: raw.startsWith("\0\0") ? raw.slice(1) : raw, parts: [] };
+  try {
+    const value = JSON.parse(raw.slice(selectedDraft.length));
+    if (scope && value.account === scope.account && value.roleId === scope.roleId &&
+        typeof value.text === "string" && Array.isArray(value.parts) &&
+        value.parts.every((part: Fragment) => Number.isInteger(part.start) && Number.isInteger(part.end) &&
+          part.start >= 0 && part.start < part.end && part.end <= value.text.length &&
+          RecruitingCandidateSelectionSchema.safeParse({ roleId: scope.roleId, candidateKeys: part.keys }).success))
+      return value;
+  } catch {
+    // Ignore a corrupt selection rather than sending its caption alone.
+  }
+  return { text: "", parts: [] };
+}
+
+/** Keep offsets with the draft. The caret distinguishes deleting the first of two identical labels. */
+export function useComposerDraft(threadKey: string, scope?: SelectionScope) {
+  const [value, setValue] = useState(() => restore(readComposerDraft(threadKey), scope));
+  const { text, parts } = value;
+  const selection = scope && parts.length ? {
+    roleId: scope.roleId, candidateKeys: [...new Set(parts.flatMap(part => part.keys))],
+  } : undefined;
+  function edit(next: string, caret = next.length, added?: RecruitingCandidateSelection, length = 0) {
+    const delta = next.length - text.length;
+    let start = 0;
+    while (parts.length && start < caret && start < text.length && text[start] === next[start]) start++;
+    const end = caret - delta;
+    const suffixUnchanged = parts.length && text.slice(end) === next.slice(caret);
+    const updated = parts.flatMap(part => {
+      if (part.end <= start) return [part];
+      if (suffixUnchanged && part.start >= end)
+        return [{ ...part, start: part.start + delta, end: part.end + delta }];
+      return [];
+    });
+    if (added && added.roleId === scope?.roleId)
+      updated.push({ start: next.length - length, end: next.length, keys: added.candidateKeys });
+    const draft = { text: next, parts: updated };
+    setValue(draft);
+    writeComposerDraft(threadKey, encode(draft, scope));
+  }
+  function begin(nonce?: string) {
+    const sent = { text, parts, nonce };
+    if (selection) setValue(sent);
+    return beginComposerDraftSubmission(threadKey, encode(sent, scope));
+  }
+  function clear(accepted?: string) {
+    setValue(current => accepted && current.text !== restore(accepted, scope).text ? current : { text: "", parts: [] });
+  }
+  return { draft: text, selection, edit, begin, clear, restoreDraft: () => setValue(value),
+    nonce: selection && typeof value.nonce === "string" ? value.nonce : undefined };
 }
 
 /**

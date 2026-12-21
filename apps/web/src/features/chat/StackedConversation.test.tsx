@@ -38,6 +38,7 @@ vi.mock("./ShellMessage", () => ({
   ),
 }));
 
+import { useComposerDraft } from "../../shared/composer-draft";
 import { StackedConversation } from "./StackedConversation";
 const files = {
   pendingAttachments: [], attachmentNotice: [], onAttachmentPick: () => false,
@@ -253,7 +254,7 @@ it("lands on the request when a link targets a hidden handoff", async () => {
   expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
 });
 
-async function mountFocused(messageId?: string) {
+async function mountFocused(messageId?: string, selectionScope?: { account: string; roleId: string }) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host = document.createElement("div");
   document.body.append(host);
@@ -263,6 +264,7 @@ async function mountFocused(messageId?: string) {
       <StackedConversation
         attachments={files}
         groupId="role"
+        selectionScope={selectionScope}
         messageId={messageId}
         title="Designer"
         bots={[]}
@@ -442,6 +444,29 @@ it("resumes from its cursor after a dropped connection, without reading the conv
   expect(host!.querySelector('[data-message="before-drop"]')).not.toBeNull();
   expect(host!.querySelector('[data-message="after-drop"]')).not.toBeNull();
   expect(api.get).toHaveBeenCalledTimes(1);
+});
+
+it("restores a selection only in the same account and role and sends it from the side pane", async () => {
+  const scope = { account: "owner", roleId: "role" };
+  const selection = { roleId: "role", candidateKeys: ["one"] };
+  function Draft() {
+    const draft = useComposerDraft("group:role", scope);
+    return <button onClick={() => draft.edit("Review", 6, selection, 6)} />;
+  }
+  api.get.mockResolvedValue(snapshot);
+  api.send.mockResolvedValue({ ok: true });
+  await mountFocused();
+  await act(async () => root!.render(<Draft />));
+  await act(async () => host!.querySelector("button")!.click());
+  for (const current of [{ ...scope, account: "other" }, { ...scope, roleId: "other" }, scope]) {
+    await act(async () => root!.unmount());
+    host!.remove();
+    await mountFocused(undefined, current);
+    expect(host!.querySelector("textarea")!.value).toBe(current === scope ? "Review" : "");
+  }
+  await typeDraft("Review now");
+  await act(async () => { host!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  expect(api.send).toHaveBeenCalledWith(expect.objectContaining({ text: "Review now", recruitingContext: { selection } }));
 });
 
 it("recovers the docked chat draft after remount and clears it after acceptance", async () => {

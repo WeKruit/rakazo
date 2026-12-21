@@ -537,7 +537,9 @@ export function ShellPage() {
           attachments={model}
           visit={visit}
           onRoleDelivered={openDeliveredRole}
-          key={`${stackedGroup.id}:${stacked?.messageId ?? ""}`}
+          key={`${accountKey}:${stackedGroup.roleId}:${stackedGroup.id}:${stacked?.messageId ?? ""}`}
+          selectionScope={accountSpace && stackedGroup.roleId
+            ? { account: accountKey, roleId: stackedGroup.roleId } : undefined}
           groupId={stackedGroup.id}
           messageId={stacked?.messageId}
           title={

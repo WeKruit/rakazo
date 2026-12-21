@@ -52,11 +52,10 @@ import { useDraftSuggestion } from "../../shared/components/DraftSuggestion";
 import type { ArtifactTarget } from "../../shared/artifact-open";
 import { newClientId } from "../../shared/client-id";
 import {
-  beginComposerDraftSubmission,
-  readComposerDraft,
+  type SelectionScope,
+  useComposerDraft,
   settleComposerDraftSubmission,
   subscribeComposerDraftAccepted,
-  writeComposerDraft,
 } from "../../shared/composer-draft";
 import { previewMessageText } from "../../shared/message-text";
 import { isFileDrag, isFilePaste } from "../../shared/pending-attachments";
@@ -125,6 +124,7 @@ export const Composer = memo(function Composer({
   onSlashOpen,
   onSlashAction,
   draftKey,
+  selectionScope,
   onDraftInput,
   contextKey,
   enterToSend,
@@ -167,6 +167,7 @@ export const Composer = memo(function Composer({
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
   draftKey: string;
+  selectionScope?: SelectionScope;
   /** The recruiter typed into the draft (the conversation can start before the message is sent). */
   onDraftInput?: () => void;
   contextKey?: string;
@@ -179,7 +180,8 @@ export const Composer = memo(function Composer({
 }) {
   const { t } = useLingui();
   const [backgroundTasksOpen, setBackgroundTasksOpen] = useState(false);
-  const [draft, setDraft] = useState(() => readComposerDraft(draftKey));
+  const composer = useComposerDraft(draftKey, selectionScope);
+  const { draft, clear } = composer;
   const [mentionQuery, setMentionQuery] = useState<string | null>(() => {
     const mentionMatch = /(?:^|\s)@([\w-]*)$/.exec(draft);
     return mentionMatch ? (mentionMatch[1] ?? "") : null;
@@ -199,13 +201,13 @@ export const Composer = memo(function Composer({
   useEffect(
     () =>
       subscribeComposerDraftAccepted(draftKey, (text) => {
-        setDraft((current) => (current === text ? "" : current));
+        clear(text);
         setMentionQuery(null);
         setSlashQuery(null);
       }),
-    [draftKey],
+    [draftKey, clear],
   );
-  const retryNonce = useRef<{ nonce: string; contextKey?: string } | null>(null);
+  const retryNonce = useRef<{ nonce: string; contextKey?: string } | null>(composer.nonce ? { nonce: composer.nonce, contextKey } : null);
   const replyId = replyTarget?.id ?? null;
   const quote = replyTarget ? (replyQuote ?? null) : null;
   const previousReply = useRef({ id: replyId, quote });
@@ -297,13 +299,10 @@ export const Composer = memo(function Composer({
     if (onAttachmentPick(files)) markEdited();
   }
 
-  const selected = useRef<{ draftKey: string; text: string; selection: RecruitingCandidateSelection } | null>(null);
-  function updateDraft(value: string) {
-    if (selected.current && !value.includes(selected.current.text)) selected.current = null;
+  function updateDraft(value: string, caret = value.length, added?: RecruitingCandidateSelection, length?: number) {
     markEdited();
     if (value.trim()) onDraftInput?.();
-    writeComposerDraft(draftKey, value);
-    setDraft(value);
+    composer.edit(value, caret, added, length);
     const mentionMatch = /(?:^|\s)@([\w-]*)$/.exec(value);
     setMentionQuery(mentionMatch ? (mentionMatch[1] ?? "") : null);
     // `/` only at the start of the draft so forced skills expand (`Use skill:` / `/Name` prefix).
@@ -324,8 +323,8 @@ export const Composer = memo(function Composer({
         if (contextHandle.current !== handle || target !== draftKey || !textarea || !text.trim())
           return;
         const next = `${draft}${draft ? "\n\n" : ""}${text}`;
-        selected.current = selection ? { draftKey, text, selection } : null;
-        updateDraft(next);
+        if (selection && selection.roleId !== selectionScope?.roleId) return;
+        updateDraft(next, next.length, selection, text.length);
         const revision = editRevision.current;
         focusComposer();
         let interrupted = false;
@@ -357,8 +356,7 @@ export const Composer = memo(function Composer({
   function insertMention(mention: ComposerMention) {
     markEdited();
     const next = draft.replace(/@([\w-]*)$/, "");
-    writeComposerDraft(draftKey, next);
-    setDraft(next);
+    composer.edit(next);
     setMentionQuery(null);
     setMentionHighlightIndex(0);
     setSelectedMentions((current) =>
@@ -372,15 +370,13 @@ export const Composer = memo(function Composer({
   function insertSkill(skill: AgentSkillCatalogEntry) {
     markEdited();
     setSelectedSkill(skill);
-    writeComposerDraft(draftKey, "");
-    setDraft("");
+    composer.edit("");
     setSlashQuery(null);
   }
 
   function runSlashAction(action: SlashActionId) {
     markEdited();
-    writeComposerDraft(draftKey, "");
-    setDraft("");
+    composer.edit("");
     setSlashQuery(null);
     onSlashAction?.(action);
   }
@@ -441,11 +437,9 @@ export const Composer = memo(function Composer({
         : newClientNonce();
     retryNonce.current = null;
     const text = serializeComposerPrompt(draft, selectedSkill, selectedMentions);
-    const current = selected.current;
-    const selection = current?.draftKey === draftKey && draft.includes(current.text) ? current.selection : undefined;
-    selected.current = null;
-    const submission = beginComposerDraftSubmission(draftKey, draft);
-    setDraft("");
+    const { selection } = composer;
+    const submission = composer.begin(!replyId && !pendingAttachments.length && !selectedSkill && !selectedMentions.length ? clientNonce : undefined);
+    clear();
     setMentionQuery(null);
     setMentionHighlightIndex(0);
     setSlashQuery(null);
@@ -469,8 +463,7 @@ export const Composer = memo(function Composer({
     // Restore only an untouched draft, retaining its nonce for an unchanged retry.
     if (editRevision.current !== revision) return;
     retryNonce.current = { nonce: clientNonce, contextKey };
-    selected.current = current;
-    setDraft(draft);
+    composer.restoreDraft();
     setSelectedSkill(selectedSkill);
     setSelectedMentions(mentions);
   }
@@ -532,7 +525,7 @@ export const Composer = memo(function Composer({
     const textarea = event.currentTarget;
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
-    updateDraft(`${draft.slice(0, start)}${text}${draft.slice(end)}`);
+    updateDraft(`${draft.slice(0, start)}${text}${draft.slice(end)}`, start + text.length);
     const caret = start + text.length;
     window.requestAnimationFrame(() => {
       textareaRef.current?.setSelectionRange(caret, caret);
@@ -875,7 +868,7 @@ export const Composer = memo(function Composer({
                 if (highlightRef.current)
                   highlightRef.current.scrollTop = event.currentTarget.scrollTop;
               }}
-              onChange={(event) => updateDraft(event.target.value)}
+              onChange={(event) => updateDraft(event.target.value, event.target.selectionStart)}
               onPaste={handlePaste}
               onKeyDown={(event) => {
                 if (hint.handleKey(event)) return;

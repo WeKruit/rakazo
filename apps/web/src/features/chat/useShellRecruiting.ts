@@ -870,12 +870,16 @@ export function useShellRecruiting({
   /** The recruiter's own text into the role conversation; the coordinator routes it. */
   async function sendRoleText(text: string, selection?: RecruitingCandidateSelection): Promise<boolean> {
     if (!inGroup && !active) return false;
+    const key = selection && JSON.stringify([userId, bootstrapMe?.spaceId, composerDraftKey, text, selection]);
+    const clientNonce = (key && candidateRequests.current.get(key)) || newClientId();
+    if (key) candidateRequests.current.set(key, clientNonce);
     await rpc.threads.send({
       ...(inGroup ? { groupId: groupId! } : { botId: active!.id }),
       text,
       ...(selection ? { recruitingContext: { selection } } : {}),
-      clientNonce: crypto.randomUUID(),
+      clientNonce,
     });
+    if (key && candidateRequests.current.get(key) === clientNonce) candidateRequests.current.delete(key);
     if (inGroup) void refreshGroupThread(groupId!).catch(() => undefined);
     else void refreshThread(active!.id).catch(() => undefined);
     return true;

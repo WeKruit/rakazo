@@ -355,6 +355,7 @@ export function ShellConversation({
   const liveSearchRole = activeSnapshot?.groupId;
   const liveSearchProgress = activeGroup?.progress;
   const liveSearchRoleId = activeGroup?.roleId ?? activeSnapshot?.recruitingRoleId;
+  const draftRoleId = liveSearchRoleId ?? currentBindingRead?.workspace?.role.id;
   const liveSearch = useMemo(
     () =>
       inGroup &&
@@ -1133,9 +1134,11 @@ export function ShellConversation({
               ) : null}
               {active || activeGroup ? (
                 <Composer
-                  key={`${userId}:${bootstrapMe?.spaceId}:${composerDraftKey}:${showToolActivity ? "developer" : "recruiting"}`}
+                  key={`${userId}:${bootstrapMe?.spaceId}:${draftRoleId}:${composerDraftKey}:${showToolActivity ? "developer" : "recruiting"}`}
                   ref={composerRef}
                   draftKey={composerDraftKey}
+                  selectionScope={draftRoleId && userId && bootstrapMe?.userId === userId
+                    ? { account: JSON.stringify([userId, bootstrapMe.spaceId]), roleId: draftRoleId } : undefined}
                   onDraftInput={
                     emptyCrmChat
                       ? undefined

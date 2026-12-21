@@ -20,11 +20,10 @@ import { LoadingState, Shimmer } from "../../shared/components/ai/primitives";
 import { createDraftFeedback, useDraftSuggestion } from "../../shared/components/DraftSuggestion";
 import { lazyPanel } from "../../shared/components/ErrorBoundary";
 import {
-  beginComposerDraftSubmission,
-  readComposerDraft,
+  type SelectionScope,
+  useComposerDraft,
   settleComposerDraftSubmission,
   subscribeComposerDraftAccepted,
-  writeComposerDraft,
 } from "../../shared/composer-draft";
 import { newClientId } from "../../shared/client-id";
 import { localTimezone } from "../../shared/local-timezone";
@@ -57,6 +56,7 @@ const asyncNoop = async () => undefined;
  */
 export function StackedConversation({
   groupId,
+  selectionScope,
   attachments,
   visit = null,
   onRoleDelivered,
@@ -70,6 +70,7 @@ export function StackedConversation({
   onOpenFull,
 }: {
   groupId: string;
+  selectionScope?: SelectionScope;
   attachments: AttachmentControls;
   visit?: string | null;
   onRoleDelivered?: (groupId: string) => void;
@@ -98,12 +99,13 @@ export function StackedConversation({
   const [answerInFlight, setAnswerInFlight] = useState(false);
   // The stacked and full views are two presentations of the same group conversation.
   const draftKey = `group:${groupId}`;
-  const [draft, setDraft] = useState(() => readComposerDraft(draftKey));
+  const composer = useComposerDraft(draftKey, selectionScope);
+  const { draft, clear } = composer;
   useEffect(
     () => subscribeComposerDraftAccepted(draftKey, (text) => {
-      setDraft((current) => current === text ? "" : current);
+      clear(text);
     }),
-    [draftKey],
+    [draftKey, clear],
   );
   const [sending, setSending] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -264,10 +266,9 @@ export function StackedConversation({
         : null,
     [suggestionId],
   );
-  function edit(text: string) {
+  function edit(text: string, caret?: number) {
     editRevision.current += 1;
-    setDraft(text);
-    writeComposerDraft(draftKey, text);
+    composer.edit(text, caret);
     if (text.trim()) prepareConversation(groupId);
   }
   const hint = useDraftSuggestion(
@@ -297,8 +298,8 @@ export function StackedConversation({
     const text = draft.trim();
     if ((!text && !picked.length) || sending) return;
     const revision = editRevision.current;
-    const submission = beginComposerDraftSubmission(draftKey, draft);
-    const clientNonce = newClientId();
+    const clientNonce = (!picked.length && composer.nonce) || newClientId();
+    const submission = composer.begin(picked.length ? undefined : clientNonce);
     followRoleOpening(groupId, clientNonce);
     const echo = (change: (thread: ThreadSnapshot) => ThreadSnapshot) => {
       const accepted = acceptedSnapshot.current;
@@ -320,6 +321,7 @@ export function StackedConversation({
           clientNonce,
           text,
           artifactIds,
+          ...(composer.selection ? { recruitingContext: { selection: composer.selection } } : {}),
           uiLocale: i18n.locale || undefined,
           timeZone: localTimezone(),
         },
@@ -327,7 +329,7 @@ export function StackedConversation({
       );
       settleComposerDraftSubmission(draftKey, submission, true);
       for (const item of picked) attachments.removeAttachment(item);
-      if (editRevision.current === revision) setDraft("");
+      if (editRevision.current === revision) clear();
     } catch (err) {
       settleComposerDraftSubmission(draftKey, submission, false);
       echo((thread) => removePendingUserMessage(thread, clientNonce));
@@ -507,7 +509,7 @@ export function StackedConversation({
         <Textarea
           ref={input}
           value={draft}
-          onChange={(event) => edit(event.target.value)}
+          onChange={(event) => edit(event.target.value, event.target.selectionStart)}
           onKeyDown={(event) => {
             if (hint.handleKey(event)) return;
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
