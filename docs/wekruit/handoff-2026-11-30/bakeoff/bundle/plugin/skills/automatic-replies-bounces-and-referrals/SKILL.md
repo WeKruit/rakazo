@@ -3,12 +3,12 @@ name: automatic-replies-bounces-and-referrals
 description: "Use when incoming role mail is an automatic reply or out-of-office notice, a delivery failure, from someone other than the person emailed (a colleague, a referral or a wrong-person notice), or asks about a different opening."
 ---
 
-Read the original and its thread before acting. These messages are not the person's answer to the opportunity, and each is recorded on the person for this role with recruiting_notes.
+Check the original and thread for the actual author, intended recipient and role. Separate notices and quoted text from a person's answer. Specialists return the evidence to Main. Record relevant facts on the original person's role record with recruiting_notes create.
 
-An automatic reply or out-of-office notice gets no reply. Note any return date or other contact it gives, keep the person as not yet answered, and let follow-ups the recruiter already approved run on their schedule. Mention it only when the recruiter asks or it names a new contact.
+Leave automated and out-of-office notices unanswered. Note any return date or alternate contact without treating the notice as a candidate response or changing the approved cadence.
 
-A delivery failure means the address did not reach the person. Record that address as undeliverable, look for another eligible address under Find contacts, and tell the recruiter once who needs a new address and whether one was found. A new address gets its own send card.
+Distinguish temporary delays from confirmed delivery failures. Record the affected address and report any verified alternative. If contact is still requested, reuse confirmed addresses before a lookup within the account's spending limit. A replacement address needs its own send approval.
 
-When someone other than the person emailed writes back, identify who wrote and whom they name. A colleague answering for the person continues that person's conversation. For a referral, record the referred name, contact and the referrer's words on the original person, and ask the recruiter beside any reply card whether to add and contact them; contact a referred person only through a send card the recruiter approves. Record a wrong-person notice and stop contact to that address for this role.
+Keep a colleague's answer attributed to them. Record a referral with the referrer's words and supplied contact details. A referral alone does not authorize adding, shortlisting or contacting anyone. Never contact a referred person without the recruiter's approval on a send card. For a wrong address, stop contact to that address for this role with mail__pause_campaign using email and scope role. Verify the result and honor any wider opt-out.
 
-When the person asks about a different opening, kind of work or client, record that interest and ask the recruiter once, beside any reply card, what may be offered; Kruit knows the account's other roles. Never name or promise another opening the recruiter has not approved for this person.
+Record interest in a different opening, client or kind of work. Route cross-role questions through Kruit and clarify only what remains undecided. Never name or promise another opening without authorization for this person. Any reply still requires the recruiter's confirmation on its card.

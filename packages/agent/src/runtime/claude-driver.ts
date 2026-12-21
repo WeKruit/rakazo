@@ -902,17 +902,25 @@ async function runClaudeQuery(
     const handedOver = deferred || owed ? [] : await inTranscript(queued);
     const interrupted = handedOver.at(-1);
     for (const earlier of handedOver.slice(0, -1)) await mark(earlier, interrupted!.id);
+    const runApproved = async (operationId: string, input: Input, effectId: string) =>
+      runApprovedCall(
+        {
+          prisma: db,
+          services: deps.runner.services,
+          config,
+          scope: await config.toolContext(),
+          signal: allSignals,
+        },
+        operationId,
+        input,
+        effectId,
+      );
     let outcomeInputId: string | undefined;
     async function submitCardOutcome(decision: Input, toolCallId: string, answer: ClaudeCardAnswer) {
       const resolution = withdrawn
         ? { unavailable: withdrawn.reason }
         : answer.effectId && answer.approved
-          ? await runApprovedCall(
-              { prisma: db, services: deps.runner.services, config, signal: allSignals },
-              decision.id,
-              decision,
-              answer.effectId,
-            )
+          ? await runApproved(decision.id, decision, answer.effectId)
           : { text: answer.text, result: answer.result, approved: answer.approved };
       queue.push(
         claudeUserInput(decision, endpoint.nativeSessionId, [
@@ -1181,17 +1189,7 @@ async function runClaudeQuery(
         runApproved: async (effectId) => {
           if (!current.input || current.answer?.effectId !== effectId || !current.answer.approved)
             throw new Error("This approval does not address the original action.");
-          return runApprovedCall(
-            {
-              prisma: db,
-              services: deps.runner.services,
-              config: { ...config, toolContext: config.toolContext },
-              signal: allSignals,
-            },
-            current.id,
-            current.input,
-            effectId,
-          );
+          return runApproved(current.id, current.input, effectId);
         },
         started: (name, id, args) => {
           if (current.input?.payload.cancellationShownOnCard && id !== current.input.payload.toolCallId)
@@ -1408,17 +1406,7 @@ async function runClaudeQuery(
       // must execute its own saved effect before the model sees the answer.
       let resolvedCard: unknown;
       if (i.kind === "cardAnswer" && i.payload.effectId && i.payload.approved) {
-        resolvedCard = await runApprovedCall(
-          {
-            prisma: db,
-            services: deps.runner.services,
-            config,
-            signal: allSignals,
-          },
-          run!.id,
-          i,
-          i.payload.effectId,
-        );
+        resolvedCard = await runApproved(run!.id, i, i.payload.effectId);
       }
       const context =
         prior.length || resolvedCard || personalSkills.length || recruiterMessageId

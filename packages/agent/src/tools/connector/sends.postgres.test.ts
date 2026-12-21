@@ -683,7 +683,8 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       runApprovedCall(
         {
           prisma: p,
-          config: { toolSet: set, toolContext: async () => scope },
+          config: { toolSet: set },
+          scope,
           services,
           signal: new AbortController().signal,
           approvalVerification: binding,
@@ -827,7 +828,8 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
           runApprovedCall(
             {
               prisma: p,
-              config: { toolSet: set, toolContext: async () => scope },
+              config: { toolSet: set },
+              scope,
               services,
               signal: new AbortController().signal,
               approvalVerification: binding,

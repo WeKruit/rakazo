@@ -40,7 +40,7 @@ import type { AccountModelRequest, AccountModels } from "./harness-models.js";
 import { createAccountModels } from "./harness-models.js";
 import { ROLE_CONTEXT_KEY } from "../input/role-context.js";
 import type { SessionConfig } from "./session-config.js";
-import { buildSessionConfig } from "./session-config.js";
+import { buildSessionConfig, piToolScope } from "./session-config.js";
 import { driveAsSessionAccount, NO_LONGER_AVAILABLE, runApprovedCall } from "./session-driver.js";
 import type {
   SessionHostDeps,
@@ -2137,9 +2137,9 @@ describe("the runner's card press", () => {
         openSession: memorySessions(),
         inputs,
         config: () => config,
-        runApproved: (operationId, input, effectId) =>
+        runApproved: async (operationId, input, effectId) =>
           runApprovedCall(
-            { prisma, services, config, signal: controller.signal },
+            { prisma, services, config, scope: await piToolScope(config), signal: controller.signal },
             operationId,
             input,
             effectId,
@@ -2177,6 +2177,13 @@ describe("the runner's card press", () => {
     expect(results).toEqual([{ id: "send-1", text: "The daily send limit is reached." }]);
   });
 
+  it("resolves Pi approval scope with the background context", async () => {
+    const toolContext = vi.fn(async () => scope);
+    expect(await piToolScope({ toolContext })).toBe(scope);
+    expect(toolContext).toHaveBeenCalledExactlyOnceWith(BACKGROUND_CONTEXT);
+    expect(await piToolScope({})).toBeUndefined();
+  });
+
   // The cards waiting in production at the cut-over, by kind: each goes to its send tool's own
   // dispatch, or is closed with nothing run (a retired tool, one that no longer asks, or one
   // with no tool here, such as the removed Cal.com booking).
@@ -2195,7 +2202,9 @@ describe("the runner's card press", () => {
         request: {},
         card: { title: name, recipients: [], content: "" },
       }),
-      async dispatch(_request, _call, effectId) {
+      async dispatch(_request, call, effectId) {
+        expect(call.scope).toBe(scope);
+        expect(call.invocationId).toBe("k");
         dispatched.push(`${name}:${effectId}`);
         return { status: "sent", result: { sent: 1 } };
       },
@@ -2238,6 +2247,7 @@ describe("the runner's card press", () => {
     const prisma = {
       externalEffect: {
         findFirst: async ({ where }: { where: { id: string } }) => {
+          expect(where).toMatchObject({ spaceId: scope.spaceId, run: { threadId: scope.threadId } });
           const row = effects.get(where.id);
           return row
             ? { id: where.id, kind: row.kind, request: {}, result: row.result, idempotencyKey: "k" }
@@ -2255,6 +2265,16 @@ describe("the runner's card press", () => {
         },
       },
     } as never;
+    const unavailable = await runApprovedCall(
+      { prisma, services, config: { toolSet }, scope: undefined, signal: new AbortController().signal },
+      "run-1",
+      null,
+      "missing-scope",
+    );
+    expect(unavailable).toMatchObject({
+      isError: true,
+      content: [{ text: "This session's tools cannot run an approved action." }],
+    });
     const table: [kind: string, result: unknown, outcome: "dispatch" | "closed"][] = [
       ["instantly__instantly__activate_campaign", null, "dispatch"],
       ["mcp__google-calendar__create_event", { schedulingApprovalEvidence: {} }, "dispatch"],
@@ -2280,7 +2300,8 @@ describe("the runner's card press", () => {
         {
           prisma,
           services,
-          config: { toolSet, toolContext: async () => scope },
+          config: { toolSet },
+          scope,
           signal: new AbortController().signal,
         },
         "run-1",

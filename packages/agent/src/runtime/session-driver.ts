@@ -1,6 +1,7 @@
 import { verifyDeferredApproval, type ApprovalDispatchBinding } from "@rakazo/adapters/modules/approval-verification";
 import { randomUUID } from "node:crypto";
-import type { JsonValue, Session } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
+import type { Session } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, StorageBackedSession } from "@earendil-works/pi-agent-core";
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import { boundDirectApprovalDetails, catalogApprovalDetails, recruitingBotKey } from "@rakazo/core";
@@ -24,7 +25,7 @@ import {
   replayProjection,
   toolResultError,
 } from "./run-projection.js";
-import type { SessionConfig } from "./session-config.js";
+import { piToolScope, type SessionConfig } from "./session-config.js";
 import type {
   ApprovedCallOutcome,
   RunApprovedCall,
@@ -147,7 +148,8 @@ export async function runApprovedCall(
   deps: {
     prisma: Pick<PrismaClient, "externalEffect" | "thread">;
     services: ToolServices;
-    config: Pick<SessionConfig, "toolSet" | "toolContext" | "checkTool">;
+    config: Pick<SessionConfig, "toolSet" | "checkTool">;
+    scope: ToolScope | undefined;
     signal: AbortSignal;
     approvalVerification?: ApprovalDispatchBinding;
   },
@@ -159,10 +161,10 @@ export async function runApprovedCall(
     content: [{ type: "text", text }],
     isError: true,
   });
-  const { toolSet, toolContext, checkTool } = deps.config;
-  if (!toolSet || typeof toolContext !== "function")
+  const { toolSet, checkTool } = deps.config;
+  const { scope } = deps;
+  if (!toolSet || !scope)
     return failed("This session's tools cannot run an approved action.");
-  const scope = (await toolContext(BACKGROUND_CONTEXT)) as ToolScope;
   const effect = await deps.prisma.externalEffect.findFirst({
     where: { id: effectId, spaceId: scope.spaceId, run: { threadId: scope.threadId } },
     select: { id: true, kind: true, request: true, result: true, idempotencyKey: true },
@@ -258,6 +260,7 @@ export function createSessionDriver(
               prisma: deps.prisma,
               services: deps.runner.services,
               config,
+              scope: await config.toolContext(),
               signal,
               approvalVerification: binding,
             },
@@ -457,8 +460,8 @@ export function createSessionDriver(
             .catch(() => null);
           if (!routine?.probeCommand) return undefined;
           const loaded = await buildConfig();
-          if (typeof loaded.toolContext !== "function") return undefined;
-          const scope = (await loaded.toolContext(BACKGROUND_CONTEXT)) as ToolScope;
+          const scope = await piToolScope(loaded);
+          if (!scope) return undefined;
           triggers.set(operationId, input.trigger);
           await projection!.openRun(operationId, runInputOf(input));
           const probe = await runner.probe(scope, operationId, routine.probeCommand);
@@ -497,6 +500,7 @@ export function createSessionDriver(
                 prisma: deps.prisma,
                 services: runner.services,
                 config: loaded,
+                scope: loaded.toolSet ? await piToolScope(loaded) : undefined,
                 signal: AbortSignal.any([signal, stop.signal]),
               },
               operationId,

@@ -10,6 +10,7 @@ import type {
   HookHandler,
   ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Models, RetryPolicy } from "@earendil-works/pi-ai";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import {
@@ -102,6 +103,10 @@ export interface SessionConfig {
   checkTool?: GuardrailDeps["checkTool"];
   /** Registers hooks once the harness and its lane exist; returns their disposer. */
   install?(harness: AgentHarness<RakazoToolContext>, lane: AgentLane): () => void;
+}
+
+export function piToolScope({ toolContext }: Pick<SessionConfig, "toolContext">) {
+  return typeof toolContext === "function" ? toolContext(BACKGROUND_CONTEXT) : undefined;
 }
 
 export interface SessionConfigPieces {

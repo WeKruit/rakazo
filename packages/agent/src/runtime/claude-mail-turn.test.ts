@@ -14,6 +14,7 @@ const native = vi.hoisted(() => ({
   stopped: vi.fn(),
   finish: vi.fn(),
   dispatch: vi.fn(),
+  toolContext: vi.fn(async () => ({ ...key, roleId: "role-one", hideVendors: true })),
   approvalMailbox: vi.fn(),
   connectorTools: vi.fn((): { name: string }[] => []),
   capturedInput: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock("./session-load.js", () => ({
   RECRUITING_CLAUDE_MODEL: "fake",
   recruitingClaudeEffort: vi.fn(),
   loadSessionConfig: async () => ({
+    toolContext: native.toolContext,
     skills: [],
     storedToolName: (name: string) => name,
     currentSkills: async () => [],
@@ -1424,6 +1426,8 @@ it("completes the approved action when native resume returns without replaying t
   await worker([answer], async function* (_stop, next) {
     yield success("native-resume");
     expect(native.dispatch.mock.calls.map((call) => call[3])).toEqual(["original-effect"]);
+    expect(native.toolContext).toHaveBeenCalledExactlyOnceWith();
+    expect(native.dispatch.mock.calls[0]![0].scope).toEqual({ ...key, roleId: "role-one", hideVendors: true });
     expect(native.delivered).not.toHaveBeenCalled();
     const input = await next();
     for (const [uuid, text] of [["progress", "I have the receipt."], ["final", "Ethan's original was sent."]]) {
