@@ -144,8 +144,9 @@ export function useComposerDraft(threadKey: string, scope?: SelectionScope) {
         return [{ ...part, start: part.start + delta, end: part.end + delta }];
       return [];
     });
+    // A reference ends with editable space for the recruiter's question.
     if (added && added.roleId === scope?.roleId)
-      updated.push({ start: next.length - length, end: next.length, keys: added.candidateKeys });
+      updated.push({ start: next.length - length, end: next.trimEnd().length, keys: added.candidateKeys });
     const draft = { text: next, parts: updated };
     setValue(draft);
     writeComposerDraft(threadKey, encode(draft, scope));

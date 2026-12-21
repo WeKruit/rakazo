@@ -3,7 +3,7 @@ import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { composerInput, pressEnter, type } from "./composer.test-support";
-import { Composer, type ComposerHandle } from "./Composer";
+import { candidateReferenceText, Composer, type ComposerHandle } from "./Composer";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -28,6 +28,24 @@ afterEach(() => {
 });
 
 describe("Composer candidate selections", () => {
+  it("keeps both references when the recruiter deletes only the trailing blank line", async () => {
+    const ref = createRef<ComposerHandle>();
+    const send = vi.fn().mockResolvedValue(true);
+    const roleId = "role", draftKey = "group:comparison";
+    const textarea = renderComposer(send, { ref, draftKey, selectionScope: { account: "account", roleId } });
+    const text = candidateReferenceText({
+      threadId: "thread", roleTitle: "Design", name: null, title: null, company: null, linkedinUrl: null, resumeUrl: null,
+    });
+    for (const key of ["a", "b"]) {
+      act(() => ref.current!.insertContext({ draftKey, text, selection: { roleId, candidateKeys: [key] } }));
+    }
+    type(textarea, textarea.value.slice(0, -1));
+    type(textarea, textarea.value + "Compare them");
+    pressEnter(textarea);
+    await act(async () => {});
+    expect(send.mock.calls[0]?.[3]?.selection).toEqual({ roleId, candidateKeys: ["a", "b"] });
+  });
+
   it("restores ordered selection fragments and retries the same draft across reload", async () => {
     const ref = createRef<ComposerHandle>();
     const send = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
