@@ -1,7 +1,8 @@
 // @ts-nocheck
 import { ORPCError } from "@orpc/server";
 import { pollCloseJob } from "@rakazo/adapter-kit";
-import { draftFeedbackId, stopBackgroundTask, stopRuns } from "@rakazo/adapters";
+import { stopBackgroundTask, stopRuns } from "@rakazo/adapters";
+import { draftFeedbackId } from "@rakazo/agent";
 import type { Auth } from "@rakazo/auth";
 import type { ProductEvent } from "@rakazo/contracts";
 import { CALL_CLIENT_NONCE_PREFIX, promptTextForAttachments, resolveGroupTargetBotIds } from "@rakazo/core";

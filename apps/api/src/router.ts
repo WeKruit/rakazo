@@ -72,7 +72,6 @@ import {
   deletePushToken,
   destroyBot,
   displayBotWorkspacePath,
-  draftFeedbackId,
   EGRESS_ALL_SITES,
   egressHost,
   enqueueTakeoverContinuation,

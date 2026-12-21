@@ -1,3 +1,4 @@
+import { bob, composerInput, pickAttachment, pressEnter, summarize, type } from "./composer.test-support";
 import { shellApi } from "./shell-rpc.test-support";
 import { recruitingReadViewFixture } from "../../shared/query.test-support";
 import { createRecruitingReadCache } from "../../shared/recruiting-read-cache";
@@ -7,14 +8,12 @@ import { ORPCError, streamToEventIterator } from "@orpc/client";
 import type { LinkFavicons } from "@rakazo/chat-ui/web";
 import { LinkFaviconsContext } from "@rakazo/chat-ui/web";
 import type {
-  AgentSkillCatalogEntry,
   ListRecruitingCandidatesOutput,
   ProductEvent,
   Routine,
   RecruitingRequestProgress,
   ThreadMessage,
 } from "@rakazo/contracts";
-import type { ComposerMention } from "@rakazo/core";
 import * as CoreModule from "@rakazo/core";
 import type { ComponentProps, ReactNode } from "react";
 import { act, createRef } from "react";
@@ -126,62 +125,14 @@ async function sendAccountFrame(frame: Record<string, unknown>) {
   });
 }
 
-const bob: ComposerMention = { kind: "bot", id: "bot-2", name: "Bob" };
-const summarize: AgentSkillCatalogEntry = {
-  id: "skill-1",
-  name: "summarize",
-  roleScope: { kind: "all" },
-  enabled: true,
-  revision: 1,
-  description: "Summarize a document",
-  source: "user",
-  readOnly: false,
-};
-
 function renderComposer(
   onSend: ComponentProps<typeof Composer>["onSend"],
   overrides: Partial<ComponentProps<typeof Composer>> = {},
 ) {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  globalThis.ResizeObserver ??= class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  // Reduced motion skips the chip-row resize animation, which jsdom cannot run.
-  window.matchMedia ??= () =>
-    ({
-      matches: true,
-      addEventListener() {},
-      removeEventListener() {},
-    }) as unknown as MediaQueryList;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  composerProps = {
-    artifactTarget: { botId: "bot-1" },
-    activeName: "Ada",
-    running: false,
-    pendingAttachments: [],
-    attachmentNotice: [],
-    onRemoveSkippedAttachment: vi.fn(),
-    sendError: null,
-    runError: null,
-    runErrorId: null,
-    onRunErrorPresented: () => {},
-    onDismissError: () => {},
-    sending: false,
-    fileInputRef: createRef(),
-    onAttachmentPick: () => true,
-    onRemoveAttachment: () => {},
-    onSend,
-    onStop: async () => {},
-    draftKey: "bot:bot-1",
-    enterToSend: true,
-    mentionTargets: [bob],
-    agentSkills: [summarize],
-    ...overrides,
-  };
+  composerProps = composerInput(onSend, overrides);
   rerenderComposer({});
   const textarea = container.querySelector("textarea");
   if (!textarea) throw new Error("composer textarea not found");
@@ -191,32 +142,6 @@ function renderComposer(
 function rerenderComposer(overrides: Partial<ComponentProps<typeof Composer>>) {
   composerProps = { ...composerProps, ...overrides };
   act(() => root?.render(<Composer {...composerProps} />));
-}
-
-function pickAttachment() {
-  const input = container?.querySelector<HTMLInputElement>(
-    'input[type="file"]:not([data-testid="import-candidates"])',
-  );
-  if (!input) throw new Error("attachment input not found");
-  Object.defineProperty(input, "files", {
-    configurable: true,
-    value: [new File(["notes"], "notes.txt", { type: "text/plain" })],
-  });
-  act(() => input.dispatchEvent(new Event("change", { bubbles: true })));
-}
-
-function type(textarea: HTMLTextAreaElement, value: string) {
-  const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-  act(() => {
-    setValue?.call(textarea, value);
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
-
-function pressEnter(textarea: HTMLTextAreaElement) {
-  act(() => {
-    textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  });
 }
 
 async function renderFeedbackShell(
@@ -2972,7 +2897,7 @@ it("keeps one native chat, draft, attachment and pending card through full-width
     isDeploymentOwner: false,
     openFeedback: false,
   });
-  pickAttachment();
+  pickAttachment(container);
   const composer = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
   const draft = "Keep robotics-company experience preferred, not required.";
   type(composer, draft);
@@ -3701,7 +3626,7 @@ it("starts an unsent email draft from Contacts while preserving the current comp
   const card = document.body.querySelector('[data-message-id="pending-main"]');
   const draft = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
   type(draft, "Keep my separate draft");
-  pickAttachment();
+  pickAttachment(container);
   shellApi.get.mockClear();
   await view.click("Email draft");
   expect(shellApi.followUp).toHaveBeenCalledExactlyOnceWith({
@@ -4020,7 +3945,7 @@ it("switches the owner presentation while retaining the same native thread, pend
       )!
       .click(),
   );
-  pickAttachment();
+  pickAttachment(container);
   const draft = "Keep this role conversation open.";
   type(container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!, draft);
   for (const preference of ["on", "off"] as const) {
@@ -4521,7 +4446,7 @@ it.each(["bot", "group"] as const)(
       expect(document.body.querySelector('select[aria-label="Send to"]')).toBeNull();
     }
     // Ordinary composer state must never join a candidate feedback submission.
-    pickAttachment();
+    pickAttachment(container);
     await view.choose("not_fit");
     const reason = "  No systems ownership.\n@Main /summarize is my literal reason.  ";
     view.reason(reason);
@@ -5199,7 +5124,7 @@ describe("Composer", () => {
     );
     type(textarea, "hello");
     pressEnter(textarea);
-    pickAttachment();
+    pickAttachment(container);
     await act(async () => finishSend(false));
     expect(textarea.value).toBe("");
   });
@@ -5216,10 +5141,10 @@ describe("Composer", () => {
     const textarea = renderComposer(onSend, { onAttachmentPick });
     type(textarea, "hello");
     pressEnter(textarea);
-    pickAttachment();
+    pickAttachment(container);
     await act(async () => finishSend(false));
     expect(textarea.value).toBe("hello");
-    pickAttachment();
+    pickAttachment(container);
     pressEnter(textarea);
     await act(async () => finishSend(false));
     expect(onAttachmentPick).toHaveBeenCalledTimes(2);
@@ -5460,7 +5385,7 @@ it("clears accepted saved text when only an attachment was picked during the sen
   );
   type(textarea, "submitted text");
   pressEnter(textarea);
-  pickAttachment();
+  pickAttachment(container);
   await act(async () => finishSend(true));
   expect(textarea.value).toBe("");
   expect(localStorage.getItem("rakazo.composerDraft.bot:bot-1")).toBeNull();
@@ -6056,7 +5981,7 @@ it("retries a failed reply without sending or clearing the recruiter's new draft
   );
   expect(reply).not.toBeNull();
   await act(async () => reply!.click());
-  pickAttachment();
+  pickAttachment(container);
   const draft = "Keep this unsent note for my next message.";
   type(container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!, draft);
   shellApi.send.mockResolvedValue({ runId: "retry-run", seq: 51 });

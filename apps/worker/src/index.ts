@@ -8,6 +8,7 @@ import {
   IntegrationProviderSettings,
   JudgeSettings,
 } from "@rakazo/adapters";
+import { bindSessionRunner, SESSION_HOST_TIMING } from "@rakazo/agent";
 import { hostedStagingConfig } from "@rakazo/core";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { createWorkerDrain } from "./drain.js";
@@ -21,7 +22,6 @@ import {
   afterSessionRun,
   artifactStorageOptionsFromEnv,
   assertHomeStorageConfiguration,
-  bindSessionRunner,
   ChatSdkMessagingSurface,
   CodexCatalogCache,
   createAgentHomeStore,
@@ -62,7 +62,6 @@ import {
   resolveDeploymentModel,
   resolveSandboxProvider,
   ScriptedAgentRuntime,
-  SESSION_HOST_TIMING,
   SmtpEmailProvider,
   sandboxProviderOptionsFromEnv,
   startJobQueueReporter,

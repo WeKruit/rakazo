@@ -13,6 +13,7 @@ import type {
   TransactionalEmailProvider,
   WebProvider,
 } from "@rakazo/adapter-kit";
+import { bindSessionRunner } from "@rakazo/agent";
 import type {
   ComposioProvider,
   ConnectorRegistry,
@@ -23,7 +24,6 @@ import {
   afterSessionRun,
   applyMessagingOutboundStatus,
   assertHomeStorageConfiguration,
-  bindSessionRunner,
   ChatSdkMessagingSurface,
   CodexCatalogCache,
   ComposioConnector,

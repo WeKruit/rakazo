@@ -29,9 +29,12 @@ export function skillAtLocation(skill: SkillRecord, location: string): boolean {
 /** Product title or saved skill identity and revision from the listed path. */
 export function skillNameAtLocation(path: string): string | undefined {
   const normalized = posix.normalize(path.trim().replaceAll("\\", "/"));
-  return /(?:^|\/)skills\/((?:(?:personal|plugin)\/[^/]+\/)?[^/]+)\/SKILL\.md$/.exec(
-    normalized,
-  )?.[1];
+  if (!normalized.endsWith(SKILL_FILE)) return undefined;
+  const parts = normalized.slice(0, -SKILL_FILE.length).split("/");
+  const source = parts.at(-3);
+  if (parts.at(-4) === "skills" && (source === "personal" || source === "plugin"))
+    return parts.slice(-3).join("/");
+  return parts.at(-2) === "skills" ? parts.at(-1) : undefined;
 }
 
 /**

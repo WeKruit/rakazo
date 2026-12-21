@@ -16,6 +16,7 @@
     "@orpc/server": "1.15.0",
     "@rakazo/adapter-kit": "workspace:*",
     "@rakazo/adapters": "workspace:*",
+    "@rakazo/agent": "workspace:*",
     "@rakazo/auth": "workspace:*",
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
@@ -28,7 +29,6 @@
     "jsonc-parser": "3.3.1"
   },
   "devDependencies": {
-    "@rakazo/agent": "workspace:*",
     "@rakazo/providers": "workspace:*",
     "typescript": "7.0.2",
     "vitest": "4.1.11"

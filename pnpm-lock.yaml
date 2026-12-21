@@ -53,6 +53,9 @@ importers:
       '@rakazo/adapters':
         specifier: workspace:*
         version: link:../../packages/adapters
+      '@rakazo/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
       '@rakazo/auth':
         specifier: workspace:*
         version: link:../../packages/auth
@@ -84,9 +87,6 @@ importers:
         specifier: 3.3.1
         version: 3.3.1
     devDependencies:
-      '@rakazo/agent':
-        specifier: workspace:*
-        version: link:../../packages/agent
       '@rakazo/providers':
         specifier: workspace:*
         version: link:../../packages/providers
@@ -380,6 +380,9 @@ importers:
       '@rakazo/adapters':
         specifier: workspace:*
         version: link:../../packages/adapters
+      '@rakazo/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
       '@rakazo/auth':
         specifier: workspace:*
         version: link:../../packages/auth
