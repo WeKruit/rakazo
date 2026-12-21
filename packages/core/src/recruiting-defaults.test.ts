@@ -136,6 +136,7 @@ describe("maintained recruiting defaults", () => {
     expect(text).toContain("Read the requested page, counts and filters from the tools");
     expect(text).toContain("A handoff only confirms delivery of the request");
     expect(text).toContain("The role card already acknowledges creation");
+    expect(RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS).toContain("Briefs, notes and searches need their own receipts");
     expect(RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS).toContain("only what changed since your last update");
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("Keep internal handoffs private");
     expect(RECRUITING_DEFAULT_BOTS.find(bot => bot.key === "main")?.instructions)
