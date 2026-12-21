@@ -55,6 +55,7 @@ describe("tool snapshot", () => {
 
   it("exposes a distinct name and instructions for each tool", () => {
     const tools = surface();
+    expect(tools.find(t => t.name === "recruiting_role")?.description).toContain("summary");
     expect(new Set(tools.map((t) => t.name)).size).toBe(tools.length);
     for (const { name, description } of tools) {
       expect(name.trim()).not.toBe("");

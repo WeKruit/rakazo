@@ -150,7 +150,8 @@ describe("maintained recruiting defaults", () => {
       .not.toContain("first assignment in an empty role");
     expect(text).not.toContain("Briefly acknowledge successful routing");
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("A preview is read-only");
-    expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("If asked to wait, acknowledge and wait");
+    expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("If asked to wait, end your reply after a brief acknowledgment");
+    expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("Skip details already shown on a card");
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("preserve line breaks");
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("Keep supplied body text intact");
     expect(text).toContain("Report new job results, send receipts and mailbox readiness");
