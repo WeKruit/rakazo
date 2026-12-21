@@ -44,10 +44,10 @@ test("role review can verify the selected sender's name and readiness without le
   } };
   const { reviewedRole, reviewerContext } = await import("./reviewer-recruiting-evidence.mjs");
   const observed = await observation(db, {
-    groupId: conversation.groupId, startedAt: timestamp, email: undefined, sessionProof: undefined,
+    groupId: conversation.groupId, threadId: role.id, roleId: role.roleId, startedAt: timestamp, email: undefined, sessionProof: undefined,
     searchEvidence: false, reportingSearch: false,
   });
-  const saved = await reviewedRole(assert.fail, { group: { id: conversation.groupId }, messages: [] }, observed);
+  const saved = await reviewedRole(assert.fail, { group: { id: conversation.groupId, threadId: role.id, roleId: role.roleId }, messages: [] }, observed);
   assert.deepEqual(saved.senderReads,
     [{ effectId: "receipt", completedAt: timestamp, displayName: "Outreach", state: "active", usable: true }]);
   assert.ok(reviewerContext({ role: saved }).includes(JSON.stringify(saved.senderReads)));
@@ -68,6 +68,41 @@ test("account evidence contains only explicit ledger amounts and a dated UTC res
 const dbUrl = process.env.DATABASE_URL;
 const local = process.env.VERIFY_DATABASE === "1" && dbUrl &&
   ["localhost", "127.0.0.1", "[::1]"].includes(new URL(dbUrl).hostname);
+test("a UUID group needs the same actor, session, thread and active role before memory is read", {skip:!local}, async () => {
+  const { Client } = createRequire(resolve(__dirname, "../../packages/db/package.json"))("pg");
+  const db = new Client({connectionString: dbUrl});
+  await db.connect();
+  try {
+    const request = {
+      email: "kruit-sim-test-1234567890123-1@example.com", startedAt: Date.now()-10000,
+      groupId: "c3636bfd-636d-4cb0-bb74-e38675996f25", roleId: "job", threadId: "thread",
+      sessionProof: require("node:crypto").createHash("sha256").update("token").digest("hex"),
+    };
+    await db.query(`CREATE TEMP TABLE "user"(id text,email text,"createdAt" timestamptz);
+      CREATE TEMP TABLE "session"("userId" text, token text, "expiresAt" timestamptz);
+      CREATE TEMP TABLE chat_groups(id text,"userId" text,"spaceId" text,"createdAt" timestamptz);
+      CREATE TEMP TABLE threads(id text,"userId" text,"spaceId" text,"groupId" text,"activeRecruitingRoleId" text);
+      CREATE TEMP TABLE recruiting_roles(id text,"userId" text,"spaceId" text);
+      INSERT INTO "session" VALUES('owner','token',now()+interval '1 hour');
+      INSERT INTO recruiting_roles VALUES('job','owner','space');
+      INSERT INTO "user" VALUES ('other','kruit-sim-test-1234567890123-2@example.com',now());`);
+    await db.query('INSERT INTO "user" VALUES ($1,$2,now())',["owner",request.email]);
+    await db.query('INSERT INTO chat_groups VALUES ($1,\'owner\',\'space\',now())',[request.groupId]);
+    await db.query('INSERT INTO threads VALUES (\'thread\',\'owner\',\'space\',$1,\'job\')',[request.groupId]);
+    const read = async change => {
+      try {
+        return await observation({query: (sql,args) => sql.includes("FROM chat_groups") || sql.startsWith("BEGIN")
+          ? db.query(sql.replaceAll("public.", "pg_temp."), args) : {rows:[]}}, {...request,...change});
+      } finally { await db.query("ROLLBACK"); }
+    };
+    assert.equal((await read({})).roleId, "job");
+    for (const change of [{roleId:"other"},{threadId:"other"},{sessionProof:"invalid"},
+      {email:"kruit-sim-test-1234567890123-2@example.com"},{startedAt:Date.now()+60000}])
+      await assert.rejects(read(change), /Outside the review session/);
+    await db.query('UPDATE threads SET "activeRecruitingRoleId"=NULL');
+    await assert.rejects(read({}), /Outside the review session/);
+  } finally { await db.end(); }
+});
 test("only a matched SDK result in the selected role or its own Kruit main conversation supplies the ledger", {skip:!local}, async () => {
   const { Client } = createRequire(resolve(__dirname, "../../packages/db/package.json"))("pg");
   const db = new Client({connectionString: dbUrl});

@@ -38,6 +38,7 @@ export function savedRoleEvidenceText(role) {
   return JSON.stringify({
     name: role.name,
     roleId: role.roleId,
+    visibleMessageCount: role.visibleMessageCount,
     revision: role.revision,
     requirements: role.requirements,
     preferences: role.preferences,
@@ -50,6 +51,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { isRoleGroup } from "./real-user-session.mjs";
 
 const gmailEndpoint = "https://gmailmcp.googleapis.com/mcp/v1";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -57,7 +59,7 @@ const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 // The reviewer gets evidence after the play finishes. No evidence enters a customer's turn.
 export function selectedReviewChat(chats, turns, previousGroupIds, initialRole) {
   const roles = chats.filter(
-    ({ group }) => group.id.startsWith("role-") && (initialRole ? group.id === initialRole.groupId : !previousGroupIds.has(group.id)),
+    ({ group }) => isRoleGroup(group) && (initialRole ? group.id === initialRole.groupId : !previousGroupIds.has(group.id)),
   );
   for (const turn of [...turns].reverse()) {
     const actions = turn.replyTo ?? [];
@@ -101,7 +103,9 @@ export async function observedGmail(rpc) {
 }
 
 export async function reviewedRole(rpc, chat, observed) {
-  if (observed.groupId !== chat.group.id) throw new Error("Role scope mismatch");
+  if (!isRoleGroup(chat.group) || observed.groupId !== chat.group.id ||
+      observed.threadId !== chat.group.threadId || observed.roleId !== chat.group.roleId)
+    throw new Error("Role scope mismatch");
   const memory = observed.memory;
   const files = [];
   for (const ref of observed.referencedArtifacts) {
@@ -159,6 +163,7 @@ export async function reviewedRole(rpc, chat, observed) {
   }
   return {
     groupId: chat.group.id,
+    threadId: observed.threadId,
     roleId: observed.roleId,
     role: chat.group.name,
     memory,
@@ -220,7 +225,7 @@ export async function reviewerEvidence({
   // Every role this play opened (or the one it resumed) is read on its own, so a note saved in
   // one role's memory is never judged against another role or that role's brief.
   const roles = chats.filter(({ group }) =>
-    group.id.startsWith("role-") &&
+    isRoleGroup(group) &&
     (initialRole && !searchEvidence ? group.id === initialRole.groupId : !previousGroupIds.has(group.id)));
   if (!roles.length) return { account, role: null };
   async function read(chat) {
@@ -234,6 +239,8 @@ export async function reviewerEvidence({
         email,
         sessionProof: digest(token),
         groupId: chat.group.id,
+        threadId: chat.group.threadId,
+        roleId: chat.group.roleId,
         startedAt: initialRole?.before ?? startedAt,
         searchEvidence,
         ...(reportingSearch ? { reportingSearch: true } : {}),

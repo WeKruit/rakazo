@@ -91,6 +91,7 @@ import {
   client,
   groupsOf,
   InfraError,
+  isRoleGroup,
   messagesOf,
   openCards,
   recruiterCardDetail,
@@ -516,31 +517,22 @@ async function campaigns(rpc) {
   return all;
 }
 /** One role chat's find-N request and people counts as the server holds them now; null if unread. */
-async function roleStateNow(rpc, group, roleIds) {
-  if (!roleIds.has(group.id)) {
-    const head = await rpc("threads/head", { groupId: group.id }).catch(() => null);
-    const threadId = head?.threadId ?? group.threadId;
-    const roleId = threadId
-      ? (await rpc("recruiting/getWorkspace", { threadId }).catch(() => null))?.role?.id
-      : undefined;
-    if (!roleId) return null;
-    roleIds.set(group.id, roleId);
-  }
+async function roleStateNow(rpc, group) {
   const [round, list] = await Promise.all([
     rpc("recruiting/calibrationRound", { groupId: group.id }).catch(() => null),
-    rpc("recruiting/listCandidates", { roleId: roleIds.get(group.id), limit: 1 }).catch(() => null),
+    rpc("recruiting/listCandidates", { roleId: group.roleId, limit: 1 }).catch(() => null),
   ]);
   return round?.progress || list?.people
     ? compactRoleState(group.name, round?.progress, list?.people)
     : null;
 }
 /** Every role chat this play worked in, measured now: what a reply written now could state. */
-async function playRoleStates(rpc, since, roleIds) {
+async function playRoleStates(rpc, since) {
   const roles = [];
   for (const group of await activeGroupsOf(rpc)) {
-    if (group.id.startsWith("recruiting-global-")) continue;
+    if (!isRoleGroup(group)) continue;
     if (!(await messagesOf(rpc, group.id)).some((m) => Date.parse(m.createdAt) >= since)) continue;
-    const state = await roleStateNow(rpc, group, roleIds);
+    const state = await roleStateNow(rpc, group);
     if (state) roles.push(state);
   }
   return { readAt: new Date().toISOString(), roles };
@@ -551,13 +543,12 @@ async function playRoleStates(rpc, since, roleIds) {
  * searching" was true when written and judged false against records read minutes later).
  */
 function watchRoleStates(rpc, since, { firstPerson = false } = {}) {
-  const roleIds = new Map();
   const timeline = [];
   const seen = new Set();
   let running = true;
   let replyPendingUntil = 0;
   const measure = async (label) => {
-    const state = await playRoleStates(rpc, since, roleIds).catch(() => null);
+    const state = await playRoleStates(rpc, since).catch(() => null);
     // A reading with no role chat is a measured fact too: dropping it left a reply written before
     // the role opened with only the first reading after the role existed (c06a screenshot #1 12-16:
     // "I haven't opened a role" at 18:42:40 was judged against 18:43:49, the role opened at 18:43:05).
@@ -1215,9 +1206,10 @@ async function play(journey, label, owner, mailbox, out) {
   if (initialRole || (journey.account && !credentials.fresh && journey.account !== "restored"))
     for (const id of await newRoleGroups(rpc, groupsBefore)) groupsBefore.add(id);
   const restored = journey.account === "restored" ? initialGroups.find(group =>
-    group.id === process.env.RAKAZO_RESTORED_GROUP && group.id.startsWith("role-")) : undefined;
+    group.id === process.env.RAKAZO_RESTORED_GROUP && isRoleGroup(group)) : undefined;
   if (journey.account === "restored" && !restored) throw new Error("The authenticated recruiter cannot open the restored role");
   const reviewRole = group => restored ? group.id === restored.id : group.id === initialRole?.groupId || !groupsBefore.has(group.id);
+  const playRoles = async () => (await roleChats(rpc)).filter(reviewRole);
   if (restored) {
     journey = { ...journey, facts: () => `Your approved existing role is ${restored.name}. You are in this role's conversation now.` };
   }
@@ -1373,14 +1365,14 @@ async function play(journey, label, owner, mailbox, out) {
   // A screen with role numbers on it (Results total, progress line) is measured against the
   // server's people count at the same moment; a difference that lasts past 10 s is recorded
   // (gap board K6: the same number computed differently in different places).
-  const screenRoleIds = new Map();
   const view = async (limit) => {
     const screen = await ui.view(limit);
     const groupId = screen.counts?.length && new URL(screen.url, "http://page").pathname.split("/")[3];
-    if (!groupId?.startsWith("role-")) return screen;
-    const group = { id: groupId, name: "" };
+    if (!groupId) return screen;
+    const group = (await activeGroupsOf(rpc)).find(g => g.id === groupId && isRoleGroup(g) && reviewRole(g));
+    if (!group) return screen;
     const measure = async (counts) => {
-      const state = await roleStateNow(rpc, group, screenRoleIds).catch(() => null);
+      const state = await roleStateNow(rpc, group).catch(() => null);
       return { state, differ: screenCountDisagreements(counts, state) };
     };
     const first = await measure(screen.counts);
@@ -1412,8 +1404,7 @@ async function play(journey, label, owner, mailbox, out) {
     };
     await ui.openChat(kruit.id);
     await capture("final-main-chat", kruit.id);
-    for (const group of await groupsOf(rpc)) {
-      if (!group.id.startsWith("role-") || !reviewRole(group)) continue;
+    for (const group of await playRoles()) {
       await ui.openChat(group.id);
       await capture("final-role-chat", group.id);
       await ui.openPage("results", group.id);
@@ -1435,7 +1426,7 @@ async function play(journey, label, owner, mailbox, out) {
   let reportingTurn = 1;
   const reporting = journey.reportingSearch && observeReportingResults({
     openWindow: openRecruiterWindow, rpc, currentTurn: () => reportingTurn,
-    getRoles: async () => (await groupsOf(rpc)).filter(group => group.id.startsWith("role-") && reviewRole(group)),
+    getRoles: playRoles,
     save: sample => fs.appendFileSync(path.join(out, "reporting-results.jsonl"), JSON.stringify(sample) + "\n"),
   });
   let waited = 0;
@@ -1466,8 +1457,8 @@ async function play(journey, label, owner, mailbox, out) {
         if (newMail.length) await changeOrTimeout(rpc, 20_000);
       }
       const belongsToPlay = id => !journey.checkInterestReply || id === kruit.id || reviewRole({ id });
-      const screen = ui ? await view() : null;
       await activeGroupsOf(rpc, { refresh: true });
+      const screen = ui ? await view() : null;
       const chats = (await transcripts(rpc, startedAt)).filter(({group}) => belongsToPlay(group.id));
       noteBrokenTools(journey.name, chats);
       if (reporting && ui) await recordSubsetCards(ui, subsetCards, "active");
@@ -1978,14 +1969,13 @@ async function play(journey, label, owner, mailbox, out) {
     // seconds before the next starts), up to 10 minutes, and say how long it took.
     let requestSettle;
     if (journey.findN) {
-      const roleIds = new Map();
       const waitFrom = Date.now();
       let calm = 0;
       let last;
       let changedAt = waitFrom;
       let lastState;
       while (Date.now() - waitFrom < 10 * 60_000) {
-        const state = await playRoleStates(rpc, startedAt, roleIds).catch(() => null);
+        const state = await playRoleStates(rpc, startedAt).catch(() => null);
         const now = state && JSON.stringify(state.roles.map((role) => [role.counted, role.saved, role.shownInChat]));
         if (now && now !== last) [last, changedAt] = [now, Date.now()];
         if (state?.roles.length) lastState = state.roles.find((role) => role.savedFindRequest) ?? lastState;
@@ -2012,10 +2002,10 @@ async function play(journey, label, owner, mailbox, out) {
     const finalRecordsAt = new Date().toISOString();
     if (shortlistObserver) shortlistObservation.after = await visibleShortlist(shortlistObserver.page);
     const stateTimeline = await states.stop();
-    const screenFirstSeen = ui ? await ui.firstSeen() : undefined;
     const finalVisibleCards = (await cardsOpen(rpc)).map(cardForReview);
     const leftRunning = await runsLeft(rpc, startedAt);
-    const openedRoles = await rolesOpened(rpc, reviewRole);
+    const openedRoles = await rolesOpened(rpc, reviewRole, chats);
+    const screenFirstSeen = ui ? await ui.firstSeen(openedRoles.map(role => role.groupId)) : undefined;
     let recoveryObservation;
     if (appliedBlip && journey.sends && credentials.fresh) {
       const until = Date.parse(appliedBlip.until);
@@ -2041,7 +2031,7 @@ async function play(journey, label, owner, mailbox, out) {
       await recordSubsetCards(ui, subsetCards, "active");
       const reopened = await openRecruiterWindow();
       try {
-        for (const role of (await groupsOf(rpc)).filter(group => group.id.startsWith("role-") && reviewRole(group))) {
+        for (const role of await playRoles()) {
           await reopened.openChat(role.id);
           await reopened.view();
           await recordSubsetCards(reopened, subsetCards, "reopened");
@@ -2145,7 +2135,7 @@ async function play(journey, label, owner, mailbox, out) {
       runContext: stageRunContext((await groupsOf(rpc).catch(() => [])).map((group) => group.id), startedAt),
       // A find-N play's people judged as a headhunter would (PM review 12-14); reported, not gated.
       ...(journey.findN
-        ? { peopleQuality: await Promise.all(openedRoles.filter((role) => role.roleId).map((role) => peopleQuality({
+        ? { peopleQuality: await Promise.all(openedRoles.filter((role) => role.roleId && role.visibleMessageCount > 0).map((role) => peopleQuality({
             rpc, role, target: journey.findN,
             requestedAt: turns.find((turn) => turn.move?.action === "say")?.at,
             ask: (system, prompt, validate) => askJson(system, prompt, JUDGE, undefined, validate),
@@ -2218,14 +2208,15 @@ const cleanupAfterJudge = new Map();
  * the brief, so the judge checks "opened", "named from the JD" and "kept as a must-have" against
  * the record rather than Kruit's word.
  */
-async function rolesOpened(rpc, include) {
+async function rolesOpened(rpc, include, chats) {
   const opened = (await roleChats(rpc)).filter(include);
   return Promise.all(
     opened.map(async (group) => {
-      const workspace = await rpc("recruiting/getWorkspace", {
-        threadId: group.threadId ?? group.id,
-      }).catch(() => null);
-      return { groupId: group.id, threadId: group.threadId, ...savedRoleEvidence(group.name, workspace) };
+      const workspace = await rpc("recruiting/getWorkspace", { threadId: group.threadId }).catch(() => null);
+      if (workspace?.role && workspace.role.id !== group.roleId) throw new InfraError("Role binding changed during review");
+      const chat = chats.find(c => c.group.id === group.id && c.group.threadId === group.threadId && c.group.roleId === group.roleId);
+      return { groupId: group.id, threadId: group.threadId, visibleMessageCount: chat?.messages.length ?? null,
+        ...savedRoleEvidence(group.name, workspace) };
     }),
   );
 }

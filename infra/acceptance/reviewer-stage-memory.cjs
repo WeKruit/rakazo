@@ -97,7 +97,7 @@ async function readRoleMemory(db, role, groupId) {
   return { memory, referencedArtifacts };
 }
 
-async function observation(db, { email, groupId, sessionProof, startedAt, searchEvidence, reportingSearch }) {
+async function observation(db, { email, groupId, threadId, roleId, sessionProof, startedAt, searchEvidence, reportingSearch }) {
   await db.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
   const {
     rows: [role],
@@ -105,14 +105,15 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
     `
     SELECT t.id, t."activeRecruitingRoleId" AS "roleId", g."spaceId", g."userId", transaction_timestamp() AS "observedAt"
     FROM chat_groups g JOIN threads t ON t."groupId" = g.id AND t."spaceId" = g."spaceId" AND t."userId" = g."userId"
+    JOIN recruiting_roles r ON r.id=t."activeRecruitingRoleId" AND r."spaceId"=g."spaceId" AND r."userId"=g."userId"
     JOIN public."user" u ON u.id = g."userId"
-    WHERE g.id = $1 AND g.id LIKE 'role-%' AND u.email = $2
+    WHERE g.id = $1 AND t.id = $5 AND r.id = $6 AND u.email = $2
       AND u.email ~ '^kruit-sim-[a-z0-9-]+-[0-9]{13}-[a-z0-9]{1,4}@example[.]com$'
       AND u."createdAt" >= now() - interval '6 hours'
       AND g."createdAt" >= to_timestamp($3::double precision / 1000)
       AND EXISTS (SELECT 1 FROM public."session" s WHERE s."userId" = u.id AND s."expiresAt" > now()
         AND encode(sha256(convert_to(s.token,'UTF8')), 'hex') = $4)`,
-    [groupId, email, startedAt, sessionProof],
+    [groupId, email, startedAt, sessionProof, threadId, roleId],
   );
   if (!role) throw new Error("Outside the review session");
   const { memory, referencedArtifacts } = await readRoleMemory(db, role, groupId);
@@ -195,6 +196,7 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
   );
   const record = {
     roleId:role.roleId,
+    threadId:role.id,
     confirmedOriginals,
     groupId,
     memory,

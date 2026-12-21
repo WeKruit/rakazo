@@ -691,15 +691,13 @@ export async function stopAll(rpc) {
   }
 }
 
-// Role chats: every chat but Kruit that has messages (the crew's empty "Recruiting" chat is not a role).
+// New role creates an empty UUID group. A role binding proves creation, not message delivery.
+export function isRoleGroup(group) {
+  return Boolean(group.id && group.threadId && group.roleId && !group.id.startsWith("recruiting-global-"));
+}
+
 export async function roleChats(rpc) {
-  const chats = [];
-  for (const group of await groupsOf(rpc)) {
-    if (group.id.startsWith("recruiting-global-")) continue;
-    const messages = await messagesOf(rpc, group.id);
-    if (messages.length) chats.push({ ...group, threadId: messages[0].threadId });
-  }
-  return chats;
+  return (await groupsOf(rpc)).filter(isRoleGroup);
 }
 // A one-page PDF of plain ASCII lines, the way a recruiter attaches a JD exported from Word.
 export function pdf(lines) {

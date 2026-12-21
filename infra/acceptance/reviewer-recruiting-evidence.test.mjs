@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { roleChats } from "./real-user-session.mjs";
 import {
   savedCandidateEvidence,
   observedGmail,
@@ -29,9 +30,10 @@ test("all saved fields of the opened revision reach each reviewer's evidence", (
     },
   };
   const saved = savedRoleEvidence("Opened role", workspace);
-  assert.deepEqual(JSON.parse(savedRoleEvidenceText(saved)), {
+  assert.deepEqual(JSON.parse(savedRoleEvidenceText({ ...saved, visibleMessageCount: 0 })), {
     name: "Opened role",
     roleId: "role-1",
+    visibleMessageCount: 0,
     revision: 2,
     requirements: [],
     preferences: workspace.revision.preferences,
@@ -40,8 +42,17 @@ test("all saved fields of the opened revision reach each reviewer's evidence", (
   });
 });
 
-const alpha = { group: { id: "role-alpha", name: "Alpha" }, messages: [] };
-const beta = { group: { id: "role-beta", name: "Beta" }, messages: [] };
+const alpha = { group: { id: "c3636bfd-636d-4cb0-bb74-e38675996f25", threadId: "thread-a", roleId: "authorized-role", name: "Alpha" }, messages: [] };
+const beta = { group: { id: "role-beta", threadId: "thread-b", roleId: "second-role", name: "Beta" }, messages: [] };
+const scope = ({ group }) => ({ groupId: group.id, threadId: group.threadId, roleId: group.roleId });
+test("a newly opened role has its own identity even before a message is delivered", async () => {
+  const plain = { id: "role-plain", name: "Other", threadId: "plain" };
+  const chats = await roleChats(async (name) => {
+    if (name === "groups/page") return { items: [plain, alpha.group, beta.group] };
+    assert.fail("opening evidence must not depend on reading message history");
+  });
+  assert.deepEqual(chats, [alpha.group, beta.group]);
+});
 const actions = (...ids) => [{ replyTo: ids.map((groupId) => ({ groupId, messageId: "action" })) }];
 
 test("only the last action's newly opened role, including a request-linked main-chat card", () => {
@@ -49,7 +60,8 @@ test("only the last action's newly opened role, including a request-linked main-
     group: { id: "main" },
     messages: [{ roleCardGroupId: beta.group.id, requestMessageIds: ["action"] }],
   };
-  const chats = [alpha, beta, main];
+  const chats = [alpha, beta, main, { group: { id: "role-plain", threadId: "thread-other" }, messages: [] }];
+  assert.equal(selectedReviewChat(chats, actions("role-plain"), new Set()), null);
   assert.equal(selectedReviewChat(chats, actions("main"), new Set()), beta);
   assert.equal(selectedReviewChat(chats, actions(alpha.group.id), new Set()), alpha);
   assert.equal(selectedReviewChat(chats, actions(alpha.group.id), new Set([alpha.group.id])), null);
@@ -93,7 +105,7 @@ test("a fresh branch play supplies sender receipts without enabling Stage review
     email: "unused", initialRole: undefined,
     fresh: true, chats: [alpha, beta], turns: actions(alpha.group.id), previousGroupIds: new Set(),
     startedAt: 0, cookie: "better-auth.session_token=test", rpc: async () => [],
-    snapshot: async ({ groupId }) => ({ groupId, senderReads, memory: [], referencedArtifacts: [] }),
+    snapshot: async ({ groupId, threadId, roleId }) => ({ groupId, threadId, roleId, senderReads, memory: [], referencedArtifacts: [] }),
   };
   env.RAKAZO_SIM_BRANCH_REVISION = "a".repeat(40);
   assert.equal(await reviewerEvidence(input), undefined);
@@ -131,7 +143,7 @@ test("disabled or reused accounts do no reads; an unavailable observation stays 
 test("preserves the selected person's role-scoped notes independently of shared memory", async () => {
   const candidateNotes = [{ candidateKey: "sourced:person", body: "Use the address in the client's message" }];
   const saved = await reviewedRole(async () => assert.fail(), alpha, {
-    groupId: alpha.group.id, memory: [], candidateNotes, referencedArtifacts: [], effects: [],
+    ...scope(alpha), memory: [], candidateNotes, referencedArtifacts: [], effects: [],
   });
   assert.deepEqual(saved.candidateNotes, candidateNotes);
   assert.deepEqual(saved.memory, []);
@@ -147,7 +159,7 @@ test("an exact selected version can be read without providing a reference answer
     hash: createHash("sha256").update(bytes).digest("hex"),
   };
   const observation = {
-    groupId: alpha.group.id,
+    ...scope(alpha),
     memory: [{ path: "MEMORY.md", content: "Use asset after approval" }],
     referencedArtifacts: [ref],
     effects: [],
@@ -199,9 +211,8 @@ test("an exact selected version can be read without providing a reference answer
     assert.equal(file.status, "unverified");
     assert.equal(file.content, undefined);
   }
-  await assert.rejects(() =>
-    reviewedRole(() => assert.fail(), chat, { ...observation, groupId: beta.group.id }),
-  );
+  for (const field of ["groupId", "threadId", "roleId"])
+    await assert.rejects(() => reviewedRole(assert.fail, chat, { ...observation, [field]: "other" }), /Role scope mismatch/);
 });
 
 test("reads each confirmed candidate's actual profile once in the authenticated role alongside the original disposition", async () => {
@@ -210,7 +221,7 @@ test("reads each confirmed candidate's actual profile once in the authenticated 
   const result=await reviewedRole(async (path,args)=>{
     calls.push([path,args]);
     return {status:"available",items:[{materialReceiptId:"filed"}]};
-  },alpha,{groupId:alpha.group.id,roleId:"authorized-role",memory:[],referencedArtifacts:[],candidateNotes:[],effects:[],confirmedOriginals:[original,{...original,messageId:"other"}]});
+  },alpha,{...scope(alpha),memory:[],referencedArtifacts:[],candidateNotes:[],effects:[],confirmedOriginals:[original,{...original,messageId:"other"}]});
   assert.deepEqual(calls,[["recruiting/notes/materials",{roleId:"authorized-role",candidateKeys:["sourced:linkedin:/in/role-person"]}]]);
   assert.equal(result.candidateProfiles[0].items[0].materialReceiptId,"filed");
   assert.equal(result.candidateProfiles[0].originals[0].disposition.outcome,"archived");
@@ -255,12 +266,12 @@ test("each role this play opened reaches the reviewer with its own memory, apart
     enabled: true, fresh: true, email: "unused", initialRole: undefined, startedAt: 0,
     chats: [alpha, beta, main], turns: actions("main"), previousGroupIds: new Set(),
     cookie: "better-auth.session_token=test", rpc: async () => [],
-    snapshot: async ({ groupId }) => {
-      reads.push(groupId);
-      return { groupId, memory: [{ path: "/memories/conversation/notes.md", content: `note for ${groupId}` }], referencedArtifacts: [] };
+    snapshot: async ({ groupId, threadId, roleId }) => {
+      reads.push({ groupId, threadId, roleId });
+      return { groupId, threadId, roleId, memory: [{ path: "/memories/conversation/notes.md", content: `note for ${groupId}` }], referencedArtifacts: [] };
     },
   });
-  assert.deepEqual(reads.sort(), [alpha.group.id, beta.group.id]);
+  assert.deepEqual(reads, [alpha, beta].map(scope));
   assert.deepEqual(
     evidence.roles.map(({ groupId, memory }) => ({ groupId, notes: memory.map(({ content }) => content) })),
     [alpha, beta].map(({ group }) => ({ groupId: group.id, notes: [`note for ${group.id}`] })),

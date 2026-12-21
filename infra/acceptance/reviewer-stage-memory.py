@@ -10,7 +10,7 @@ def main():
     request = json.load(sys.stdin)
     if not re.fullmatch(r"kruit-sim-[a-z0-9-]+-\d{13}-[a-z0-9]{1,4}@example\.com", request["email"]):
         raise ValueError()
-    if not re.fullmatch(r"role-[a-z0-9-]{8,100}", request["groupId"]):
+    if not re.fullmatch(r"role-[a-z0-9-]{8,100}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", request["groupId"]):
         raise ValueError()
     if not re.fullmatch(r"[a-f0-9]{64}", request["sessionProof"]) or not isinstance(request["startedAt"], int):
         raise ValueError()

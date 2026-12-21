@@ -128,6 +128,21 @@ test("Brief timing distinguishes an unavailable role from a failed panel without
   } finally { await ui.close(); }
 });
 
+test("first role screen observations include a New role UUID and exclude unrelated groups", async () => {
+  const ui = await openUi({
+    origin: "http://127.0.0.1", cookie: "fixture=local", chinese: false,
+    email: undefined, password: undefined, out: undefined, readCandidateDocument: undefined,
+  });
+  const group = "c3636bfd-636d-4cb0-bb74-e38675996f25";
+  try {
+    await ui.page.route("**/*", route => route.fulfill({contentType: "text/html", body: '<main data-testid="transcript">New role</main>'}));
+    await ui.page.goto("http://127.0.0.1/app/g/role-other?view=conversation");
+    assert.equal((await ui.firstSeen([group])).roleTranscript, undefined);
+    await ui.page.goto("http://127.0.0.1/app/g/" + group + "?view=conversation");
+    assert.ok((await ui.firstSeen([group])).roleTranscript);
+  } finally { await ui.close(); }
+});
+
 test("pages and chats open through one exact visible navigation link instead of a reload", async () => {
   const ui = await openUi({ origin: "http://127.0.0.1", cookie: "fixture=local" });
   try {
@@ -151,6 +166,10 @@ test("pages and chats open through one exact visible navigation link instead of 
     assert.equal(chat.url, "/app/g/role-x?view=conversation");
     assert.equal(chat.navigation, "link");
     assert.equal(documents, 1);
+    const group = "c3636bfd-636d-4cb0-bb74-e38675996f25";
+    await ui.page.evaluate(id => history.pushState({}, "", "/app/g/" + id + "?view=conversation"), group);
+    await ui.openChat(group);
+    assert.equal(documents, 1, "stay in the conversation opened by New role");
     // An interrupted link is a failed open, never a silent reload or a sample of the previous page.
     await assert.rejects(ui.openPage("inbox"), /did not open/);
     const interrupted = await ui.view();

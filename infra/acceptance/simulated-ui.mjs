@@ -8,7 +8,7 @@ import { fillRecruiterForm } from "./recruiter-form.mjs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { edgeDetail, recruiterFile, sleep } from "./real-user-session.mjs";
+import { edgeDetail, isRoleGroup, recruiterFile, sleep } from "./real-user-session.mjs";
 
 /** Clicks, or false when the control never becomes clickable within 10 s. */
 const press = (target) =>
@@ -34,7 +34,7 @@ export function dialogMoveProblem(screen, move) {
 let browser;
 /** Resolve the intended role without substituting another busy conversation. */
 export function roleForStop(groups, chat) {
-  const matches = groups.filter(group => group.id.startsWith("role-") &&
+  const matches = groups.filter(group => isRoleGroup(group) &&
     (!chat || group.id === chat || group.name === chat));
   return matches.length === 1 ? matches[0] : null;
 }
@@ -178,11 +178,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     const check = () => {
       const seen = JSON.parse(sessionStorage.getItem("rakazo.firstSeen") || "{}");
       let changed = false;
-      const inRole = location.pathname.includes("/g/role-");
-      // In the role chat: its URL, its own conversation shown, and the live table's slot there.
+      // The authenticated roster identifies which paths belong to roles at readback.
+      const group = location.pathname.startsWith("/app/g/") &&
+        ((seen.byPath ??= {})[location.pathname] ??= {});
       for (const [mark, selector] of [["roleChatOpened", null], ["roleTranscript", '[data-testid="transcript"]'], ["roleSlot", "[data-live-search-slot]"]])
-        if (inRole && !seen[mark] && (!selector || document.querySelector(selector))) {
-          seen[mark] = new Date().toISOString();
+        if (group && !group[mark] && (!selector || document.querySelector(selector))) {
+          group[mark] = new Date().toISOString();
           changed = true;
         }
       for (const [mark, selector] of Object.entries(marks))
@@ -569,8 +570,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     /** Opens a chat (by group id) unless it is already the one on screen. */
     async openChat(groupId) {
       const chatPath = `/app/g/${encodeURIComponent(groupId)}`;
-      const role = groupId.startsWith("role-");
-      const url = role ? chatPath + "?view=conversation" : chatPath;
+      const url = groupId.startsWith("recruiting-global-") ? chatPath : chatPath + "?view=conversation";
       const current = new URL(page.url());
       if (current.pathname + current.search !== url) await open(url, await navLink(url));
     },
@@ -958,7 +958,13 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       return file;
     },
     /** The page's own first-seen stamps (ISO), per mark. */
-    firstSeen: () => page.evaluate(() => JSON.parse(sessionStorage.getItem("rakazo.firstSeen") || "{}")).catch(() => ({})),
+    firstSeen: (roleGroups) => page.evaluate(ids => {
+      const {byPath = {}, ...seen} = JSON.parse(sessionStorage.getItem("rakazo.firstSeen") || "{}");
+      for (const id of ids)
+        for (const [key, at] of Object.entries(byPath["/app/g/" + encodeURIComponent(id)] ?? {}))
+          if (!seen[key] || at < seen[key]) seen[key] = at;
+      return seen;
+    }, roleGroups).catch(() => ({})),
     close: () => context.close().catch(() => {}),
   };
 }
