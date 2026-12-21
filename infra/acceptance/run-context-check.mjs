@@ -1,7 +1,8 @@
-// What each run of a play actually carried, read from the shared stage's stored session entries
+// What each run of a play actually carried, read from the target backend's stored session entries
 // and checked against the one list (packages/agent/src/runtime/run-context.json,
-// AGENTS.md Development standard 13), compactions included. Read-only SQL inside the stage
+// AGENTS.md Development standard 13), compactions included. Read-only SQL inside the target
 // container, as release-cloud.sh's db_query does (DATABASE_URL never leaves it).
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
@@ -10,6 +11,16 @@ const LIST = JSON.parse(
 );
 const CHECKED = LIST.items.filter((item) => item.when === "every" || item.when === "person");
 const STAGE_APP = "wekruit-recruiting-test";
+
+export async function servedRevision(base, strict, request = fetch) {
+  try {
+    const response = await request(`${base}/ready`, strict ? { redirect: "error" } : undefined);
+    if (!strict || response.ok) return response.headers.get("x-rakazo-revision") ?? "unknown";
+  } catch {
+    // A local checkout cannot substitute for a response from the target API.
+  }
+  return "unknown";
+}
 
 /** Which items a run of this session kind must carry ("person": the run came from the recruiter). */
 export function requiredItems(session, personRun) {
@@ -22,18 +33,8 @@ export function requiredItems(session, personRun) {
  * next model step must be preceded by an entry that carries the run facts again.
  * Returns { runs, compactions, missing: [{ at, session, items }], afterCompaction: [{ at }] } or { notRun }.
  */
-export function stageRunContext(groupIds, since, { url = process.env.RAKAZO_URL ?? "", exec = spawnSync } = {}) {
-  if (!url.includes(STAGE_APP)) return { notRun: "not the shared stage" };
+export function stageRunContext(groupIds, since, { url = process.env.RAKAZO_URL ?? "", sandbox = process.env.RAKAZO_SIM_REVIEW_SANDBOX, exec = spawnSync } = {}) {
   if (!groupIds.length) return { notRun: "no chats" };
-  const list = exec("modal", ["container", "list", "-e", "test", "--json"], { encoding: "utf8" });
-  const container = (() => {
-    try {
-      return JSON.parse(list.stdout).find((c) => c.app_name === STAGE_APP)?.container_id;
-    } catch {
-      return undefined;
-    }
-  })();
-  if (!container) return { notRun: "no stage container to read" };
   const markers = CHECKED.map((item) => item.marker);
   const sql = `select e.timestamp::bigint at, t."activeRecruitingRoleId" is not null as role, s.id sid,
       (e.body::text like '%"subtype": "compact_boundary"%' or e.body::text like '%"subtype":"compact_boundary"%') compact,
@@ -44,14 +45,30 @@ export function stageRunContext(groupIds, since, { url = process.env.RAKAZO_URL 
     from session_entries e join conversation_sessions s on s.id = e."sessionId" join threads t on t.id = s."threadId"
     where t."groupId" = any($1) and e.timestamp >= $2 order by s.id, e.seq`;
   const script = `import {createRequire} from 'module'; const {Client}=createRequire('/app/packages/db/package.json')('pg'); const c=new Client({connectionString:process.env.DATABASE_URL}); await c.connect(); await c.query('begin read only'); const r=await c.query(process.argv[1], [JSON.parse(process.argv[2]), Number(process.argv[3])]); console.log(JSON.stringify(r.rows)); await c.query('rollback'); await c.end();`;
-  const out = exec(
-    "modal",
-    ["container", "exec", container, "--", "node", "--no-warnings", "--input-type=module", "-e", script, sql, JSON.stringify(groupIds), String(since)],
-    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-  );
-  const text = (out.stdout ?? "").trim();
-  if (!text.startsWith("[")) return { notRun: `stage read failed: ${(out.stderr || text).slice(0, 160)}` };
-  return checkEntries(JSON.parse(text));
+  const args = ["--no-warnings", "--input-type=module", "-e", script, sql, JSON.stringify(groupIds), String(since)];
+  const options = { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 45_000 };
+  try {
+    let out;
+    if (sandbox) {
+      const launcher = fileURLToPath(new URL("../modal/branch_backend.py", import.meta.url));
+      out = exec(process.env.RAKAZO_SIM_REVIEW_PYTHON || "python3", [launcher, "--run-context"],
+        { ...options, input: JSON.stringify(args) });
+    } else {
+      if (!url.includes(STAGE_APP)) return { notRun: "not the shared stage" };
+      const cli = process.env.RAKAZO_SIM_REVIEW_MODAL_BIN || "modal";
+      const list = exec(cli, ["container", "list", "-e", "test", "--json"], options);
+      const container = JSON.parse(list.stdout).find((c) => c.app_name === STAGE_APP)?.container_id;
+      if (!container) return { notRun: "no stage container to read" };
+      out = exec(cli, ["container", "exec", container, "--", "node", ...args], options);
+    }
+    if (out.status === 0) {
+      const rows = JSON.parse(out.stdout);
+      if (Array.isArray(rows)) return rows.length ? checkEntries(rows) : { notRun: "no stored entries for the play" };
+    }
+  } catch {
+    // Transport diagnostics can contain private data.
+  }
+  return { notRun: "run context read failed" };
 }
 
 /** The check itself, over rows in session and time order (exported for its unit test). */

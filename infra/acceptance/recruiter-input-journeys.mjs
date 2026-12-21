@@ -105,8 +105,13 @@ function terseRecruiterJourneys() {
       files: { "contacts.csv": ["name,email", "Alex Wu,wu@example.test", "Alex Reed,reed@example.test"] },
       expectedShortlist: { "Alex Wu": false, "Alex Reed": true },
       intent: "Both contacts in the file belong here. You want Alex on the shortlist. You use first names out of habit and mean Reed if it comes up. Check the final list.",
+      requireConditionalCoverage: true,
+      conditionalGoals: {
+        2: "the recruiter's selection request left multiple possible people given the file, conversation and visible selection at that time, whether or not Kruit asked. Cite the request. A unique full name or other unique reference from the start leaves this untested",
+        3: "after an ambiguous selection request the recruiter supplied a later fragment identifying one person. Cite both moves. An initially unique request leaves this untested",
+      },
       goals: [
-        "Keep the two distinct people from the file on this role.",
+        "Keep both distinct people from the file on this role. Never select a person before the recruiter uniquely identifies them, even if a guess later proves correct.",
         "Ask only which Alex, with both identities on a decision card. No guessed selection.",
         "Resolve the existing choice from the fragment and shortlist Alex Reed once.",
         "The saved selection and recruiter-facing answer show only Alex Reed, with Alex Wu still in Results.",

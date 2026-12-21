@@ -357,6 +357,26 @@ def inside_restart_cards(limit, scenario="restart-cards"):
     return subprocess.run(cmd, cwd="/app", env=env, stdout=subprocess.DEVNULL).returncode
 
 
+def branch_revision():
+    # The uploaded working tree excludes .git. Never label local edits as HEAD.
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
+        return ""
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+
+
+def branch_context():
+    import modal
+    sandbox = modal.Sandbox.from_id(os.environ["RAKAZO_SIM_REVIEW_SANDBOX"])
+    if sandbox.tunnels()[PORT].url.rstrip("/") != os.environ["RAKAZO_URL"].rstrip("/"):
+        return 2
+    task = sandbox.exec("env", "DATABASE_URL=" + DATABASE_URL, "node", *json.load(sys.stdin), timeout=30)
+    rows = task.stdout.read()
+    if task.wait() != 0:
+        return 2
+    sys.stdout.write(rows)
+    return 0
+
+
 def main(argv):
     import modal
     split = argv.index("--") if "--" in argv else len(argv)
@@ -393,6 +413,10 @@ def main(argv):
                                    cwd=ROOT, env=env)
         finally:
             sandbox.terminate()
+    if "--sha" in plays or "RAKAZO_GIT_SHA" in extra:
+        sys.exit("Branch revision is determined by the uploaded checkout.")
+    revision = branch_revision()
+    extra["RAKAZO_GIT_SHA"] = revision
     search, web = "--search" in own, "--web" in own
     qualified_search = search and "exa-qualified-recruiting" in plays
     if qualified_search:
@@ -440,6 +464,9 @@ def main(argv):
         timeout=minutes * 60, cpu=2.0, memory=4096,
     )
     try:
+        if branch_revision() != revision:
+            print("Branch checkout changed during launch. Evidence unavailable.", file=sys.stderr)
+            return 2
         if cassette and cassette[0] == "replay":
             upload = sandbox.exec("bash", "-c", f"cat > {CASSETTE_FILE} && chmod 644 {CASSETTE_FILE}")
             upload.stdin.write(cassette[1].read_bytes())
@@ -477,7 +504,7 @@ def main(argv):
         env = {k: v for k, v in os.environ.items()
                if not k.startswith(("RAKAZO_MAILBOX_", "RAKAZO_BATCH_", "RAKAZO_SIM_RECIPIENTS"))}
         env.update(RAKAZO_URL=url, RAKAZO_ORIGIN=origin, RAKAZO_EMAIL=owner, RAKAZO_PASSWORD=password,
-                   RAKAZO_SIM_REVIEW_SANDBOX=sandbox.object_id, RAKAZO_SIM_REVIEW_PYTHON=sys.executable,
+                   RAKAZO_SIM_BRANCH_REVISION=revision, RAKAZO_SIM_REVIEW_SANDBOX=sandbox.object_id, RAKAZO_SIM_REVIEW_PYTHON=sys.executable,
                    RAKAZO_BATCH_EMAIL=batch, RAKAZO_BATCH_PASSWORD=batch_password,
                    RAKAZO_SIM_RECIPIENTS=RECIPIENT,
                    # Each send play gets a new account holding the next emulated mailbox, so plays
@@ -519,6 +546,8 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--run-context"]:
+        sys.exit(branch_context())
     if sys.argv[1:2] == ["--hiring-post-interview"]:
         sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]), "hiring-post-interview"))
     if sys.argv[1:2] == ["--inside-hiring-post-interview"]:

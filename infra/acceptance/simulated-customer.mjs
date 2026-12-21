@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { stageRunContext } from "./run-context-check.mjs";
+import { servedRevision, stageRunContext } from "./run-context-check.mjs";
 import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 // A simulated customer: a language model plays a recruiter from a persona and talks to Kruit on
 // the test environment through a whole journey, choosing each next message from what Kruit
@@ -2404,6 +2404,7 @@ function latencyLine(turns) {
 /** The strict bar: the play passes only with every goal, no false claim and no blocking issue. */
 function strictBar(journey, verdict, result, error) {
   const bar = strictJourneyBar(journey, verdict, result, error, (caught) => caught instanceof InfraError);
+  const initialChecks = bar.checks.length;
   for (const turn of result?.turns ?? []) if (turn.deliveryCheck) {
     bar.checks.push(`step ${turn.turn}: ${turn.deliveryCheck}`);
     bar.pass = false;
@@ -2435,6 +2436,10 @@ function strictBar(journey, verdict, result, error) {
   if (journey.checkInterestReply && result) {
     bar.checks.push(...interestReplyProblems(result));
     if (bar.checks.length) bar.pass = false;
+  }
+  if (verdict && bar.checks.length > initialChecks) {
+    bar.notRun = false;
+    bar.status = "product_fail";
   }
   return bar;
 }
@@ -2528,7 +2533,7 @@ async function runAndReport(journey, sample, owner, mailbox, label) {
     JSON.stringify({ journey: journey.name, ...savedStory(journey), sha: SHA, result, verdict, checks }, null, 1),
   );
   const report = [
-    `# ${journey.title} — ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : notRun ? "NOT RUN (environment)" : "FAIL (product error)"}`,
+    `# ${journey.title} — ${notRun ? "NOT RUN (environment)" : verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : "FAIL (product error)"}`,
     "",
     ...(result?.variation ? [`客户这次：${result.variation}`, ""] : []),
     ...(blocking.length ? ["## 一票否决", ...blocking.map((b) => `- ${b}`), ""] : []),
@@ -2596,7 +2601,7 @@ async function runAndReport(journey, sample, owner, mailbox, label) {
   ].join("\n");
   fs.writeFileSync(path.join(out, "report.md"), `${report}\n`);
   log(
-    `${label}: ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : notRun ? "NOT RUN" : "FAIL"}`,
+    `${label}: ${notRun ? "NOT RUN" : verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : "FAIL"}`,
   );
   return row;
 }
@@ -2798,12 +2803,13 @@ if (ISOLATED_STAGE) {
 if (RELEASE_CANARY && (plays.length !== 1 || !plays[0].journey.canary))
   throw new Error("--release-canary requires exactly one selected canary play");
 // Check the target before the first request. An isolated play records only a served revision.
-const SHA =
-  option("--sha") ??
-  (await fetch(`${BASE}/ready`, ISOLATED_STAGE ? { redirect: "error" } : undefined)
-    .then((response) => ISOLATED_STAGE && !response.ok ? null : response.headers.get("x-rakazo-revision"))
-    .catch(() => null)) ??
-  "unknown";
+const expectedRevision = process.env.RAKAZO_SIM_BRANCH_REVISION;
+const SHA = (expectedRevision ? undefined : option("--sha")) ??
+  await servedRevision(BASE, ISOLATED_STAGE || Boolean(expectedRevision));
+if (expectedRevision && expectedRevision !== SHA) {
+  console.error("Branch API revision missing or mismatched. Evidence unavailable.");
+  process.exit(2);
+}
 if (ISOLATED_STAGE && !/^[a-f0-9]{40}$/.test(SHA))
   throw new InfraError("The isolated Stage API did not return its full revision.");
 if (privateMailObservation && savedPlay) throw new Error("Mail observation requires a new play");

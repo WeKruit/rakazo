@@ -140,6 +140,8 @@ export const BLOCKING = new Set([
 
 const textPresent = (value) => typeof value === "string" && Boolean(value.trim());
 
+const missingFollowUp = "unverified: the recruiter made no follow-up request in the original role";
+
 /** Bind the recruiter’s turns to the role that already existed when the play began. */
 export function initialRoleProblem(result, verifyText = false) {
   const role = result?.initialRole;
@@ -153,7 +155,7 @@ export function initialRoleProblem(result, verifyText = false) {
     return "the final role is missing, different or duplicated";
   const chat = result.chats?.find((entry) => entry.group.id === role.groupId);
   const requests = result.turns?.filter((turn) => turn.move?.action === "say") ?? [];
-  if (!chat || requests.length < 2) return "the original role has no observed recruiter requests and follow-up";
+  if (!chat || !requests.length) return "the original role has no observed recruiter request";
   const linked = new Set();
   for (const turn of requests) {
     const actions = turn.replyTo ?? [];
@@ -174,7 +176,7 @@ export function initialRoleProblem(result, verifyText = false) {
   const observed = result.reviewEvidence?.role;
   if (result.reviewEvidence && (observed?.groupId !== role.groupId || observed?.roleId !== role.roleId))
     return "review evidence belongs to a different or unobserved role";
-  return null;
+  return requests.length < 2 ? missingFollowUp : null;
 }
 
 /** The template launch check uses the same authenticated observations its independent reader sees. */
@@ -320,9 +322,11 @@ export function strictJourneyBar(
 ) {
   const problem = readingProblem(journey, result, verdict);
   const checks = problem ? [problem] : [];
+  const unverified = [];
   if (journey.initialRole) {
     const scoped = initialRoleProblem(result, Boolean(journey.intent));
-    if (scoped) checks.push(scoped);
+    if (scoped === missingFollowUp) unverified.push(scoped);
+    else if (scoped) checks.push(scoped);
     const role = result?.records?.find(record => record.roleId === result.initialRole?.roleId);
     if (journey.expectedTarget != null && role?.requestProgress?.target !== journey.expectedTarget)
       checks.push("the saved sourcing target is missing or changed after steering");
@@ -378,9 +382,7 @@ export function strictJourneyBar(
   }
   // Every run carries the items of the one list (AGENTS.md standard 13), and again after a compaction.
   const context = result?.runContext;
-  if (context && typeof context.notRun === "string" && context.notRun)
-    checks.push(`run context was not read: ${context.notRun}`);
-  else if (context && context.runs === 0)
+  if (context?.runs === 0)
     checks.push("the play recorded no run to check against the context list");
   for (const { at, session, items } of context?.missing ?? [])
     checks.push(`the ${session} run at ${new Date(at).toISOString().slice(11, 19)} UTC went without: ${items.join(", ")}`);
@@ -397,10 +399,13 @@ export function strictJourneyBar(
   const falseClaims = judgedTurns.filter((turn) => turn.truthful === "no").length;
   // A goal the play never exercised (its premise failed at every serving move) is the test's
   // problem, reported apart, never a product failure.
+  const absent = conditionsThatNeverArose(journey, problem ? null : verdict);
+  if (journey.requireConditionalCoverage)
+    for (const id of absent) unverified.push(`unverified goal ${id}: ${journey.conditionalGoals[id]}`);
   const unexercised = [
     ...unexercisedGoals(result?.turns),
     ...unfinishedFindGoal(journey, result?.findN),
-    ...conditionsThatNeverArose(journey, problem ? null : verdict),
+    ...absent,
   ];
   const missed = problem ? [] : verdict.goals.filter((goal, index) => !goal.met && !unexercised.includes(index + 1));
   checks.push(...findNProblems(result?.findN));
@@ -419,8 +424,8 @@ export function strictJourneyBar(
   });
   // A play the environment broke has no verdict: it is "not run", never a score. Any other error
   // (the product answering 500, a request it refused) fails the play.
-  const notRun = playNotRun(verdict, error, isEnvironmentError);
-  const pass =
+  let notRun = playNotRun(verdict, error, isEnvironmentError);
+  const otherwisePassed =
     !notRun &&
     !error &&
     verdict?.score >= PASS_SCORE &&
@@ -428,6 +433,12 @@ export function strictJourneyBar(
     !missed.length &&
     !checks.length &&
     !blocking.length;
+  if (context?.notRun) unverified.push(`run context was not read: ${context.notRun}`);
+  if (unverified.length) {
+    checks.push(...unverified);
+    if (otherwisePassed) notRun = true;
+  }
+  const pass = otherwisePassed && !notRun;
   // A first reply over the target is noted; it fails only past the limit above (or never, on a
   // report-only journey until it has passed twice: gate rule).
   const slowStart = (Array.isArray(result?.turns) ? result.turns : [])

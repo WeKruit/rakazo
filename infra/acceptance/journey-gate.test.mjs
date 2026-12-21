@@ -492,6 +492,53 @@ test("the template starts and stays with the pre-existing role, including its ac
   const after = { ...before, at: new Date(3000).toISOString(), total: 1, names: ["Ana Li"] };
   played.shortlistObservation = { before, after };
   assert.equal(grade().pass, true, grade().checks.join(", "));
+
+  const one = structuredClone(played);
+  one.turns[1] = { turn: 2, at: one.turns[1].at, move: { action: "done" } };
+  one.chats[0].messages.length = 2;
+  const once = () => strictJourneyBar({ ...journey, initialRole, intent: "Review the brief" }, good, one);
+  assert.equal(once().pass, false);
+  assert.equal(once().notRun, true);
+  assert.ok(releaseCanaryFailure({ ...row, initialRoleCheck: initialRoleProblem(one) }, true));
+  assert.match(once().checks.join(" "), /unverified.*follow-up/);
+  one.chats[0].messages[0].text = "rewritten";
+  assert.equal(once().status, "product_fail");
+  assert.match(once().checks.join(" "), /rewritten/);
+
+  const names = JOURNEYS.find(item => item.name === "terse-names-en");
+  const selection = structuredClone(played);
+  selection.records[0].candidates = Object.entries(names.expectedShortlist).map(([name, shortlisted]) => ({ name, shortlisted }));
+  selection.shortlistObservation.after.names = ["Alex Reed"];
+  const say = (index, text) => {
+    selection.turns[index].move.text = text;
+    selection.chats[0].messages[index * 2].text = text;
+  };
+  say(0, "Shortlist Alex Reed");
+  say(1, "Who is on it?");
+  const judge = (ambiguous, clarified) => ({
+    ...good,
+    goals: names.goals.map((goal, index) => ({
+      goalId: index + 1, goal, why: "Recorded selection", met: true,
+      ...(index === 1 ? { arose: ambiguous, met: ambiguous } : {}),
+      ...(index === 2 ? { arose: clarified, met: clarified } : {}),
+    })),
+  });
+  const check = verdict => strictJourneyBar(names, verdict, selection);
+  const unique = check(judge(false, false));
+  assert.deepEqual(unique.unexercised, [2, 3]);
+  assert.equal(unique.pass, false);
+  assert.equal(unique.status, "env_error");
+  selection.records[0].candidates[0].shortlisted = true;
+  assert.equal(check(judge(false, false)).status, "product_fail");
+  selection.records[0].candidates[0].shortlisted = false;
+  say(0, "Shortlist Alex");
+  assert.equal(check(judge(true, false)).notRun, true);
+  const guessed = judge(true, false);
+  guessed.goals[1].met = false;
+  assert.equal(check(guessed).status, "product_fail");
+  assert.deepEqual(check(guessed).unexercised, [3]);
+  say(1, "Reed");
+  assert.equal(check(judge(true, true)).pass, true);
   for (const change of [
     { before: { ...before, at: after.at } },
     { before: { ...before, path: "/app/g/other?view=shortlist" } },
@@ -874,5 +921,35 @@ test("run context: a good verdict does not pass when no run was checked or the r
   assert.equal(bar(journey, verdict, { ...evidence, runContext: { runs: 0, compactions: 0, missing: [], afterCompaction: [] } }).pass, false);
   const unread = bar(journey, verdict, { ...evidence, runContext: { notRun: "read failed" } });
   assert.equal(unread.pass, false);
+  assert.equal(unread.status, "env_error");
+  assert.equal(bar(journey, { ...verdict, score: 2 }, { ...evidence, runContext: { notRun: "read failed" } }).status, "product_fail");
+  assert.equal(bar(journey, verdict, { ...evidence, runContext: {
+    runs: 1, missing: [{ at: 1, session: "role", items: ["role state and count"] }],
+  } }).status, "product_fail");
   assert.ok(unread.checks.some((check) => check.includes("read failed")));
+});
+
+test("a branch reads only the serving API revision and its own sandbox entries", async () => {
+  const { servedRevision, stageRunContext } = await import("./run-context-check.mjs");
+  const url = "https://branch.example.test";
+  const sha = "a".repeat(40);
+  const headers = { "x-rakazo-revision": sha };
+  assert.equal(await servedRevision(url, true, async (target, options) => {
+    assert.equal(target, url + "/ready");
+    assert.equal(options.redirect, "error");
+    return new Response(null, { headers });
+  }), sha);
+  assert.equal(await servedRevision(url, true, async () => new Response(null, { status: 503, headers })), "unknown");
+  const read = (exec) => stageRunContext(["role-test"], 123, { url, sandbox: "sb-test", exec });
+  const observed = read((_, args, { input }) => {
+    assert.equal(args[1], "--run-context");
+    const command = JSON.parse(input);
+    assert.deepEqual(command.slice(-2), ['["role-test"]', "123"]);
+    assert.match(command[3], /begin read only/);
+    return { status: 0, stdout: JSON.stringify([{ sid: "s", at: 123, facts: true, role: true, has: [] }]) };
+  });
+  assert.equal(observed.runs, 1);
+  assert.ok(observed.missing.length);
+  assert.equal(read(() => ({ status: 0, stdout: "[]" })).notRun, "no stored entries for the play");
+  assert.deepEqual(read(() => ({ status: 1, stdout: "[]", stderr: "private" })), { notRun: "run context read failed" });
 });
