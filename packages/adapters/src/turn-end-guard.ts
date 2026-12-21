@@ -30,6 +30,8 @@ type RoundPerson = {
     pendingReason?: string;
     sources?: { url: string; scope: "person" | "finding" }[];
     evidence: string;
+    /** Set only when the judge chose the evidence from the person's saved profile passages. */
+    judgeLevel?: string;
     sourceUrls: string[];
   }[];
   /** The search's own sentence on why it returned the person. */
@@ -318,7 +320,13 @@ function formatRoundList(
     const sourcePassage =
       recordedOrder && !input.brief
         ? quoted
-          ? `${finding.statement}: “${quoted}”`
+          ? finding.judgeLevel
+            ? `${finding.statement}: “${quoted}”`
+            : // The search's own wording, not the profile's: attributed to it and never quoted
+              // (liveAP 12-21: "The profile states her current employer is …" shown in quotes).
+              input.chinese
+              ? `${finding.statement}（搜索的判断）：${quoted}`
+              : `${finding.statement} (the search's reading): ${quoted}`
           : input.chinese
             ? undefined
             : roundPassage(person?.reason)

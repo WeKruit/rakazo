@@ -27,7 +27,15 @@ it("reports what the search added and points to the one live count", () => {
   // The keys of the people this search added, so the role can show them without another read
   // (simulated reference-profiles 2026-12-06: a list read sat between every search and its round).
   expect(facts).toEqual({ added: 1, alreadySaved: 1, roleShortlisted: 1, budgetStatus: "below_ceiling",
-    addedPeople: [{ candidateKey: "new", fullProfileSaved: false }] });
+    addedPeople: [{ candidateKey: "new", profileFactsSaved: false }] });
+  // A saved profile row holds structured facts, not the full source text (liveAP 12-21: six people
+  // flagged as full profiles had no text a re-check could read).
+  const saved = recruitingCompletionMessage(completedSearchFacts(rows, {
+    requestId: "request", target: 1, counted: 0, remaining: 1, stopped: false, shortlistedCount: 1,
+    searchBudget: { approvedTotalUsd: .10, reservedUsd: 0, settledUsd: .025, firstStartedAt: null },
+  }, new Set(["new"])), "");
+  expect(saved).toContain('"profileFactsSaved":true');
+  expect(saved).not.toMatch(/full ?profile/i);
   // No count snapshot in the notice (big-ask plays 12-08: a stale 45 read over the live 81).
   const notification = recruitingCompletionMessage(facts, "请补充一名人选");
   expect(notification).toContain("request_state");

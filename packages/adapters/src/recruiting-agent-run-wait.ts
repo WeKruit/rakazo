@@ -81,7 +81,7 @@ export function completedSearchFacts(
   return { added: added.length, alreadySaved: people.size - added.length,
     roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget),
     addedPeople: added.map(person => ({ candidateKey: person.candidateKey,
-      fullProfileSaved: savedProfiles.has(person.candidateKey) })) };
+      profileFactsSaved: savedProfiles.has(person.candidateKey) })) };
 }
 
 export function recruitingCompletionMessage(
@@ -608,8 +608,9 @@ export async function waitForRecruitingAgentRun(
       fulfilledInResults = facts.calibrated && facts.progress.remaining === 0;
       const asked = await recruiterRequestText(tx, thread.id, discovery.requestId);
       if (observed.rows) {
-        // Whether each person's full profile is already saved (the search's own page saves them),
-        // so the role does not tell the recruiter a profile is missing (ref-18).
+        // Whether each person's structured profile facts are saved (the search's own page saves
+        // them), so the role does not tell the recruiter a profile is missing (ref-18). The saved
+        // row holds no source text, so it is not reported as a full profile (liveAP 12-21).
         const saved = await tx.recruitingSavedProfile.findMany({
           where: { spaceId: key.spaceId, ownerUserId: key.userId,
             personKey: { in: observed.rows.map((row) => row.candidateKey) } },

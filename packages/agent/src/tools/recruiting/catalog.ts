@@ -119,7 +119,8 @@ export function recruitingCatalog(
         call.signal.throwIfAborted();
         if (!candidateKeys.length) {
           const queued = preferencesOnly
-            ? { niceToHavesReadFromSavedProfiles: saved.length }
+            // Queued only: the job reports who it read when it finishes (rejudge-saved.ts).
+            ? { niceToHaveChecksQueued: saved.length }
             : { rereadFromSavedProfiles: saved.length };
           return { details: queued, content: [{ type: "text", text: JSON.stringify(queued) }] };
         }

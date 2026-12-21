@@ -1,6 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
+  recruitingRoundDelivery,
   recruitingRoundListText,
   roundOrder,
   roundPassage,
@@ -417,5 +418,63 @@ describe("roundPassage", () => {
     const cut = roundPassage(long)!;
     expect(cut.endsWith("word…")).toBe(true);
     expect(cut.length).toBeLessThanOrEqual(221);
+  });
+});
+
+describe("recruitingRoundDelivery", () => {
+  it("quotes only a passage the judge chose from the profile, and attributes the search's own wording", async () => {
+    // liveAP 12-21: the deep search's sentence "The profile states …" was published in quotes,
+    // read as the person's own words.
+    const criterion = (evidence: string, judged: boolean) => ({
+      statement: "Not currently working at Mellow",
+      level: "strong",
+      status: "confirmed",
+      evidence,
+      sourceUrls: [],
+      ...(judged ? { judgeLevel: "strong" } : {}),
+    });
+    const prisma = {
+      $queryRaw: vi.fn(async () => []),
+      recruitingCandidateOccurrence: {
+        findMany: vi.fn(async () => [
+          { candidateKey: "linkedin:/in/a", name: "A" },
+          { candidateKey: "linkedin:/in/b", name: "B" },
+        ]),
+      },
+      recruitingAssessment: {
+        findMany: vi.fn(async () => [
+          {
+            candidateKey: "linkedin:/in/a",
+            requirementsRevision: 1,
+            sourceUrls: ["https://source.example/a"],
+            criteria: [criterion("The profile states her current employer is Lotus Bakeries, not Mellow.", false)],
+          },
+          {
+            candidateKey: "linkedin:/in/b",
+            requirementsRevision: 1,
+            sourceUrls: ["https://source.example/b"],
+            criteria: [criterion("Senior Packaging Designer, Skincare at fresh", true)],
+          },
+        ]),
+      },
+    } as never;
+    const input = {
+      threadId: "thread-1",
+      spaceId: "space-1",
+      roleId: "role-1",
+      candidateKeys: ["linkedin:/in/a", "linkedin:/in/b"],
+      roleTitle: "Brand designer",
+      round: 1,
+    };
+    const { text } = await recruitingRoundDelivery(prisma, input);
+    expect(text).toContain(
+      "> Not currently working at Mellow (the search's reading): The profile states her current employer is Lotus Bakeries, not Mellow.",
+    );
+    expect(text).toContain("> Not currently working at Mellow: “Senior Packaging Designer, Skincare at fresh”");
+    const chinese = (await recruitingRoundDelivery(prisma, { ...input, chinese: true })).text;
+    expect(chinese).toContain(
+      "> Not currently working at Mellow（搜索的判断）：The profile states her current employer is Lotus Bakeries, not Mellow.",
+    );
+    expect(chinese).toContain("> Not currently working at Mellow: “Senior Packaging Designer, Skincare at fresh”");
   });
 });

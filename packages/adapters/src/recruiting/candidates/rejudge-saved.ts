@@ -344,14 +344,7 @@ async function rejudgePreferences(
   if (!run.botId || !saved) return;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
   if (payload.automatic) return tellRole(deps, run, scope, creationKey, payload, payload.candidateKeys);
-  const byKey = new Map(read.map((person) => [person.candidateKey, person.findings]));
-  // Facts only: each person's nice-to-have findings as saved in Results.
-  const text = `The check of ${payload.candidateKeys.length} people already found against the role's current nice-to-haves finished: the judge read the full profile saved for each; their grades are unchanged. Nice-to-have findings, as saved in Results: ${JSON.stringify(
-    payload.candidateKeys.map((candidateKey) => ({
-      candidateKey,
-      niceToHaves: byKey.get(candidateKey)?.map((f) => ({ requirement: f.statement, status: f.status, evidence: f.evidence })) ?? "not read: no saved profile or no judge answer",
-    })),
-  )}.`;
+  const text = preferenceCheckNotice(payload.candidateKeys, texts, read);
   const sessions = await deps.prisma.$transaction(async (tx) => {
     const notice = await submitConversationWakeOnce(tx, key, {
       kind: "followUp",
@@ -361,6 +354,28 @@ async function rejudgePreferences(
     return notice?.sessionId ? [notice.sessionId] : [];
   });
   if (sessions.length) await deps.events.wakeSessions(sessions);
+}
+
+/**
+ * Facts only: how many saved full profiles the judge read, each person's nice-to-have findings as
+ * saved in Results, and for anyone unread whether the profile text was absent or the judge gave no answer.
+ */
+export function preferenceCheckNotice(
+  candidateKeys: readonly string[],
+  texts: ReadonlyMap<string, string>,
+  read: readonly { candidateKey: string; findings: ReturnType<typeof quickFindings> }[],
+): string {
+  const byKey = new Map(read.map((person) => [person.candidateKey, person.findings]));
+  const judged = candidateKeys.filter((key) => byKey.has(key)).length;
+  return `The check of ${candidateKeys.length} people already found against the role's current nice-to-haves finished: the judge read the saved full profile of ${judged} of these ${candidateKeys.length} people; their grades are unchanged. Nice-to-have findings, as saved in Results: ${JSON.stringify(
+    candidateKeys.map((candidateKey) => ({
+      candidateKey,
+      niceToHaves: byKey.get(candidateKey)?.map((f) => ({ requirement: f.statement, status: f.status, evidence: f.evidence }))
+        ?? (texts.has(candidateKey)
+          ? "not read: the judge returned no answer for the saved full profile"
+          : "not read: no saved full profile text"),
+    })),
+  )}.`;
 }
 
 /** The role's facts after a re-check, delivered once per request, then its search continues. */

@@ -430,7 +430,9 @@ describe("recruitingCatalog", () => {
     if (tool?.effect !== "internal") throw new Error("no candidates tool");
     const candidateKeys = Array.from({ length: 1000 }, (_, i) => `linkedin:/in/key-${i}`);
     const args = { operation: "recheck", candidateKeys };
-    await tool.run({ ...args, preferencesOnly: true }, callWith(ledger()));
+    // No saved profile text exists here: the result says what was queued, never what was read.
+    expect(await tool.run({ ...args, preferencesOnly: true }, callWith(ledger())))
+      .toMatchObject({ search: { details: { niceToHaveChecksQueued: 1000 } } });
     expect(queued).toEqual(candidateKeys);
     await expect(tool.run(args, callWith(ledger()))).rejects.toThrow(/list.*split.*20/i);
     Object.assign(prisma, {
