@@ -363,13 +363,19 @@ export function strictJourneyBar(
   for (const t of Array.isArray(result?.turns) ? result.turns : []) {
     if (!t) continue;
     if (t.guard) checks.push(`step ${t.turn}: the test guard withheld the requested action: ${t.guard}`);
-    if (
+    const error = t.composerError ?? t.screen?.composerError;
+    const failures = t.runFailures?.length;
+    if (failures) {
+      const detail = error ? ` The recruiter saw "${error}" under the composer.` : "";
+      checks.push(`step ${t.turn}: the turn failed in ${failures} run${failures === 1 ? "" : "s"}.${detail}`);
+    } else if (
       t.replyEvidenceMissing ||
+      ((t.expectsReply || t.replyTo?.length) && error && t.firstTextSeconds === null && t.doneSeconds === null) ||
       (t.expectsReply && (!t.replyTo?.length || !Number.isFinite(t.firstReplySeconds))) ||
       (t.replyTo?.length && t.firstReplySeconds === null)
     )
-      checks.push(t.composerError
-        ? `step ${t.turn}: the turn failed; under the composer the recruiter saw "${t.composerError}" instead of a reply`
+      checks.push(error
+        ? `step ${t.turn}: the turn failed; under the composer the recruiter saw "${error}" instead of a reply`
         : `step ${t.turn}: no visible reply linked to the recruiter's action`);
     if (t.approvedSend === true && !journey.sends)
       checks.push(`step ${t.turn}: approved an external action on a no-send journey`);

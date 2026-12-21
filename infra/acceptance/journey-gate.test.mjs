@@ -997,3 +997,19 @@ test("a branch reads only the serving API revision and its own sandbox entries",
   assert.equal(read(() => ({ status: 0, stdout: "[]" })).notRun, "no stored entries for the play");
   assert.deepEqual(read(() => ({ status: 1, stdout: "[]", stderr: "private" })), { notRun: "run context read failed" });
 });
+
+test("liveCL step 5: a failed run behind a tool-step-only reply fails the step even with a first reply time", () => {
+  const { verdict } = acceptedReadings(journey, evidence, [good]);
+  const failed = {
+    firstReplySeconds: 3.509, firstTextSeconds: null, doneSeconds: null, composerError: "The reply stopped. Try again.",
+    runFailures: [{ runId: "first", seconds: 4, error: "The reply stopped. Try again." }, { runId: "second", seconds: 9.5, error: "The reply stopped. Try again." }],
+  };
+  const row = strictJourneyBar(journey, verdict, { ...evidence, turns: [{ ...evidence.turns[0], ...failed }, evidence.turns[1]] });
+  assert.equal(row.pass, false);
+  assert(row.checks.some((check) => /step 1: the turn failed.*2 runs.*The reply stopped/.test(check)), JSON.stringify(row.checks));
+  const screen = { composerError: failed.composerError };
+  const observed = { ...failed, runFailures: undefined, composerError: undefined, screen };
+  const replay = strictJourneyBar(journey, verdict, { ...evidence, turns: [{ ...evidence.turns[0], ...observed }, evidence.turns[1]] });
+  assert.equal(replay.pass, false);
+  assert(replay.checks.some((check) => check.includes(screen.composerError)));
+});

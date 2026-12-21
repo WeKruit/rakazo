@@ -208,3 +208,56 @@ test("a card answered after its paused call ended is linked through the recruite
   const times = await actionReplyTimes(rpc, Date.parse(at("21:53:49.829")), [{ groupId: role, cardId: "card" }]);
   assert.equal(times.firstSeconds, 8.942);
 });
+
+test("liveCL step 5: a run that failed after only a tool step is a structured failure, and a later retry keeps it", async () => {
+  const at = (s) => new Date(Date.parse("2026-12-20T10:00:00Z") + s * 1000).toISOString();
+  const since = Date.parse(at(0));
+  const role = "role-livecl";
+  const ask = { role: "user", seq: 50, id: "ask", blocks: [{ kind: "text", text: "继续找" }] };
+  const steps = (s, runId) => ({
+    role: "bot", createdAt: at(s), requestMessageIds: ["ask"], runId,
+    blocks: [{ kind: "steps", steps: [{ label: "Searching", status: "failed" }] }],
+  });
+  let messages = [ask, steps(3.6, "first"), steps(9, "second")];
+  const event = (seq, type, runId, s, payload = {}) => ({ seq, type, runId, createdAt: at(s), payload });
+  const events = [
+    event(51, "run.started", "first", 0.3),
+    event(52, "agent.tool.called", "first", 3.509, { startedAt: at(3.509) }),
+    event(53, "run.failed", "first", 4, { error: "The reply stopped. Try again." }),
+    event(54, "run.started", "second", 8),
+    event(55, "run.failed", "second", 9.5, { error: "The reply stopped. Try again." }),
+    event(56, "run.started", "retry", 30),
+  ];
+  const rpc = async (route) => {
+    if (route === "threads/head") return { cursor: 50 };
+    assert.equal(route, "threads/messages");
+    return { messages, olderCursor: null };
+  };
+  rpc.stream = async function* (route, input, signal) {
+    yield* events;
+    await new Promise((resolve) => signal.addEventListener("abort", resolve));
+  };
+  const failed = [
+    { runId: "first", seconds: 4, error: "The reply stopped. Try again." },
+    { runId: "second", seconds: 9.5, error: "The reply stopped. Try again." },
+  ];
+  try {
+    follows(rpc, [{ id: role }]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Keep S4's observed progress separately from a reply the user never received.
+    assert.deepEqual(await actionReplyTimes(rpc, since, [{ groupId: role, seq: 50 }]), {
+      firstSeconds: null,
+      firstTextSeconds: null,
+      doneSeconds: null,
+      firstStepSeconds: 3.509,
+      runFailures: failed,
+    });
+    // The recruiter's manual retry answers later; the earlier failures stay on the move.
+    messages = [...messages, { role: "bot", createdAt: at(40), requestMessageIds: ["ask"], runId: "retry", blocks: [{ kind: "text", text: "找到 3 位" }] }];
+    const retried = await actionReplyTimes(rpc, since, [{ groupId: role, seq: 50 }]);
+    assert.equal(retried.firstTextSeconds, 40);
+    assert.deepEqual(retried.runFailures, failed);
+  } finally {
+    unfollowAll(rpc);
+  }
+});

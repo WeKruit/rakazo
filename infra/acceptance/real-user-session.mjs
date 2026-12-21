@@ -225,6 +225,12 @@ function noteRun(state, event) {
     const at = Date.parse(event.payload?.startedAt ?? event.createdAt);
     if (Number.isFinite(at)) run.firstStepAt = Math.min(run.firstStepAt ?? at, at);
   }
+  // A run that ended in an error is a failed turn even when its only trace was a tool step
+  // (liveCL step 5). Kept per run, so a later retry of the same ask does not erase it.
+  if (event.type === "run.failed") {
+    run.failedAt ??= Date.parse(event.createdAt);
+    run.error ??= typeof event.payload?.error === "string" ? event.payload.error : undefined;
+  }
   state.runs.set(event.runId, run);
 }
 // A chat opened late (a role the play has just found) replays its recent events, so a run that
@@ -407,11 +413,22 @@ export async function actionReplyTimes(rpc, since, action) {
   // A run that started for this action shows its progress line at its first step. A run already
   // working before the action (a steer mid-run) is showing earlier work, so only its words count.
   const runs = live.get(rpc)?.runs;
-  const steps = [...new Set(linked.map((m) => m.runId).filter(Boolean))]
+  const runIds = [...new Set(linked.map((m) => m.runId).filter(Boolean))];
+  const steps = runIds
     .map((runId) => runs?.get(runId))
     .filter((run) => run?.startedAt >= since)
     .map((run) => run.firstStepAt);
-  return replyTimes(linked, since, steps);
+  // Every linked run that failed after the action, the steered run included: the recruiter saw
+  // its error under the composer, whatever progress line came before it.
+  const runFailures = runIds
+    .map((runId) => ({ runId, run: runs?.get(runId) }))
+    .filter(({ run }) => run?.failedAt >= since)
+    .sort((a, b) => a.run.failedAt - b.run.failedAt)
+    .map(({ runId, run }) => ({ runId, seconds: (run.failedAt - since) / 1000, error: run.error ?? null }));
+  const times = replyTimes(linked, since, steps);
+  if (!runFailures.length) return times;
+  // A progress line by itself on a failed run is not a successful reply.
+  return { ...times, firstSeconds: times.doneSeconds === null ? null : times.firstSeconds, runFailures };
 }
 // The chat list's flag, as the sidebar shows it: the server's one read of what is running for the
 // conversation (teammates' turns and provider jobs included). Branch play 11-29,
