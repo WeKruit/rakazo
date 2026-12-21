@@ -2810,6 +2810,22 @@ describe("sidebar signal", () => {
     ]);
   });
 
+  it.each([
+    ["thread.choice", "Paris"],
+    ["effect.approval.answered", "deny"],
+  ])("notifies the sidebar at the final %s cursor when a card closes", async (type, answer) => {
+    const f = type === "thread.choice" ? ordinaryAnswerFixture() : approvalAnswerFixture();
+    let seq = 10;
+    f.tx.thread.update.mockImplementation(async () => ({
+      nextEventSeq: ++seq, nextMessageSeq: 3, userId: f.run.userId,
+    }));
+    const fanout = new TopicFanout();
+    expect(await answerRunInput(f.prisma, { ...f.input, answer }, fanout)).toBe(true);
+    expect(fanout.published.filter(([topic]) => topic.startsWith("space:"))).toEqual([
+      ["space:workspace-1:user:user-1", JSON.stringify({ botId: f.run.botId, type })],
+    ]);
+  });
+
   it("wakes the owning user's follower and never another user's in the same space", async () => {
     const f = fixture();
     const abort = new AbortController();

@@ -1941,6 +1941,9 @@ export const SIDEBAR_EVENT_TYPES: ReadonlySet<ProductEvent["type"]> = new Set<Pr
     "thread.message.created",
     "thread.message.updated",
     "thread.message.deleted",
+    // Answer transactions publish the final decision's cursor after updating the card.
+    "thread.choice",
+    "effect.approval.answered",
     "bot.spawned",
     "bot.updated",
     "bot.archived",
