@@ -163,8 +163,39 @@ test("a profile button remains selectable beside two email links with the same l
     assert.ok((await ui.view()).buttons.includes("[button] same@example.test"));
     assert.equal(await ui.click("same@example.test"), false);
     assert.equal(await ui.click("[link] same@example.test"), false);
+    assert.equal(await ui.click("[link 2] same@example.test"), false);
+    assert.match(ui.clickProblem, /external application/);
     assert.equal(await ui.click("[button] same@example.test"), true);
     assert.equal(await ui.page.locator("button").getAttribute("data-open"), "yes");
+  } finally { await ui.close(); }
+});
+
+test("numbered links select only the observed visual occurrence and reject stale choices", async () => {
+  const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
+  try {
+    await ui.page.setContent(`<main style="display:flex;flex-direction:column-reverse">
+      <a href="#lower">Role memory</a><a href="#upper">Role memory</a>
+      <a hidden href="#private">Role memory</a><button>Role memory</button>
+      <button>Edit</button><button>Edit</button></main>`);
+    const second = "[link 2] Role memory";
+    const screen = await ui.view();
+    assert.deepEqual(screen.buttons.filter(label => label.startsWith("[link ")).sort(),
+      ["[link 1] Role memory", second]);
+    assert.equal(await ui.click("Role memory"), false);
+    assert.equal(await ui.click("[link] Role memory"), false);
+    assert.equal(await ui.click("[button 2] Edit"), false);
+    assert.equal(await ui.click("[link 3] Role memory"), false);
+    assert.equal(await ui.click(second), true);
+    assert.ok(ui.page.url().endsWith("#lower"));
+    await ui.page.locator("main").evaluate(node => node.style.flexDirection = "column");
+    assert.equal(await ui.click(second), false);
+    await ui.view();
+    await ui.page.locator("a").nth(1).evaluate(node => node.replaceWith(node.cloneNode(true)));
+    assert.equal(await ui.click(second), false);
+    await ui.view();
+    await ui.page.locator("a").nth(1).evaluate(node => node.href = "#changed");
+    assert.equal(await ui.click(second), false);
+    assert.ok(ui.page.url().endsWith("#lower"));
   } finally { await ui.close(); }
 });
 

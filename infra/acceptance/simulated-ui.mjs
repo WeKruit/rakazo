@@ -297,15 +297,49 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     const title = await beside.getAttribute("aria-label").catch(() => null);
     return { conversationPanel: (title || "a role chat").slice(0, 120) };
   };
+  const numberedLinks = new Map();
+  const visibleControls = panel => (panel ?? page).locator(panel
+    ? ":is(button, a, summary, [role^=menuitem]):visible"
+    : ":is(main, section) :is(button, a, summary):visible");
+  const linksNamed = (panel, name) => visibleControls(panel)
+    .and(page.locator("a[href]")).and(page.getByRole("link", { name, exact: true }));
+  // Playwright re-resolves nth() after a rerender. Keep the observed nodes until the next view.
+  const visualOrder = (nodes, choice) => {
+    const order = nodes.map((node, index) => {
+      const { top, left } = node.getBoundingClientRect();
+      return { index, top, left };
+    }).sort((a, b) => a.top - b.top || a.left - b.left);
+    // The destination is only a staleness check, never part of the label or selector.
+    if (choice) return order.length === choice.count && nodes[order[choice.rank].index] === choice.node &&
+      choice.node.href === choice.href;
+    return order.map(({ index }) => ({ index, href: nodes[index].href }));
+  };
   const buttons = async (panel) => {
-    const controls = (panel ?? page).locator(panel
-      ? ":is(button, a, summary, [role^=menuitem]):visible"
-      : ":is(main, section) :is(button, a, summary):visible");
+    await Promise.all([...numberedLinks.values()].map(({ node }) => node.dispose()));
+    numberedLinks.clear();
+    const controls = visibleControls(panel);
     const names = await controls.evaluateAll(renderedControlNames);
     const tags = await controls.evaluateAll(nodes => nodes.map(node => node.localName));
     const duplicates = new Set(names.filter((name, index) => names.indexOf(name) < index));
+    const options = new Map();
+    for (const name of duplicates) {
+      if (!name || SEND_BUTTON.test(name) || STANDING_BUTTON.test(name)) continue;
+      const positions = names.flatMap((label, i) => label === name && tags[i] === "a" ? [i] : []);
+      if (positions.length < 2) continue;
+      const nodes = await linksNamed(panel, name).elementHandles();
+      if (nodes.length !== positions.length || positions.some((_, i) => names.includes(`[link ${i + 1}] ${name}`))) {
+        await Promise.all(nodes.map(node => node.dispose()));
+        continue;
+      }
+      const order = await page.evaluate(visualOrder, nodes);
+      for (const [rank, { index, href }] of order.entries()) {
+        const option = `[link ${rank + 1}] ${name}`;
+        numberedLinks.set(option, { node: nodes[index], name, rank, href, count: nodes.length });
+        options.set(positions[index], option);
+      }
+    }
     return names.flatMap((name, index) => name
-      ? [duplicates.has(name) ? `[${tags[index] === "a" ? "link" : tags[index]}] ${name}` : name]
+      ? [options.get(index) ?? (duplicates.has(name) ? `[${tags[index] === "a" ? "link" : tags[index]}] ${name}` : name)]
       : []);
   };
   // Gate 8856cf75 (mobile-first-look): page text leaves out input boxes, so a search box on the
@@ -326,6 +360,63 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         )
         .catch(() => [])
     ).filter((name, index, all) => all.indexOf(name) === index);
+
+  const clickTarget = async (target, name) => {
+    const href = await target.getAttribute("href");
+    const destination = href ? URL.parse(href, page.url()) : null;
+    if (href && !destination) {
+      clickProblem = "This link has an invalid destination.";
+      return false;
+    }
+    if (destination && !href.startsWith("#") && !["http:", "https:"].includes(destination.protocol)) {
+      clickProblem = "This link opens an external application. Choose a control inside the product.";
+      return false;
+    }
+    const isMaterial = destination?.origin === candidateMaterialOrigin;
+    const materialResponse = isMaterial && context.waitForEvent("response", {
+      predicate: response => response.url() === destination.href && response.request().isNavigationRequest(),
+      timeout: 10_000,
+    }).catch(() => null);
+    const newTab = (await target.getAttribute("target")) === "_blank"
+      ? page.waitForEvent("popup", { timeout: 10_000 }).catch(() => null)
+      : null;
+    // Closing a dialog or navigating can immediately remove the pressed control.
+    const disclosure = await target.evaluate(el => el.tagName === "SUMMARY");
+    try {
+      await target.click({ timeout: 10_000 });
+    } catch (error) {
+      clickProblem = `Could not press “${name}”. ${error.message}`;
+      return false;
+    }
+    openedLink = null;
+    openedDisclosure = disclosure ? target.locator("xpath=..") : null;
+    const tab = newTab && await newTab;
+    if (tab) {
+      if (destination) {
+        openedLink = { label: name, destination: destination.origin + destination.pathname };
+      }
+      const actual = URL.parse(tab.url());
+      if (isMaterial) {
+        openedLink.status = "unavailable";
+        const response = await materialResponse;
+        if (response?.ok() && actual?.href === destination.href) {
+          await tab.waitForLoadState("domcontentloaded");
+          const text = await tab.locator("body").innerText();
+          const bytes = await response.body();
+          if (text.trim() && bytes.toString("utf8") === text) {
+            Object.assign(openedLink, { status: "read", destination: destination.href, text, byteLength: bytes.length,
+              sha256: createHash("sha256").update(bytes).digest("hex") });
+          }
+        }
+        await tab.close();
+      } else if (actual?.origin === new URL(origin).origin && actual.pathname.startsWith("/app/")) {
+        page = tab;
+        await page.bringToFront();
+      } else await tab.close();
+    }
+    await settle();
+    return true;
+  };
 
   return {
     get page() { return page; },
@@ -396,7 +487,15 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     get clickProblem() { return clickProblem; },
     async click(name) {
       clickProblem = undefined;
-      const scope = await activePanel() ?? page;
+      const panel = await activePanel();
+      const scope = panel ?? page;
+      if (/^\[link \d+\] /.test(name)) {
+        const choice = numberedLinks.get(name);
+        if (choice && await linksNamed(panel, choice.name).evaluateAll(visualOrder, choice).catch(() => false))
+          return clickTarget(choice.node, choice.name);
+        clickProblem = "This link choice is unavailable. Check the current screen.";
+        return false;
+      }
       if (openedSelect && await openedSelect.isVisible().catch(() => false)) {
         const choices = await openedSelect.locator("option").evaluateAll(options =>
           options.filter(option => !option.disabled && !option.hidden).map(option => option.label));
@@ -455,60 +554,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           : `No visible control matches “${name}”.`;
         return false;
       }
-      const href = await target.getAttribute("href");
-      const destination = href ? URL.parse(href, page.url()) : null;
-      if (href && !destination) {
-        clickProblem = "This link has an invalid destination.";
-        return false;
-      }
-      if (destination && !href.startsWith("#") && !["http:", "https:"].includes(destination.protocol)) {
-        clickProblem = "This link opens an external application. Choose a control inside the product.";
-        return false;
-      }
-      const isMaterial = destination?.origin === candidateMaterialOrigin;
-      const materialResponse = isMaterial && context.waitForEvent("response", {
-        predicate: response => response.url() === destination.href && response.request().isNavigationRequest(),
-        timeout: 10_000,
-      }).catch(() => null);
-      const newTab = (await target.getAttribute("target")) === "_blank"
-        ? page.waitForEvent("popup", { timeout: 10_000 }).catch(() => null)
-        : null;
-      // Closing a dialog or navigating can immediately remove the pressed control.
-      const disclosure = await target.evaluate(el => el.tagName === "SUMMARY");
-      try {
-        await target.click({ timeout: 10_000 });
-      } catch (error) {
-        clickProblem = `Could not press “${name}”. ${error.message}`;
-        return false;
-      }
-      openedLink = null;
-      openedDisclosure = disclosure ? target.locator("xpath=..") : null;
-      const tab = newTab && await newTab;
-      if (tab) {
-        if (destination) {
-          openedLink = { label: name, destination: destination.origin + destination.pathname };
-        }
-        const actual = URL.parse(tab.url());
-        if (isMaterial) {
-          openedLink.status = "unavailable";
-          const response = await materialResponse;
-          if (response?.ok() && actual?.href === destination.href) {
-            await tab.waitForLoadState("domcontentloaded");
-            const text = await tab.locator("body").innerText();
-            const bytes = await response.body();
-            if (text.trim() && bytes.toString("utf8") === text) {
-              Object.assign(openedLink, { status: "read", destination: destination.href, text, byteLength: bytes.length,
-                sha256: createHash("sha256").update(bytes).digest("hex") });
-            }
-          }
-          await tab.close();
-        } else if (actual?.origin === new URL(origin).origin && actual.pathname.startsWith("/app/")) {
-          page = tab;
-          await page.bringToFront();
-        } else await tab.close();
-      }
-      await settle();
-      return true;
+      return clickTarget(target, name);
     },
     async connectOnCard(messageId, consent) {
       const pattern = "https://accounts.google.com/o/oauth2/v2/auth**";
