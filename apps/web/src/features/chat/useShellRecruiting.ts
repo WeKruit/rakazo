@@ -1,3 +1,4 @@
+import type { RecruitingCandidateSelection } from "@rakazo/contracts";
 import { useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import type {
@@ -127,7 +128,7 @@ export function useShellRecruiting({
     mentions: ComposerMention[],
     clientNonce: string,
     retry?: boolean,
-    options?: { attachments?: false },
+    options?: { attachments?: false; selection?: RecruitingCandidateSelection },
   ) => Promise<boolean>;
   setRoleChatOpen: (open: boolean) => void;
   snapshotRef: RefObject<ThreadSnapshot | null>;
@@ -598,10 +599,10 @@ export function useShellRecruiting({
     if (roleChatWorkspace && !roleChatOpen) setRoleChatOpen(true);
     return (emptyCrmChat ? sendCrmRoleMessage : sendMessage)(...args);
   };
-  function openRoleChat(text?: string) {
+  function openRoleChat(text?: string, selection?: RecruitingCandidateSelection) {
     recruitingDetail.close();
     if (roleBriefOpen) closeRoleBrief(true);
-    if (text) composerRef.current?.insertContext({ draftKey: composerDraftKey, text });
+    if (text) composerRef.current?.insertContext({ draftKey: composerDraftKey, text, selection });
     if (roleChatWorkspace) {
       setRoleChatOpen(true);
       requestAnimationFrame(() =>
@@ -732,7 +733,12 @@ export function useShellRecruiting({
         ? `${candidateReferenceText(candidate)}${t`Prepare the first email and follow-ups for this person. Keep unknown facts marked, do not invent an email address, and save the drafts here without sending.`}`
         : candidateReferenceText(candidate);
     if (!candidate.intent) {
-      composerRef.current?.insertContext({ draftKey: composerDraftKey, text });
+      if (!candidate.roleId || !candidate.candidateKey) return;
+      composerRef.current?.insertContext({
+        draftKey: composerDraftKey,
+        text,
+        selection: { roleId: candidate.roleId, candidateKeys: [candidate.candidateKey] },
+      });
       if (!showToolActivity) openRoleChat();
       return;
     }
@@ -862,11 +868,12 @@ export function useShellRecruiting({
     return receipt.ok;
   }
   /** The recruiter's own text into the role conversation; the coordinator routes it. */
-  async function sendRoleText(text: string): Promise<boolean> {
+  async function sendRoleText(text: string, selection?: RecruitingCandidateSelection): Promise<boolean> {
     if (!inGroup && !active) return false;
     const receipt = await rpc.threads.followUp({
       ...(inGroup ? { groupId: groupId! } : { botId: active!.id }),
       text,
+      ...(selection ? { recruitingContext: { selection } } : {}),
       clientNonce: crypto.randomUUID(),
     });
     if (inGroup) void refreshGroupThread(groupId!).catch(() => undefined);

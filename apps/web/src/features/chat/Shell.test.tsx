@@ -4773,6 +4773,25 @@ describe("Composer", () => {
     expect(onSend.mock.calls[0]?.[0]).toBe("see https://example.com/jobs/1 please");
   });
 
+  it("keeps ordered namesake keys on the selected draft only", async () => {
+    const ref = createRef<ComposerHandle>();
+    const send = vi.fn().mockResolvedValue(true);
+    const textarea = renderComposer(send, { ref });
+    const selection = { roleId: "role", candidateKeys: ["second", "first"] };
+    const text = "Review Avery and Avery";
+    const insert = () => act(() => ref.current?.insertContext({ draftKey: "bot:bot-1", text, selection }));
+    insert();
+    expect(textarea.value).toBe(text);
+    pressEnter(textarea);
+    await act(async () => {});
+    expect(send).toHaveBeenCalledWith(text, [], expect.any(String), selection);
+    insert();
+    type(textarea, "Different request");
+    pressEnter(textarea);
+    await act(async () => {});
+    expect(send).toHaveBeenLastCalledWith("Different request", [], expect.any(String));
+  });
+
   it("clears the draft once the message is sent", async () => {
     const onSend = vi.fn().mockResolvedValue(true);
     const textarea = renderComposer(onSend);

@@ -1,3 +1,4 @@
+import type { RecruitingCandidateSelection } from "@rakazo/contracts";
 import { approvedMailRecipients, candidateMailSinceApproval, CandidateMailReviewPending } from "../mail/candidate-mail-approval.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { JobPublisher, RealtimeFanout } from "@rakazo/adapter-kit";
@@ -48,7 +49,8 @@ import {
   createThreadMessageInTransaction,
   RunHistoryWriteError,
 } from "@rakazo/db";
-import { authorizeRecruitingFeedbackMessage } from "../roles/recruiting.js";
+import { blocksToAgentHistoryText } from "@rakazo/core";
+import { authorizeRecruitingCandidateSelection, authorizeRecruitingFeedbackMessage } from "../roles/recruiting.js";
 import { IsolationError } from "@rakazo/db";
 import { submitConversationInput, wakeSessions } from "./session-inputs.js";
 import { withTransactionRetry } from "@rakazo/db";
@@ -199,6 +201,7 @@ export interface AnswerRunInput {
   runId: string;
   messageId: string;
   answeredByUserId: string;
+  selection?: RecruitingCandidateSelection;
   answer: AskAnswer;
   /** Server-only: an authenticated composer message already created in this transaction. */
   answerMessageId?: string;
@@ -550,7 +553,15 @@ export async function sendUserMessage(
         clientNonce: input.clientNonce,
       });
       for (const block of input.blocks) {
-        if (block.kind !== "text" || !block.recruitingFeedback) continue;
+        if (block.kind !== "text") continue;
+        if (block.recruitingContext?.selection)
+          await authorizeRecruitingCandidateSelection(
+            tx,
+            { spaceId: input.spaceId, userId: input.userId, email: "", isDeploymentOwner: false },
+            input.threadId,
+            block.recruitingContext.selection,
+          );
+        if (!block.recruitingFeedback) continue;
         if (input.trigger !== "follow_up") throw new IsolationError();
         await authorizeRecruitingFeedbackMessage(
           tx,
@@ -961,6 +972,9 @@ export async function commitAnswerRunInput(
   }
 
   const ordinaryAsk = !approvalAsk && !secretAsk && !connection;
+  if (input.selection && (!ordinaryAsk || input.answerMessageId || selectedChoice || formResponse))
+    throw new IsolationError();
+  let agentAnswer = answerText;
   if (ordinaryAsk && !answerText.trim()) return null;
   let answerMessageId = input.answerMessageId ?? typedApproval?.messageId;
   if (input.answerMessageId !== undefined) {
@@ -998,6 +1012,7 @@ export async function commitAnswerRunInput(
         kind: "text" as const,
         text: ordinaryAsk ? (selectedChoice?.label ?? answerText) : answerText,
         ...(ordinaryAsk ? { cardAnswer: true as const } : {}),
+        ...(input.selection ? { recruitingContext: { selection: input.selection } } : {}),
       },
     ];
     const utterance = await createThreadMessageInTransaction(tx, {
@@ -1008,6 +1023,15 @@ export async function commitAnswerRunInput(
       runId: input.runId,
       clientNonce: input.clientNonce,
     });
+    if (input.selection) {
+      await authorizeRecruitingCandidateSelection(
+        tx,
+        { spaceId: input.spaceId, userId: input.answeredByUserId, email: "", isDeploymentOwner: false },
+        input.threadId,
+        input.selection,
+      );
+      agentAnswer = blocksToAgentHistoryText(blocks);
+    }
     await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
       threadId: input.threadId,
@@ -1115,7 +1139,7 @@ export async function commitAnswerRunInput(
                   ? { drafts: connection.drafts }
                   : {}),
               }
-            : { answer: formResponse ?? choiceLabel ?? answerText },
+            : { answer: formResponse ?? choiceLabel ?? agentAnswer },
       };
   const cardInput = await submitConversationInput(
     tx,
@@ -1138,7 +1162,7 @@ export async function commitAnswerRunInput(
             ? (typedApproval?.text ??
               pendingAsk.actions?.find((action) => action.id === answerText)?.label ??
               answerText)
-            : (choiceLabel ?? (formResponse ? JSON.stringify(formResponse) : answerText)),
+            : (choiceLabel ?? (formResponse ? JSON.stringify(formResponse) : agentAnswer)),
       },
     },
   );

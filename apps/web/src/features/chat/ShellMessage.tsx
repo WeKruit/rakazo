@@ -1,3 +1,4 @@
+import type { RecruitingCandidateSelection } from "@rakazo/contracts";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, LinkifiedText } from "@rakazo/chat-ui/web-lazy";
 import type {
@@ -275,7 +276,7 @@ export const MessageView = memo(function MessageView({
   artifactTarget: ArtifactTarget;
   canAnswer: boolean;
   message: ThreadMessage;
-  onAnswer: (message: ThreadMessage, text: AskAnswer, username?: string) => Promise<void>;
+  onAnswer: (message: ThreadMessage, text: AskAnswer, username?: string, together?: undefined, selection?: RecruitingCandidateSelection) => Promise<void>;
   onOpenBot: (botId: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
   speakerName?: string;
@@ -891,9 +892,9 @@ export const MessageView = memo(function MessageView({
               }
               panel={
                 canAnswer && askPanel
-                  ? askPanel(message, block, async (text) => {
+                  ? askPanel(message, block, async (text, selection) => {
                       try {
-                        await onAnswer(message, text);
+                        await onAnswer(message, text, undefined, undefined, selection);
                         return true;
                       } catch {
                         return false;

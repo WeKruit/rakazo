@@ -385,6 +385,14 @@ describe("role chat context", () => {
   });
 });
 
+it("keeps the selected keys in message order for the live agent and replay", () => {
+  const recruitingContext = { selection: { roleId: "role", candidateKeys: ["second", "first"] } };
+  const text = "Review Avery and Avery";
+  const prompt = promptTextForAttachments(text, [], undefined, undefined, recruitingContext);
+  expect(prompt).toEqual(blocksToAgentHistoryText([{ kind: "text", text, recruitingContext }]));
+  expect(prompt).toContain(JSON.stringify(recruitingContext));
+});
+
 it("carries the exact selected résumé and its archive action to the role agent on send and replay", () => {
   const recruitingContext = { materialReview: { action: "review_resume" as const, roleId: "role", candidateKey: "crm:owner", materialReceiptId: "receipt-7" } };
   const text = "Read this résumé";

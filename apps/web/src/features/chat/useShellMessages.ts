@@ -1,3 +1,4 @@
+import type { RecruitingCandidateSelection } from "@rakazo/contracts";
 import { pendingMessageFiles } from "../../shared/pending-attachments";
 import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
@@ -195,6 +196,7 @@ export function useShellMessages({
       text: AskAnswer,
       username?: string,
       together?: readonly StackPick[],
+      selection?: RecruitingCandidateSelection,
     ) => {
       const botId = activeBotId.current;
       const groupId = activeGroupId.current;
@@ -213,6 +215,7 @@ export function useShellMessages({
         runId: message.runId ?? "",
         messageId: message.id,
         answer: text,
+        ...(selection ? { selection } : {}),
         ...(username ? { username } : {}),
         ...(together?.length
           ? {
@@ -335,7 +338,7 @@ export function useShellMessages({
       clientNonce: string,
       retry = false,
       // A page button's request carries none of the files waiting in the composer.
-      options: { attachments?: false } = {},
+      options: { attachments?: false; selection?: RecruitingCandidateSelection } = {},
     ) => {
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
@@ -354,15 +357,16 @@ export function useShellMessages({
       const reroutedToGroup = Boolean(
         plan.rerouteGroupId && plan.rerouteGroupId !== initialGroupTarget,
       );
+      if (reroutedToGroup && options.selection) return false;
       const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
       const botTarget = reroutedToGroup ? undefined : initialBotTarget;
       const submittedComposer = composerRef;
       const submittedUser = botsRefreshUser.current;
-      const selectedEmail = selectedCorrespondence;
+      const selectedEmail = options.selection ? undefined : selectedCorrespondence;
       const recruitingContext =
         retry || reroutedToGroup
           ? undefined
-          : recruitingChatContext(
+          : options.selection ? { selection: options.selection } : recruitingChatContext(
               chatRoleTitle,
               selectedContact?.scope === currentRecruitingCacheScope.current
                 ? selectedContact?.contact

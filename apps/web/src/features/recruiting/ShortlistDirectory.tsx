@@ -17,7 +17,7 @@ import type { RecruitingDetailTarget } from "./detail";
 import { pendingDetailTarget, useRecruitingDetail } from "./detail";
 import { BulkFindEmail, emailLookup } from "./FindEmail";
 import { candidateSections } from "./profile";
-import { SelectedCandidatesBar } from "./SelectedCandidatesBar";
+import { candidateSelection, SelectedCandidatesBar } from "./SelectedCandidatesBar";
 import { ShortlistSaveError } from "./ShortlistSaveError";
 import type { useRecruitingWorkspace } from "./useRecruitingWorkspace";
 import type { RoleCandidate } from "./useRoleCandidates";
@@ -147,6 +147,7 @@ export function ShortlistDirectory({
         ) : null}
       </header>
       <SelectedCandidatesBar
+        roleId={workspace.role.id}
         chosen={chosen}
         roleTitle={workspace.role.title}
         onAskChat={onAskChat}
@@ -268,7 +269,7 @@ export function ShortlistDirectory({
           email: row.email,
           linkedinUrl: row.linkedinUrl,
         }))}
-        onContinue={(message) => onAskChat?.(message)}
+        onContinue={(message) => onAskChat?.(message, candidateSelection(workspace.role.id, chosen))}
       />
       <Dialog open={review !== null} onOpenChange={(open) => !open && setReview(null)}>
         <DialogContent>
@@ -295,10 +296,9 @@ export function ShortlistDirectory({
             <Button
               disabled={!onAskChat || !candidateFresh || count === 0}
               onClick={() => {
-                onAskChat?.(
-                  review === "all"
-                    ? t`Re-check all ${count} shortlisted candidates for ${workspace.role.title} against this role's latest requirements. Save the results; do not send outreach or change approvals.`
-                    : `${workspace.role.title}\n${t`Re-check only these ${count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals.`}\n${names}`,
+                if (review === "all") onAskChat?.(t`Re-check all ${count} shortlisted candidates for ${workspace.role.title} against this role's latest requirements. Save the results; do not send outreach or change approvals.`);
+                else onAskChat?.(`${workspace.role.title}\n${t`Re-check only these ${count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals.`}\n${names}`,
+                  candidateSelection(workspace.role.id, chosen),
                 );
                 setReview(null);
               }}

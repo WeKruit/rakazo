@@ -154,6 +154,7 @@ import {
   RecruitingCandidateNoteSchema,
   RecruitingCandidateReportSchema,
   RecruitingChatContextSchema,
+  RecruitingCandidateSelectionSchema,
   RecruitingCorrespondenceInputPage,
   RecruitingCorrespondenceReferenceSchema,
   RecruitingCorrespondenceSchema,
@@ -907,6 +908,7 @@ export const appContract = {
           runId: Id,
           messageId: Id,
           answer: AskAnswerSchema,
+          selection: RecruitingCandidateSelectionSchema.optional(),
           /** Carries the call id for an answer spoken during a call. */
           clientNonce: z.string().min(1).max(200).optional(),
           /** Only for a login card; `answer` carries its password. */

@@ -1974,9 +1974,16 @@ export type RecruitingCorrespondenceReference = z.infer<
 >;
 
 const ChatContextText = z.string().trim().min(1).max(200);
+export const RecruitingCandidateSelectionSchema = z.strictObject({
+  roleId: RecruitingId,
+  candidateKeys: z.array(RecruitingId).min(1).max(1000).refine(keys => new Set(keys).size === keys.length),
+});
+export type RecruitingCandidateSelection = z.infer<typeof RecruitingCandidateSelectionSchema>;
+
 /** Bounded workbench selection a role chat turn carries; never evidence or authorization. */
 export const RecruitingChatContextSchema = z
   .strictObject({
+    selection: RecruitingCandidateSelectionSchema.optional(),
     materialReview: z.strictObject({
       action: z.literal("review_resume"),
       roleId: RecruitingId,
@@ -1990,7 +1997,11 @@ export const RecruitingChatContextSchema = z
       .optional(),
   })
   .refine(
-    (value) => value.roleTitle || value.contact || value.schedulingPlanId || value.materialReview,
+    value => !value.selection || !(value.contact || value.materialReview || value.schedulingPlanId),
+    "A candidate selection cannot include another workbench target",
+  )
+  .refine(
+    (value) => value.selection || value.roleTitle || value.contact || value.schedulingPlanId || value.materialReview,
     "Chat context is empty",
   )
   .refine(

@@ -1,3 +1,4 @@
+import type { RecruitingCandidateSelection } from "@rakazo/contracts";
 import type { ThreadMessage } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { createContext } from "react";
@@ -11,7 +12,7 @@ import type { RecruitingReadCache } from "../recruiting-read-cache";
 export type AskPanel = (
   message: ThreadMessage,
   block: AskBlock,
-  answer: (text: string) => Promise<boolean>,
+  answer: (text: string, selection?: RecruitingCandidateSelection) => Promise<boolean>,
 ) => ReactNode;
 
 export const AskPanelContext = createContext<AskPanel | null>(null);

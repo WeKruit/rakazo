@@ -1,3 +1,4 @@
+import type { RecruitingCandidateSelection } from "@rakazo/contracts";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { writeCsv } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
@@ -6,17 +7,23 @@ import { useState } from "react";
 import { ClientHandoffDialog } from "./ClientHandoffDialog";
 import type { RoleCandidate } from "./useRoleCandidates";
 
+export function candidateSelection(roleId: string, chosen: readonly RoleCandidate[]): RecruitingCandidateSelection {
+  return { roleId, candidateKeys: chosen.map(row => row.sourced?.candidateKey ?? row.key) };
+}
+
 /** The actions on the people the recruiter ticked in a role's table, shared by every list. */
 export function SelectedCandidatesBar({
   chosen,
+  roleId,
   roleTitle,
   onAskChat,
   onClear,
   children,
 }: {
   chosen: readonly RoleCandidate[];
+  roleId: string;
   roleTitle: string;
-  onAskChat?: (message: string) => void;
+  onAskChat?: (message: string, selection?: RecruitingCandidateSelection) => void;
   onClear: () => void;
   children?: ReactNode;
 }) {
@@ -32,7 +39,7 @@ export function SelectedCandidatesBar({
   const names = chosen
     .map((row) => [row.name ?? row.email ?? t`Unnamed candidate`, row.linkedinUrl].filter(Boolean).join(" · "))
     .join("\n");
-  const ask = (message: string) => onAskChat?.(`${roleTitle}\n${message}\n${names}`);
+  const ask = (message: string) => onAskChat?.(`${roleTitle}\n${message}\n${names}`, candidateSelection(roleId, chosen));
   const exportSelected = () => {
     const csv = writeCsv([
       [t`Name`, t`Current role`, t`Company`, t`Location`, t`LinkedIn`],

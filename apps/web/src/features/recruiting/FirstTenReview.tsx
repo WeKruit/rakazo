@@ -214,7 +214,7 @@ export function FirstTenReview({
               aria-keyshortcuts="Meta+Enter Control+Enter"
               onClick={() => finish(() => onSend(draft, people))}
             >
-              <Trans>Send feedback, find the rest</Trans>
+              <Trans>Send feedback</Trans>
               <Kbd className="bg-primary-foreground/20 text-primary-foreground">
                 {isApplePlatform() ? "⌘" : "Ctrl"} ↵
               </Kbd>

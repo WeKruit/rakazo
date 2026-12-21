@@ -1,3 +1,4 @@
+import type { RecruitingCandidateSelection } from "@rakazo/contracts";
 import type {
   MemoryDocument,
   ReadRecruitingSourceInput,
@@ -61,7 +62,7 @@ export type RecruitingWorkspaceRead = {
 
 export type Props = {
   /** Opens the existing role chat with draft context; never dispatches an external action. */
-  onAskChat?: (text: string) => void;
+  onAskChat?: (text: string, selection?: RecruitingCandidateSelection) => void;
   /** Attaches the recruiter's own candidate list to the role chat, ready for them to send. */
   onImportFile?: (files: FileList) => void;
   /** Sends the role the recruiter's request to add one person (LinkedIn link or by hand). */

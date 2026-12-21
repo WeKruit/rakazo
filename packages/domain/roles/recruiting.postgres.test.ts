@@ -152,6 +152,25 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       ...(await runAdmission({ roleId: role.role.id }, { runId: run.id, threadId: thread.id })),
     };
   }
+  it("resolves selected namesakes only in the active role owned by the actor", async () => {
+    const { thread, role } = await roleRunFixture("Compare the selected candidates");
+    const roleId = role.role.id;
+    const keys = ["linkedin:/in/b", "linkedin:/in/a"];
+    await prisma.recruitingCandidate.createMany({
+      data: keys.map(candidateKey => ({ roleId, candidateKey, contactName: "Avery" })),
+    });
+    const check = (candidateKeys: string[], owner = actor, roleScope = roleId) =>
+      prisma.$transaction(tx => recruiting.authorizeRecruitingCandidateSelection(
+        tx, owner, thread.id, { roleId: roleScope, candidateKeys },
+      ));
+    await check(keys);
+    await check(keys.slice(0, 1));
+    await expect(check([...keys, "unknown"])).rejects.toThrow(IsolationError);
+    await expect(check([keys[0]!, "sourced:" + keys[0]])).rejects.toThrow(IsolationError);
+    await expect(check(keys, { ...actor, userId: otherUserId })).rejects.toThrow(IsolationError);
+    await expect(check(keys, actor, "other-role")).rejects.toThrow(IsolationError);
+  });
+
   it("shares shortlist revisions and receipts between page and agent without undoing later choices", async () => {
     const { recordTools } = await import("../../agent/src/tools/recruiting/records.js");
     const { createEffectLedger } = await import("../../agent/tools/_kit/effects.js");

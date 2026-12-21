@@ -132,6 +132,8 @@ export function CandidateDetailDialog({
                       onDiscussCandidate({
                         threadId,
                         roleTitle: workspace.role.title,
+                        roleId: workspace.role.id,
+                        candidateKey: selection.candidateKey,
                         name: selection.name,
                         title: selection.title,
                         company: selection.company,

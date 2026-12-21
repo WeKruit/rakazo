@@ -65,17 +65,34 @@ const button = (label: string) =>
     (item) => item.getAttribute("aria-label") === label || item.textContent === label,
   )!;
 
-it("holds the first ten for review and skipping all accepts the round before the message", async () => {
+it("offers optional feedback and accepts the round before sending a skip without asking for more people", async () => {
   const { onApprove, onSendFeedback } = await mount(round());
-  expect(container!.querySelector("h2")!.textContent).toBe("Review these 10 people first");
+  expect(container!.querySelector("h2")!.textContent).toBe("Candidates (10)");
+  expect(container!.textContent).toContain("Review is optional.");
   expect(button("Start review")).toBeDefined();
   expect(container!.querySelector('button[aria-label^="Good example"]')).toBeNull();
   await act(async () => button("Skip all").click());
   expect(onApprove).toHaveBeenCalledTimes(1);
-  expect(onSendFeedback).toHaveBeenCalledWith("Skip the review of these people and find the rest.");
+  expect(onSendFeedback).toHaveBeenCalledWith("Skip the review of these people.");
   expect(onApprove.mock.invocationCallOrder[0]!).toBeLessThan(onSendFeedback.mock.invocationCallOrder[0]!);
   expect(button("Skip all")).toBeUndefined();
   expect(container!.textContent).toContain("Feedback sent");
+});
+
+it.each([
+  { stopped: false, remaining: 0, prompt: "Target met. See all matches in Results." },
+  { stopped: true, remaining: 3, prompt: "Search paused." },
+  { stopped: false, remaining: 3, prompt: "Your feedback helps refine the search." },
+])("offers optional review for a search with stopped=$stopped and remaining=$remaining", async ({ stopped, remaining, prompt }) => {
+  const { onSendFeedback } = await mount({
+    ...round(),
+    progress: { requestId: "search", target: 13, counted: 10, remaining, stopped, verifiedAwaitingPresentation: 3 - remaining },
+  });
+  expect(container!.textContent).toContain(prompt);
+  expect(container!.textContent).toContain("Review is optional.");
+  expect(button("Start review")).toBeDefined();
+  await act(async () => button("Skip all").click());
+  expect(onSendFeedback).toHaveBeenCalledWith("Skip the review of these people.");
 });
 
 it("shows an accepted round without review controls", async () => {
@@ -284,6 +301,7 @@ it("reviews the first ten by keyboard and sends the same message as the buttons"
   expect(dialog.textContent).toContain("3 of 3 reviewed");
   await press("Enter", dialog, { ctrlKey: true });
   expect(onSendFeedback).toHaveBeenCalledWith(
-    "My review of these people (find the rest):\n👍 Person 0 (https://www.linkedin.com/in/person-0)\n👎 Person 1 (https://www.linkedin.com/in/person-1)",
+    "My review of these people:\n👍 Person 0 (https://www.linkedin.com/in/person-0)\n👎 Person 1 (https://www.linkedin.com/in/person-1)",
+    { roleId: "role-1", candidateKeys: ["person-0", "person-1"] },
   );
 });

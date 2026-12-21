@@ -1,3 +1,4 @@
+import type { RecruitingCandidateSelection } from "@rakazo/contracts";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCalibrationRound } from "@rakazo/contracts";
 import { Badge, Button } from "@rakazo/ui-web";
@@ -9,12 +10,7 @@ import { SearchRequestProgress } from "./SearchRequestProgress";
 import type { RecruitingTabProps } from "./shared";
 import { calibrationRoundRead, useKeyedRead } from "./shared";
 
-/**
- * One calibration round: the people it showed. Until the recruiter has reviewed the first ten (or
- * skipped the review) the role's search waits; the review opens one person at a time. Later rounds
- * are a plain list: feedback on them is ordinary chat. The search does the matching, so nothing here
- * scores or ranks anyone.
- */
+/** The initial sample offers optional feedback. Later rounds are plain lists. */
 export function CalibrationRoundView({
   round,
   roleId,
@@ -24,7 +20,7 @@ export function CalibrationRoundView({
   onApprove,
   compact = false,
   searchDone = false,
-  targetMet = false,
+  progress = round.progress,
   roleCalibrated = false,
 }: {
   round: RecruitingCalibrationRound;
@@ -34,13 +30,12 @@ export function CalibrationRoundView({
   compact?: boolean;
   /** The first search has finished: the review opens by itself once (maintainer, 2026-12-14). */
   searchDone?: boolean;
-  /** The request already counts its target, so the people beyond these wait in Results. */
-  targetMet?: boolean;
+  progress?: RecruitingCalibrationRound["progress"];
   /** The role whose saved people the review reads; without it the review cannot open. */
   roleId?: string;
   groupId?: string;
   published?: boolean;
-  onSendFeedback: (text: string) => Promise<boolean>;
+  onSendFeedback: (text: string, selection?: RecruitingCandidateSelection) => Promise<boolean>;
   /** Accepts the round on the server before the review's message goes to the role. */
   onApprove?: () => Promise<unknown>;
 }) {
@@ -64,11 +59,11 @@ export function CalibrationRoundView({
     setReviewing(true);
   }, [compact, searchDone, awaitingReview, roleId, opened]);
 
-  async function submit(text: string) {
+  async function submit(text: string, selection?: RecruitingCandidateSelection) {
     setFailed(false);
     try {
       await onApprove?.();
-      const ok = await onSendFeedback(text);
+      const ok = selection ? await onSendFeedback(text, selection) : await onSendFeedback(text);
       if (ok) setSent(true);
       else setFailed(true);
       return ok;
@@ -145,6 +140,7 @@ export function CalibrationRoundView({
     );
   });
 
+  const skipReview = () => submit(t`Skip the review of these people.`);
   const review =
     roleId && reviewing ? (
       <FirstTenReview
@@ -153,24 +149,31 @@ export function CalibrationRoundView({
         groupId={groupId}
         open={reviewing}
         onOpenChange={setReviewing}
-        onSkipAll={() => submit(t`Skip the review of these people and find the rest.`)}
-        onSend={(draft, people) =>
-          submit(
+        onSkipAll={skipReview}
+        onSend={(draft, people) => {
+          const candidateKeys = people.flatMap(({ candidateKey }) => {
+            const mark = draft[candidateKey]?.mark;
+            return mark && mark !== "skip" ? [candidateKey] : [];
+          });
+          return submit(
             reviewFeedbackText(people, draft, {
-              heading: t`My review of these people (find the rest):`,
+              heading: t`My review of these people:`,
               unnamed: t`Unnamed candidate`,
             }),
-          )
-        }
+            candidateKeys.length ? { roleId, candidateKeys } : undefined,
+          );
+        }}
       />
     ) : null;
   const prompt = awaitingReview ? (
     <div className="flex flex-wrap items-center gap-3 rounded-lg bg-primary p-4 text-primary-foreground">
       <p className="min-w-0 flex-1 font-medium">
-        {targetMet ? (
-          <Trans>The others found are in Results and come here after you review these people.</Trans>
+        {progress?.stopped ? (
+          <Trans>Search paused. Review is optional.</Trans>
+        ) : progress?.remaining === 0 ? (
+          <Trans>Target met. See all matches in Results. Review is optional.</Trans>
         ) : (
-          <Trans>The search waits for your review of these people before finding the rest.</Trans>
+          <Trans>Review is optional. Your feedback helps refine the search.</Trans>
         )}
       </p>
       <Button variant="secondary" disabled={!roleId} onClick={() => setReviewing(true)}>
@@ -179,7 +182,7 @@ export function CalibrationRoundView({
       <Button
         variant="ghost"
         className="text-primary-foreground"
-        onClick={() => submit(t`Skip the review of these people and find the rest.`)}
+        onClick={skipReview}
       >
         <Trans>Skip all</Trans>
       </Button>
@@ -207,7 +210,7 @@ export function CalibrationRoundView({
     <section aria-label={t`People to review`} className="space-y-3 text-sm">
       <h2 className="text-base font-medium">
         {awaitingReview ? (
-          <Trans>Review these {round.candidates.length} people first</Trans>
+          <Trans>Candidates ({round.candidates.length})</Trans>
         ) : (
           <Trans>Candidates</Trans>
         )}
@@ -250,7 +253,7 @@ type Scope = Pick<RecruitingTabProps, "readCache" | "readCacheScope"> & {
   conversation: { groupId: string } | { botId: string };
   refreshSignal?: number;
   /** Sends the recruiter's text to the role conversation, like typing it in chat. */
-  onSend: (text: string) => Promise<boolean>;
+  onSend: (text: string, selection?: RecruitingCandidateSelection) => Promise<boolean>;
   /** Once accepted, the round's people are in the candidate list below; no second list. */
   hideWhenAccepted?: boolean;
   roundId?: string;
@@ -299,7 +302,7 @@ export function CalibrationRoundCard({
         roleCalibrated={roleCalibrated}
         compact={hideWhenAccepted}
         searchDone={(read.data?.progress ?? round.progress)?.activeSearchRunId === null}
-        targetMet={(read.data?.progress ?? round.progress)?.remaining === 0}
+        progress={read.data?.progress}
         onSendFeedback={onSend}
         onApprove={async () => {
           await rpc.recruiting.approveCalibrationRound({ ...target, round: round.round });

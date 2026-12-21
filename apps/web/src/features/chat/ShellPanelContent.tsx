@@ -342,7 +342,7 @@ export function ShellPanelContent({
           ) : null}
           {panel === "recruiting" && activeSnapshot?.threadId ? (
             <RecruitingPanel
-              onAskChat={(text) => openRoleChat(text)}
+              onAskChat={openRoleChat}
               workspaceRead={currentWorkspaceRead}
               key={`${userId}:${bootstrapMe?.spaceId}:${activeSnapshot.threadId}`}
               threadId={activeSnapshot.threadId}

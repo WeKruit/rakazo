@@ -1,3 +1,4 @@
+import type { RecruitingCandidateSelection } from "@rakazo/contracts";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCandidate, RecruitingCorrespondence } from "@rakazo/contracts";
 import { vendorNeutralServiceName } from "@rakazo/core";
@@ -76,7 +77,7 @@ export function ContactsTab(
     /** Sends the role a request to add one person by LinkedIn link or by hand. */
     onAddCandidate?: (message: string) => void;
     /** The role's ticked people and what can be asked about them in its chat. */
-    selectionActions?: { roleTitle: string; onAskChat?: (message: string) => void };
+    selectionActions?: { roleTitle: string; onAskChat?: (message: string, selection?: RecruitingCandidateSelection) => void };
   },
 ) {
   const { t } = useLingui();
@@ -432,6 +433,7 @@ export function ContactsTab(
       ) : null}
       {props.selectionActions ? (
         <SelectedCandidatesBar
+          roleId={props.roleId}
           chosen={chosen}
           roleTitle={props.selectionActions.roleTitle}
           onAskChat={props.selectionActions.onAskChat}

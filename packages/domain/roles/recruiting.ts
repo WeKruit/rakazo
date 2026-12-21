@@ -88,6 +88,7 @@ import {
   ProductEventSchema,
   RecordRecruitingProfileViewInput,
   RecruitingCandidateFeedbackSelectionSchema,
+  RecruitingCandidateSelectionSchema,
   RecruitingCrmBindingInputSchema,
   RecruitingCrmImportArgsSchema,
   RecruitingCrmImportInputSchema,
@@ -1974,6 +1975,21 @@ async function requireCandidateConsideration(
         ? "Candidate is on hold for this role"
         : "Candidate is not being pursued for this role",
     );
+}
+
+export async function authorizeRecruitingCandidateSelection(
+  tx: Tx,
+  actor: Actor,
+  threadId: string,
+  untrusted: unknown,
+) {
+  const { roleId, candidateKeys } = RecruitingCandidateSelectionSchema.parse(untrusted);
+  const thread = await requireThread(tx, actor, threadId);
+  if (thread.activeRecruitingRoleId !== roleId) throw new IsolationError();
+  await requireRole(tx, actor, roleId, false, thread);
+  const people = await readRoleDecisionPeople(tx, actor, roleId, candidateKeys);
+  if (new Set(people.map(person => person.stateKey)).size !== candidateKeys.length)
+    throw new IsolationError();
 }
 
 export async function authorizeRecruitingFeedbackMessage(

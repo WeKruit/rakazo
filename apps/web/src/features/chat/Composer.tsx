@@ -1,3 +1,4 @@
+import type { RecruitingCandidateSelection } from "@rakazo/contracts";
 import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry, ThreadMessage } from "@rakazo/contracts";
@@ -84,7 +85,7 @@ export function candidateReferenceText(candidate: CandidateDiscussionContext): s
 }
 
 export type ComposerHandle = {
-  insertContext: (context: { draftKey: string; text: string }) => void;
+  insertContext: (context: { draftKey: string; text: string; selection?: RecruitingCandidateSelection }) => void;
 };
 
 export const Composer = memo(function Composer({
@@ -149,7 +150,7 @@ export const Composer = memo(function Composer({
   fileInputRef: RefObject<HTMLInputElement | null>;
   onAttachmentPick: (files: FileList | null) => boolean;
   onRemoveAttachment: (attachment: PendingAttachment) => void;
-  onSend: (text: string, mentions: ComposerMention[], clientNonce: string) => Promise<boolean>;
+  onSend: (text: string, mentions: ComposerMention[], clientNonce: string, selection?: RecruitingCandidateSelection) => Promise<boolean>;
   onStop: () => Promise<void>;
   onStopAll?: () => Promise<void>;
   hasBackgroundWork?: boolean;
@@ -294,7 +295,9 @@ export const Composer = memo(function Composer({
     if (onAttachmentPick(files)) markEdited();
   }
 
+  const selected = useRef<{ draftKey: string; text: string; selection: RecruitingCandidateSelection } | null>(null);
   function updateDraft(value: string) {
+    if (selected.current && !value.includes(selected.current.text)) selected.current = null;
     markEdited();
     if (value.trim()) onDraftInput?.();
     writeComposerDraft(draftKey, value);
@@ -314,11 +317,12 @@ export const Composer = memo(function Composer({
   const contextHandle = useRef<ComposerHandle | null>(null);
   useImperativeHandle(ref, () => {
     const handle: ComposerHandle = {
-      insertContext: ({ draftKey: target, text }) => {
+      insertContext: ({ draftKey: target, text, selection }) => {
         const textarea = textareaRef.current;
         if (contextHandle.current !== handle || target !== draftKey || !textarea || !text.trim())
           return;
         const next = `${draft}${draft ? "\n\n" : ""}${text}`;
+        selected.current = selection ? { draftKey, text, selection } : null;
         updateDraft(next);
         const revision = editRevision.current;
         focusComposer();
@@ -446,6 +450,9 @@ export const Composer = memo(function Composer({
         : newClientNonce();
     retryNonce.current = null;
     const text = serializeComposerPrompt(draft, selectedSkill, selectedMentions);
+    const current = selected.current;
+    const selection = current?.draftKey === draftKey && draft.includes(current.text) ? current.selection : undefined;
+    selected.current = null;
     const submission = beginComposerDraftSubmission(draftKey, draft);
     setDraft("");
     setMentionQuery(null);
@@ -455,7 +462,9 @@ export const Composer = memo(function Composer({
     const mentions = selectedMentions;
     setSelectedMentions([]);
     try {
-      const accepted = (await onSend(text, mentions, clientNonce)) !== false;
+      const accepted = (await (selection
+        ? onSend(text, mentions, clientNonce, selection)
+        : onSend(text, mentions, clientNonce))) !== false;
       settleComposerDraftSubmission(draftKey, submission, accepted);
       if (accepted) return;
     } catch {
@@ -466,6 +475,7 @@ export const Composer = memo(function Composer({
     // Restore only an untouched draft, retaining its nonce for an unchanged retry.
     if (editRevision.current !== revision) return;
     retryNonce.current = { nonce: clientNonce, contextKey };
+    selected.current = current;
     setDraft(draft);
     setSelectedSkill(selectedSkill);
     setSelectedMentions(mentions);

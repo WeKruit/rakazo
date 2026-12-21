@@ -1338,3 +1338,12 @@ describe("request progress for the agent", () => {
     });
   });
 });
+
+it("keeps ordered role selection separate from a single open contact", () => {
+  const selection = { roleId: "role", candidateKeys: ["second", "first"] };
+  const schema = contracts.RecruitingChatContextSchema;
+  expect(schema.parse({ selection })).toEqual({ selection });
+  for (const candidateKeys of [[], ["same", "same"], [" "]])
+    expect(schema.safeParse({ selection: { ...selection, candidateKeys } }).success).toBe(false);
+  expect(schema.safeParse({ selection, contact: { name: "Other" } }).success).toBe(false);
+});

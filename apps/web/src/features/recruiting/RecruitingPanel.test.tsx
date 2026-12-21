@@ -2941,6 +2941,8 @@ it.each([
     expect(view.discuss).toHaveBeenCalledExactlyOnceWith({
       threadId: "thread-1",
       roleTitle: role.title,
+      roleId: role.id,
+      candidateKey: candidate.candidateKey,
       name: candidate.name,
       title: candidate.title,
       company: candidate.company,
@@ -3964,6 +3966,8 @@ it("ignores late saved-result pages while retaining the original candidate discu
   expect(view.discuss).toHaveBeenCalledExactlyOnceWith({
     threadId: "thread-1",
     roleTitle: role.title,
+    roleId: role.id,
+    candidateKey: candidate.candidateKey,
     name: candidate.name,
     title: candidate.title,
     company: candidate.company,
@@ -7389,6 +7393,8 @@ it("renders the sourcing workspace from saved findings and uses native draft, sh
       roleId: role.id,
       candidateKey: candidate.candidateKey,
       roleTitle: role.title,
+      roleId: role.id,
+      candidateKey: candidate.candidateKey,
       name: candidate.name,
       intent: "email_draft",
     }),

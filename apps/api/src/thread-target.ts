@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { recruitingDraftModel } from "@rakazo/adapters";
+import { authorizeRecruitingCandidateSelection } from "@rakazo/domain/roles";
 import { authorizeResumeReview } from "@rakazo/adapters/recruiting-reads";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type {
@@ -805,7 +806,9 @@ export async function sendThreadMessage(
       async (tx) => {
         if (input.recruitingContext?.materialReview)
           await authorizeResumeReview(tx, actor, target.threadId, input.recruitingContext.materialReview);
-        const assertCorrespondenceScope = async () => {
+        const assertMessageScope = async () => {
+          if (input.recruitingContext?.selection)
+            await authorizeRecruitingCandidateSelection(tx, actor, target.threadId, input.recruitingContext.selection);
           if (!input.correspondenceReference) return;
           // The native message counter already locks this thread. A role switch cannot race this check.
           const current = await tx.thread.findFirst({
@@ -897,7 +900,7 @@ export async function sendThreadMessage(
             replyQuote,
             clientNonce: input.clientNonce,
           });
-          await assertCorrespondenceScope();
+          await assertMessageScope();
           // The agent's session takes the message: steered into its live run, or the start of
           // the next one. A card no longer holds a run, so text typed beside one is a message too.
           const submitted = await submitConversationInput(
@@ -981,7 +984,7 @@ export async function sendThreadMessage(
           replyQuote,
           clientNonce: input.clientNonce,
         });
-        await assertCorrespondenceScope();
+        await assertMessageScope();
         const queueMode = input.queueMode;
         // "After you finish" sent while only a teammate is working waits for that teammate's
         // answer instead of starting a second, parallel turn.

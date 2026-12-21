@@ -545,7 +545,7 @@ export function ShellConversation({
           {effectiveCrmSelection ? (
             <RecruitingPanel
               headerLead={headerLead}
-              onAskChat={(text) => openRoleChat(text)}
+              onAskChat={openRoleChat}
               onImportFile={importCandidates}
               onAddCandidate={(text) => void sendRoleRequest(text)}
               workspaceRead={currentWorkspaceRead}
@@ -607,7 +607,7 @@ export function ShellConversation({
                           }
                         : undefined
                     }
-                    onAskChat={(text) => openRoleChat(text)}
+                    onAskChat={openRoleChat}
                     onSendChat={(text) => {
                       openRoleChat();
                       void sendRoleText(text);
@@ -642,7 +642,7 @@ export function ShellConversation({
                   spaceId={currentBindingRead.workspace.role.spaceId}
                   conversation={inGroup ? { groupId: groupId! } : { botId: active!.id }}
                   refreshSignal={recruitingRefresh}
-                  onAskChat={(text) => openRoleChat(text)}
+                  onAskChat={openRoleChat}
                 />
               ) : (
                 <InterviewTab
@@ -675,7 +675,7 @@ export function ShellConversation({
           <div className="recruiting-workspace-content">
             <RecruitingPanel
               headerLead={headerLead}
-              onAskChat={(text) => openRoleChat(text)}
+              onAskChat={openRoleChat}
               onImportFile={importCandidates}
               onAddCandidate={(text) => void sendRoleRequest(text)}
               workspaceRead={currentWorkspaceRead}
@@ -1237,7 +1237,7 @@ export function ShellConversation({
                       : onAttachmentPick
                   }
                   onRemoveAttachment={removeAttachment}
-                  onSend={sendFromComposer}
+                  onSend={(text, mentions, nonce, selection) => sendFromComposer(text, mentions, nonce, false, { selection })}
                   onStop={async () => {
                     await stopRun();
                     if (workEstimate?.kind === "search") setRecruitingRefresh((value) => value + 1);
@@ -1318,7 +1318,7 @@ export function ShellConversation({
                 />
               ) : null}
               <RecruitingPanel
-                onAskChat={(text) => openRoleChat(text)}
+                onAskChat={openRoleChat}
                 onImportFile={importCandidates}
               onAddCandidate={(text) => void sendRoleRequest(text)}
                 workspaceRead={currentWorkspaceRead}
@@ -1354,7 +1354,7 @@ export function ShellConversation({
           />
           <RecruitingPanel
             key={`${userId}:${bootstrapMe?.spaceId}:${activeSnapshot.threadId}:brief`}
-            onAskChat={(text) => openRoleChat(text)}
+            onAskChat={openRoleChat}
             workspaceRead={currentWorkspaceRead}
             presentation="workspace"
             summary="brief"

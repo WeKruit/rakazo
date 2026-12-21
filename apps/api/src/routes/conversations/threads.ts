@@ -6,7 +6,7 @@ import type { Auth } from "@rakazo/auth";
 import type { ProductEvent } from "@rakazo/contracts";
 import { CALL_CLIENT_NONCE_PREFIX, promptTextForAttachments, resolveGroupTargetBotIds } from "@rakazo/core";
 import { createThreadMessageInTransaction, IsolationError } from "@rakazo/db";
-import { authorizeRecruitingCrmRoleReference, authorizeRecruitingFeedbackMessage } from "@rakazo/domain/roles";
+import { authorizeRecruitingCandidateSelection, authorizeRecruitingCrmRoleReference, authorizeRecruitingFeedbackMessage } from "@rakazo/domain/roles";
 import { appendEventInTransaction, changeCanvas, lockOwnedGroup, queueUserMessageFlag, submitConversationInput, touchGroupUpdatedAt, votePoll } from "@rakazo/domain/conversations";
 import { CandidateMailReviewPending } from "@rakazo/domain/mail";
 import { seesOperatorSpend } from "@rakazo/domain/billing";
@@ -428,6 +428,8 @@ export function conversations_threadsRoutes(host: any) {
             blocks,
             clientNonce: input.clientNonce,
           });
+          if (input.recruitingContext?.selection)
+            await authorizeRecruitingCandidateSelection(tx, context.actor, target.threadId, input.recruitingContext.selection);
           if (input.recruitingFeedback)
             await authorizeRecruitingFeedbackMessage(
               tx,
@@ -566,6 +568,8 @@ export function conversations_threadsRoutes(host: any) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         // A question stack's picks go together, as one message (answerClosedAsks).
         const together = input.together ?? [];
+        if (input.selection && (together.length || typeof input.answer !== "string"))
+          throw new ORPCError("BAD_REQUEST");
         const answered =
           together.length === 0 &&
           (await deps.events
@@ -575,6 +579,7 @@ export function conversations_threadsRoutes(host: any) {
               runId: input.runId,
               messageId: input.messageId,
               answeredByUserId: context.actor.userId,
+              selection: input.selection,
               answer: input.answer,
               clientNonce: input.clientNonce,
               username: input.username,
@@ -596,6 +601,7 @@ export function conversations_threadsRoutes(host: any) {
                   ? { groupId, mentions: [{ kind: "bot" as const, id: botId }] }
                   : { botId }),
                 ...message,
+                ...(input.selection ? { recruitingContext: { selection: input.selection } } : {}),
               }),
           );
           if (!seqs)

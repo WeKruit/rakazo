@@ -1,3 +1,4 @@
+import type { RecruitingCandidateSelection } from "@rakazo/contracts";
 import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import type {
@@ -163,6 +164,7 @@ export const Transcript = memo(function Transcript({
     text: AskAnswer,
     username?: string,
     together?: readonly StackPick[],
+    selection?: RecruitingCandidateSelection,
   ) => Promise<void>;
   onReply: (message: ThreadMessage) => void;
   onQuote: (message: ThreadMessage, quote: string) => void;
