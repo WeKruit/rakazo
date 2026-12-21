@@ -55,6 +55,7 @@ export const RecruitingLanguageEvidence = z.object({
 });
 export type RecruitingLanguageEvidence = z.infer<typeof RecruitingLanguageEvidence>;
 export type ExaVerificationIssue =
+  | "read_failed"
   | "unmatched_requirement"
   | "missing_evidence"
   | "unattributed_source";

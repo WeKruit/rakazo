@@ -101,14 +101,13 @@ export async function wakeRoleLead(
   }
 }
 
-// The search brief omits free-text preferences and how each requirement is verified.
+// The search brief omits how each requirement is verified.
 function requirementsText(revision: RecruitingRoleRevision) {
   const checks = revision.criteria.map(({ id, verificationMethod, confirmationRequired, expression }) =>
     ({ id, verificationMethod: verificationMethod ?? "profile", confirmationRequired, expression }),
   );
   return [
     recruitingSearchBriefMarkdown(revision),
-    revision.preferences.length ? `Preferences: ${JSON.stringify(revision.preferences)}` : "",
     checks.length ? `Checks: ${JSON.stringify(checks)}` : "",
   ].filter(Boolean).join("\n");
 }

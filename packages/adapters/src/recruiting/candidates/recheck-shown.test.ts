@@ -9,7 +9,7 @@ vi.mock("@rakazo/domain/search", async (orig) => ({
     finishedWithoutResult: [],
   }),
   rolePreferredCriteria: async () => [],
-  shownPeopleMissingPreferences: async () => [],
+  shownPreferenceChecks: async () => ({ missing: [], unavailable: 0 }),
 }));
 const { recheckShownPeople } = await import("./recheck-shown.js");
 

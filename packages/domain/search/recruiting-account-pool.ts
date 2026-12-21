@@ -92,8 +92,10 @@ export async function rolePreferredCriteria(
     where: { id: roleId },
     select: { currentRevision: { select: { criteria: true, preferences: true } } },
   });
-  const criteria = role?.currentRevision?.criteria;
-  const preferences = role?.currentRevision?.preferences;
+  return preferredCriteriaForRevision(role?.currentRevision?.criteria, role?.currentRevision?.preferences);
+}
+
+export function preferredCriteriaForRevision(criteria: unknown, preferences: unknown) {
   // The role saves a nice-to-have either as a preferred criterion or as a preference line in the
   // recruiter's words (branch play 12-19: "最好有视频或图像生成模型经验" went to preferences); both
   // are nice-to-haves, each with an id that stays while its words do.

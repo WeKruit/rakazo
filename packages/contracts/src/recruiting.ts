@@ -275,13 +275,17 @@ export function recruitingCriterionText(expression: RecruitingCriterionExpressio
 /** The sourcing portion of a saved role revision, shared by the role agent and search provider. */
 export function recruitingSearchBriefMarkdown(role: {
   criteria: readonly RecruitingCriterion[];
+  preferences?: readonly string[];
   brief?: Pick<RecruitingBriefDraft, "fields" | "searchFilters"> | null;
   ideals?: unknown;
 }): string {
   const ideals = RecruitingRoleIdealsSchema.safeParse(role.ideals ?? {}).data ?? EMPTY_RECRUITING_ROLE_IDEALS;
   const sections = [
     ["Requirements", role.criteria.filter(c => c.priority === "hard").map(c => recruitingCriterionText(c.expression))],
-    ["Preferences", role.criteria.filter(c => c.priority === "preferred").map(c => recruitingCriterionText(c.expression))],
+    ["Preferences", [...new Set([
+      ...role.criteria.filter(c => c.priority === "preferred").map(c => recruitingCriterionText(c.expression)),
+      ...(role.preferences ?? []).map(line => line.trim()).filter(Boolean),
+    ])]],
     ["Search filters", (role.brief?.searchFilters ?? []).map(f => `${f.mode}: ${f.statement}`)],
     ["Search context", (role.brief?.fields ?? []).filter(f => f.consequential && f.state === "known" && f.value).map(f => `${f.key}: ${f.value}`)],
     ["Ideal people (find people like them)", ideals.people.map(p => [p.name ? `${p.name}, ${p.linkedinUrl}` : p.linkedinUrl, ...p.reasons].join("; "))],

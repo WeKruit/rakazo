@@ -37,6 +37,12 @@ describe("quickFindings", () => {
     expect(findings.every((f) => f.sources?.[0]?.url === url && f.sourceUrls[0] === url)).toBe(true);
   });
 
+  it("distinguishes a skipped question from an answered one with no supporting detail", () => {
+    const [read, skipped] = quickFindings(hard, new Map([["a", verdict("silent", "")]]), url);
+    expect(read?.verificationIssue).toBeUndefined();
+    expect(skipped?.verificationIssue).toBe("read_failed");
+  });
+
   it("marks a requirement the profile shows unmet as contradicted", () => {
     const [first] = quickFindings(hard.slice(0, 1), new Map([["a", verdict("opposite", "Only on-prem VMs")]]), url);
     expect(first?.status).toBe("contradicted");

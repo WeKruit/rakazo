@@ -323,7 +323,9 @@ describe("recruitingCatalog", () => {
       notStarted: ["saved", ...missing], running: ["pending"], finishedWithoutResult: ["unknown"],
     });
     vi.spyOn(search, "rolePreferredCriteria").mockResolvedValue([{ id: "p", statement: "preferred" }]);
-    vi.spyOn(search, "shownPeopleMissingPreferences").mockResolvedValueOnce(["saved", "preference"]).mockResolvedValue([]);
+    vi.spyOn(search, "shownPreferenceChecks")
+      .mockResolvedValueOnce({ missing: ["saved", "preference"], unavailable: 0 })
+      .mockResolvedValue({ missing: [], unavailable: 0 });
     vi.spyOn(saved, "savedProfileTexts").mockResolvedValueOnce(new Map([["saved", "full profile"]])).mockResolvedValue(new Map());
     const queued: unknown[] = [];
     const jobKeys: (string | undefined)[] = [];

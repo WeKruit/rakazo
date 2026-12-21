@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -303,6 +304,25 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(await prisma.usageRecord.count({
       where: { runId: run.id, callId: { startsWith: "credits:people-search:quick:rejudge:" }, costUsd: 0.007 },
     })).toBe(1);
+    // A stop while the judge reads saves no grade and wakes nobody; the read already paid for stays.
+    const judgeStopped = vi.fn(async (_state: Record<string, unknown>, questions: readonly { id: string }[]) => {
+      await prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } });
+      return new Map(questions.map((q) => [q.id, { level: "strong" as const, confidence: 0.9, against: 0, evidence: "Linux admin." }]));
+    });
+    await rejudgeSavedPeople({
+      ...deps, judge: { resolve: async () => ({ criteria: judgeStopped }) },
+      fetch: async () => Response.json({ results: [], costDollars: { total: 0.013 } }),
+    }, { ...request, invocationId: "stopped-during-judge" });
+    expect(judgeStopped).toHaveBeenCalled();
+    const stoppedKey = `rejudge:${roleId}:${after.revision}:${createHash("sha256").update(`stopped-during-judge|${[...request.candidateKeys].sort().join(",")}`).digest("hex").slice(0, 24)}`;
+    expect(await prisma.externalEffect.count({ where: { idempotencyKey: { startsWith: `${stoppedKey}:grades:` } } })).toBe(0);
+    expect(await prisma.sessionInput.count({
+      where: { session: { threadId: thread.id }, payload: { path: ["wakeKey"], string_starts_with: "recruiting-rejudge:" } },
+    })).toBe(0);
+    expect(await prisma.usageRecord.count({
+      where: { runId: run.id, callId: { startsWith: "credits:people-search:quick:rejudge:" }, costUsd: 0.013 },
+    })).toBe(1);
+    await prisma.run.update({ where: { id: run.id }, data: { status: "running" } });
     await rejudgeSavedPeople({ ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } }, request);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(rejudge).toHaveBeenCalledTimes(2);
@@ -460,6 +480,60 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
       .toEqual(["Prefer tracing experience"]);
     expect(await noticesNow()).toBe(noticesAfterB);
 
+    // An unavailable judge is not evidence about the person. Report the gap once, without
+    // replaying the automatic check. A deliberate retry can still replace that result.
+    const failedRead = vi.fn(async () => { throw new Error("temporarily unavailable"); });
+    const check = (automatic: boolean) => rejudgeSavedPeople(
+      { ...deps, judge: { resolve: async () => ({ criteria: failedRead }) } },
+      { ...request, preferencesOnly: true, requirementsRevision: latest.revision,
+        candidateKeys: ["linkedin:/in/bo"], invocationId: "failed-read", ...(automatic ? { automatic: true } : {}) },
+    );
+    await check(true);
+    await check(true);
+    expect(failedRead).toHaveBeenCalledTimes(1);
+    expect(await noticesNow()).toBe(noticesAfterB + 1);
+    const automaticGap = await prisma.sessionInput.findFirstOrThrow({
+      where: { session: { threadId: thread.id } }, orderBy: { seq: "desc" },
+    });
+    expect(automaticGap.payload).toMatchObject({ text: expect.stringContaining("Nice-to-have checks unavailable for 1") });
+    const results = await recruiting.readRecruitingAssessmentPage(prisma, roleId, ["linkedin:/in/bo"]);
+    expect(results.assessments.get("linkedin:/in/bo")?.niceToHaves).toContain("Check unavailable");
+    await check(false);
+    expect(await noticesNow()).toBe(noticesAfterB + 2);
+    const gap = await prisma.sessionInput.findFirstOrThrow({
+      where: { session: { threadId: thread.id } }, orderBy: { seq: "desc" },
+    });
+    expect(gap.payload).toMatchObject({ text: expect.stringContaining("the judge returned no answer") });
+
+    // A named hard re-check reports only the people the judge read. An answer without any hard
+    // question, or no answer at all, keeps the saved grade and is still reported.
+    const lastNotice = async () => JSON.stringify((await prisma.sessionInput.findFirstOrThrow({
+      where: { session: { threadId: thread.id } }, orderBy: { seq: "desc" },
+    })).payload);
+    const boGrade = (await recruiting.readOriginalExaGrades(prisma, roleId)).get("linkedin:/in/bo");
+    expect(boGrade).toBeDefined();
+    const hardIds = criteriaNow.map((c) => c.id);
+    const partial = vi.fn(async (state: Record<string, unknown>, questions: readonly { id: string }[]) =>
+      new Map(questions
+        .filter((q) => String(state.profile).includes("Kubernetes") || !hardIds.includes(q.id))
+        .map((q) => [q.id, { level: "strong" as const, confidence: 0.9, against: 0, evidence: "Ran Kubernetes" }])));
+    const hardCheck = (criteria: typeof rejudge, invocationId: string, candidateKeys = request.candidateKeys) =>
+      rejudgeSavedPeople(
+        { ...deps, judge: { resolve: async () => ({ criteria }) } },
+        { ...request, requirementsRevision: latest.revision, candidateKeys, invocationId },
+      );
+    const beforeHard = await noticesNow();
+    await hardCheck(partial, "mixed-hard");
+    expect(partial).toHaveBeenCalledTimes(2);
+    expect(await noticesNow()).toBe(beforeHard + 1);
+    expect(await lastNotice()).toContain("re-read the full profile of 1 of these 2 people");
+    expect(await lastNotice()).toContain('linkedin:/in/bo\\\",\\\"notReRead');
+    expect((await recruiting.readOriginalExaGrades(prisma, roleId)).get("linkedin:/in/bo")).toEqual(boGrade);
+    await hardCheck(failedRead as unknown as typeof rejudge, "failed-hard", ["linkedin:/in/bo"]);
+    expect(await noticesNow()).toBe(beforeHard + 2);
+    expect(await lastNotice()).toContain("re-read the full profile of 0 of these 1 people");
+    expect((await recruiting.readOriginalExaGrades(prisma, roleId)).get("linkedin:/in/bo")).toEqual(boGrade);
+
     // A late quick result still belongs to the active request, even after criteria changed.
     await prisma.recruitingSearchRequest.updateMany({ where: { roleId }, data: { target: 20 } });
     const late = await prisma.externalEffect.create({
@@ -493,6 +567,24 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     await runQuickPeopleSearch(deps, { ...payload, creationEffectId: superseded.id });
     expect(await recruiting.roleRequestProgress(prisma, scope)).toMatchObject({ target: 30 });
     expect(wakeSessions).toHaveBeenCalledTimes(1);
+
+    // An automatic hard check the judge did not answer has finished without a result: the next
+    // automatic check does not pay to read the person again.
+    await recruiting.reviseRecruitingRole(prisma, actor, {
+      roleId, expectedRevision: changed.revision + 4, title: "SRE", sourceRefs: [ref],
+      preferences: ["Prefer tracing experience"], definitionQuestions: [],
+      criteria: [...criteriaNow, hard("ts", "Production TypeScript")],
+    });
+    const newest = await recruiting.roleSearchRequirementsSnapshot(prisma, scope);
+    expect(newest.revision).toBeGreaterThan(latest.revision);
+    expect((await recruiting.shownPeopleRecheck(prisma, scope)).notStarted).toContain("linkedin:/in/bo");
+    await rejudgeSavedPeople(
+      { ...deps, judge: { resolve: async () => ({ criteria: failedRead as unknown as typeof rejudge }) } },
+      { ...request, automatic: true, requirementsRevision: newest.revision, candidateKeys: ["linkedin:/in/bo"], invocationId: "auto-failed-hard" },
+    );
+    const afterFailure = await recruiting.shownPeopleRecheck(prisma, scope);
+    expect(afterFailure.notStarted).not.toContain("linkedin:/in/bo");
+    expect(afterFailure.finishedWithoutResult).toContain("linkedin:/in/bo");
   });
 
   it("offers people already in our pool (any account's) to a new role first, reuses only those who really fit, and pays only for the rest", async () => {

@@ -315,18 +315,23 @@ export function hardRevision(roleId: Prisma.Sql, current: Prisma.Sql) {
 }
 
 export async function roleHardRequirementsSnapshot(db: ReadDb, scope: Scope | { roleId: string }) {
-  const {revision, hardCriteria} = await roleSearchRequirementsSnapshot(db, scope);
+  const {revision, hardCriteria} = await roleSearchRevision(db, scope);
   return {revision, hardCriteria};
 }
 
-export async function roleSearchRequirementsSnapshot(db: ReadDb, scope: Scope | { roleId: string }) {
-  const [row] = await db.$queryRaw<{ revision: number; criteria: RecruitingCriterion[]; brief: RecruitingBriefDraft | null; ideals: unknown }[]>(Prisma.sql`
-    SELECT ${hardRevision(Prisma.sql`r.id`, Prisma.sql`v.revision`)} AS revision, v.criteria, v.brief, v.ideals
+export async function roleSearchRevision(db: ReadDb, scope: Scope | { roleId: string }) {
+  const [row] = await db.$queryRaw<{ revision: number; criteria: RecruitingCriterion[]; brief: RecruitingBriefDraft | null; ideals: unknown; preferences: string[] }[]>(Prisma.sql`
+    SELECT ${hardRevision(Prisma.sql`r.id`, Prisma.sql`v.revision`)} AS revision, v.criteria, v.brief, v.ideals, v.preferences
     FROM recruiting_roles r JOIN recruiting_role_revisions v ON v.id=r."currentRevisionId"
     WHERE r.id=${scope.roleId} ${"userId" in scope ? Prisma.sql`AND r."userId"=${scope.userId} AND r."spaceId"=${scope.spaceId}` : Prisma.empty}
   `);
   if (!row) throw new IsolationError();
-  return { revision: row.revision, hardCriteria: savedHardCriteria(row.criteria), searchBrief: recruitingSearchBriefMarkdown(row) };
+  return { ...row, hardCriteria: savedHardCriteria(row.criteria) };
+}
+
+export async function roleSearchRequirementsSnapshot(db: ReadDb, scope: Scope | { roleId: string }) {
+  const row = await roleSearchRevision(db, scope);
+  return { revision: row.revision, hardCriteria: row.hardCriteria, searchBrief: recruitingSearchBriefMarkdown(row) };
 }
 
 /** Only a completed native decision identifying the exact published round can authorize its replacement. */

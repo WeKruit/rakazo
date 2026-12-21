@@ -1,6 +1,6 @@
 import { type ArtifactStore, RECHECK_JOB_BATCH } from "@rakazo/adapter-kit";
 import { type Actor, RECHECK_SEARCH_BATCH, RecheckSearchKeysSchema } from "@rakazo/contracts";
-import { rolePreferredCriteria, shownPeopleMissingPreferences, shownPeopleRecheck } from "@rakazo/domain/search";
+import { rolePreferredCriteria, shownPreferenceChecks, shownPeopleRecheck } from "@rakazo/domain/search";
 import type { PrismaClient } from "@rakazo/db";
 import { sanitizeConnectorError } from "../../connector-safety.js";
 import { savedProfileTexts } from "./rejudge-saved.js";
@@ -25,7 +25,7 @@ export async function recheckShownPeople(
   const { notStarted, running, finishedWithoutResult } = await shownPeopleRecheck(prisma, scope);
   const hard = new Set(notStarted);
   const preferred = await rolePreferredCriteria(prisma, roleId);
-  const preferences = (await shownPeopleMissingPreferences(prisma, roleId, preferred))
+  const preferences = (await shownPreferenceChecks(prisma, roleId, preferred)).missing
     .filter(key => !hard.has(key));
   // Text kept on a saved page is re-read, not searched for again; a page that cannot be read is
   // reported, never sent to the paid search in its place.

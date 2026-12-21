@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { ArtifactStore, BackgroundJobPayloads } from "@rakazo/adapter-kit";
 import type { Actor, ExaRunBinding, RecruitingSavedProfile, RunTrigger } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { openRequestFacts, rolePreferredCriteria, roleRequestFacts, roleSearchRequirementsSnapshot, savePreferenceFindings, shownPeopleMissingPreferences, shownPeopleRecheck } from "@rakazo/domain/search"
+import { openRequestFacts, rolePreferredCriteria, roleRequestFacts, roleSearchRequirementsSnapshot, savePreferenceFindings, shownPreferenceChecks, shownPeopleRecheck } from "@rakazo/domain/search"
 import { listRunToolResults } from "@rakazo/domain/candidates"
 import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
@@ -320,6 +320,8 @@ export async function rejudgeSavedPeople(
     runId: creationKey,
   };
   const startedAt = Date.now();
+  // The people whose hard requirements the judge answered; the rest keep their saved grade.
+  const reread = new Set<string>();
   if (await runCancelled(deps.prisma, run.id)) return;
   deps.signal?.throwIfAborted();
   const saved = await saveJudgedPeople(
@@ -341,6 +343,7 @@ export async function rejudgeSavedPeople(
       const answer = await judge.criteria!({ profile: String(person.item.text) }, [...questions, ...preferred], deps.signal)
         .catch(() => undefined);
       deps.signal?.throwIfAborted();
+      if (questions.some((q) => answer?.has(q.id))) reread.add(person.key);
       return answer;
     },
   );
@@ -350,8 +353,10 @@ export async function rejudgeSavedPeople(
     judged: saved?.judged ?? 0,
     ms: Date.now() - startedAt,
   });
-  if (!saved?.judged) return;
-  await tellRole(deps, run, scope, creationKey, payload, binding.candidateKeys);
+  // Stopped, or a replay of a save that already ran. A re-check the judge could not answer for
+  // still reports, so the recruiter hears which people kept their saved grade.
+  if (!saved) return;
+  await tellRole(deps, run, scope, creationKey, payload, payload.candidateKeys, reread);
 }
 
 /**
@@ -372,13 +377,12 @@ async function rejudgePreferences(
   const creationKey = `rejudge-preferences:${scope.roleId}:${revision}:${createHash("sha256").update(`${payload.invocationId ?? payload.runId}|${[...payload.candidateKeys].sort().join(",")}|${JSON.stringify(preferred)}`).digest("hex").slice(0, 24)}`;
   let keys = payload.candidateKeys;
   if (payload.automatic) {
-    const missing = new Set(await shownPeopleMissingPreferences(deps.prisma, scope.roleId, preferred));
+    const missing = new Set((await shownPreferenceChecks(deps.prisma, scope.roleId, preferred)).missing);
     keys = keys.filter(key => missing.has(key));
     if (!keys.length) return tellRole(deps, run, scope, creationKey, payload, payload.candidateKeys);
   }
+  if (!preferred.length) return;
   const judge = await deps.judge?.resolve().catch(() => undefined);
-  if (!judge?.criteria || !preferred.length)
-    return log.info("recruiting.rejudge.skipped", { ...payload, reason: preferred.length ? "no judge" : "no preferences" });
   const unreadable = new Set<string>();
   const texts = await savedProfileTexts(deps.prisma, run, scope.roleId, keys, { artifacts: deps.artifacts, unreadable });
   if (await runCancelled(deps.prisma, run.id)) return;
@@ -386,7 +390,7 @@ async function rejudgePreferences(
     [...texts].map(async ([candidateKey, text]) => {
       const url = `https://www.linkedin.com${candidateKey.slice("linkedin:".length)}`;
       deps.signal?.throwIfAborted();
-      const answer = await judge.criteria!({ profile: text }, [...preferred], deps.signal).catch(() => undefined);
+      const answer = await judge?.criteria?.({ profile: text }, [...preferred], deps.signal).catch(() => undefined);
       deps.signal?.throwIfAborted();
       return answer ? [{ candidateKey, findings: quickFindings([...preferred], answer, url) }] : [];
     }),
@@ -394,18 +398,18 @@ async function rejudgePreferences(
   // The run stopped while the judge read: nothing is saved or told.
   if (await runCancelled(deps.prisma, run.id)) return;
   const read = findings.flat();
-  // Only a person with no saved full profile is marked missing evidence, so an automatic refresh
-  // does not repeat the read. A page that could not be read now or a judge without an answer
-  // leaves the person unread for the next check (P11).
+  // Record a failed read separately from missing evidence. Automatic refreshes then settle
+  // once for this wording, while an explicit recheck can read the person again.
   const unread = keys
-    .filter((candidateKey) => !texts.has(candidateKey) && !unreadable.has(candidateKey))
+    .filter((candidateKey) => !read.some((person) => person.candidateKey === candidateKey))
     .map((candidateKey) => ({
       candidateKey,
       findings: preferred.map(({ id, statement }) => ({
         id,
         statement,
         status: "insufficient" as const,
-        verificationIssue: "missing_evidence" as const,
+        verificationIssue: unreadable.has(candidateKey) || texts.has(candidateKey)
+          ? "read_failed" as const : "missing_evidence" as const,
         evidence: "",
         sourceUrls: [],
       })),
@@ -460,6 +464,7 @@ async function tellRole(
   creationKey: string,
   payload: BackgroundJobPayloads["recruiting_recheck.rejudge"],
   candidateKeys: readonly string[],
+  reread: ReadonlySet<string> = new Set(candidateKeys),
 ): Promise<void> {
   if (!run.botId) return;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
@@ -479,15 +484,17 @@ async function tellRole(
       // the queue: a later batch may not have been submitted yet.
       const preferred = await rolePreferredCriteria(tx, scope.roleId);
       const pending = await shownPeopleRecheck(tx, scope);
-      if (pending.notStarted.length || pending.running.length ||
-        (await shownPeopleMissingPreferences(tx, scope.roleId, preferred)).length)
+      const checks = await shownPreferenceChecks(tx, scope.roleId, preferred);
+      if (pending.notStarted.length || pending.running.length || checks.missing.length)
         return null;
-      text = `The automatic checks of saved profiles for this role have finished in Results. Hard checks without a result: ${pending.finishedWithoutResult.length}.`;
+      text = `The automatic checks of saved profiles for this role have finished in Results. Hard checks without a result: ${pending.finishedWithoutResult.length}. Nice-to-have checks unavailable for ${checks.unavailable} people.`;
     } else {
       // Facts only, the same ones a finished search re-check delivers (recruiting-agent-run-wait.ts).
-      text = `The re-check of ${candidateKeys.length} people under the role's current hard requirements finished: the judge re-read the full profile the search had returned for each. Re-checked people, as saved in Results: ${JSON.stringify(
+      const judged = candidateKeys.filter((key) => reread.has(key)).length;
+      text = `The re-check of ${candidateKeys.length} people under the role's current hard requirements finished: the judge re-read the full profile of ${judged} of these ${candidateKeys.length} people. Re-checked people, as saved in Results: ${JSON.stringify(
         candidateKeys.map((candidateKey) => ({
           candidateKey,
+          ...(reread.has(candidateKey) ? {} : { notReRead: "the judge returned no answer; the saved grade is unchanged" }),
           qualification: facts.candidates.get(candidateKey)?.state ?? "unknown",
           unconfirmedRequirements: facts.openRequirements.get(candidateKey) ?? [],
         })),

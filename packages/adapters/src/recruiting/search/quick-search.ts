@@ -85,7 +85,7 @@ export function quickFindings(
     return {
       ...base,
       verificationMethod: verificationMethod ?? "profile",
-      ...(verdict ? { judgeLevel: verdict.level } : {}),
+      ...(verdict ? { judgeLevel: verdict.level } : { verificationIssue: "read_failed" as const }),
       evidence,
       status:
         // A partial level is the judge's indirect hint: the maintainer counts a reasonable
@@ -455,7 +455,14 @@ export async function saveJudgedPeople(
     traceId: run.id,
     signal: new AbortController().signal,
   };
+  // A recruiter stop on the run ends a re-check's save (a named binding): grades the judge returns
+  // afterwards are not written and the caller tells nobody. A paid quick search or supplied people
+  // run detached from the chat and keep their result across a chat-only stop.
+  let stopped = false;
   const save = async (key: string, batch: JudgedPerson[], quick?: object, effectId = randomUUID()) => {
+    stopped ||= binding.candidateKeys.length > 0 &&
+      (await deps.prisma.run.count({ where: { id: run.id, status: "cancelled" } })) > 0;
+    if (stopped) return undefined;
     const created = await deps.prisma.externalEffect.createMany({
       data: [
         {
@@ -483,6 +490,8 @@ export async function saveJudgedPeople(
       skipDuplicates: true,
     });
     if (!created.count) return undefined;
+    // A re-check's end save names nobody to show.
+    if (!batch.length) return [];
     const receipt = await saveReturnedPeopleReceipt(deps, run, scope.roleId, effectId, context);
     return (record(receipt?.output)?.candidateRows ?? []) as {
       candidateKey: string;
@@ -499,7 +508,9 @@ export async function saveJudgedPeople(
   const findingsByKey = new Map<string, Finding[]>();
   const preferredByKey = new Map<string, Finding[]>();
   const graded = (person: JudgedPerson, verdicts: Answer) => {
-    if (questions.length && !verdicts) return;
+    // An answer with no hard question in it is no reading of the hard requirements: it must not
+    // replace a saved grade with "not shown" findings.
+    if (questions.length && !questions.some((q) => verdicts?.has(q.id))) return;
     // The row's short evidence line is the passages the judge chose, never the profile's opening
     // (big-ask play 12-08: rows without a passage quoted the profile header as their reason).
     const hardCriteria = quickFindings(binding.hardCriteria, verdicts, person.url);
@@ -549,7 +560,11 @@ export async function saveJudgedPeople(
     }),
   );
   await flushing;
-  return { rows, judged: findingsByKey.size, waves: wave };
+  // A re-check that ends with someone the judge did not answer saves that end, with no grade, so
+  // they read as finished without a result instead of never started (shownPeopleRecheck).
+  if (binding.candidateKeys.length && findingsByKey.size < people.length)
+    await save(`${scope.idempotencyPrefix}:grades:end`, [], { binding, assessments: {}, grades: {} });
+  return stopped ? undefined : { rows, judged: findingsByKey.size, waves: wave };
 }
 
 /** Read the quick search's grade and findings for one saved call, when it is one. */

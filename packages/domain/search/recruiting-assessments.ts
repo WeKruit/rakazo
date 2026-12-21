@@ -518,6 +518,7 @@ export function pendingExaFindingReason(
   const requirement = `“${statement}”`;
   if (!finding || finding.verificationIssue === "unmatched_requirement")
     return `No matching search finding is available for ${requirement}.`;
+  if (finding.verificationIssue === "read_failed") return `The check was unavailable for ${requirement}.`;
   const judgment =
     finding.providerStatus === "confirmed"
       ? `The search reported a match for ${requirement}.`
@@ -543,7 +544,7 @@ export function pendingExaFindingReason(
 
 /** Keep Jev's historical columns. At a given revision only a newer search may supersede the first receipt. */
 export async function saveExaAssessment(
-  db: Db,
+  db: Pick<PrismaClient, "$queryRaw" | "recruitingRole">,
   roleId: string,
   candidateKey: string,
   revision: number,
@@ -552,20 +553,41 @@ export async function saveExaAssessment(
   await saveExaAssessments(db, roleId, [{ candidateKey, revision, evidence }]);
 }
 
-/** One database write preserves a native list, including its individual citations. */
+const preferenceList = (e: Prisma.Sql) => Prisma.sql`CASE WHEN jsonb_typeof(${e}->'preferredCriteria')='array'
+    THEN ${e}->'preferredCriteria' ELSE '[]'::jsonb END`;
+// Prefer an actual read to an unavailable result. Within each group, the new receipt comes first.
+const mergePreferences = (current: string, e: Prisma.Sql, found: Prisma.Sql) => Prisma.sql`(${e} - 'preferredCriteria') || coalesce((
+    SELECT jsonb_build_object('preferredCriteria', jsonb_agg(m.f ORDER BY k.n))
+    FROM jsonb_array_elements(${current}::jsonb) WITH ORDINALITY k(c, n)
+    CROSS JOIN LATERAL (SELECT x.f FROM jsonb_array_elements(${found}) WITH ORDINALITY x(f, i)
+      WHERE x.f->>'id'=k.c->>'id' AND x.f->>'statement'=k.c->>'statement' ORDER BY CASE WHEN x.f->>'verificationIssue' IN ('missing_evidence', 'read_failed') THEN 1 ELSE 0 END, x.i LIMIT 1) m
+    HAVING count(*) > 0), '{}'::jsonb)`;
+
+/**
+ * One database write preserves a native list, including its individual citations. A nice-to-have
+ * edit keeps the hard revision, so a receipt may carry nice-to-have findings read under older words:
+ * only findings for the role's current nice-to-haves, word for word, are kept, and a newer receipt
+ * keeps a saved current one it did not read. The caller holds the role row lock
+ * (`requireRole(..., true)`), which orders this read against role edits and preference saves.
+ */
 export async function saveExaAssessments(
-  db: Db,
+  db: Pick<PrismaClient, "$queryRaw" | "recruitingRole">,
   roleId: string,
   findings: { candidateKey: string; revision: number; evidence: ExaAssessmentEvidence }[],
 ) {
   if (!findings.length) return;
+  const current = JSON.stringify(await rolePreferredCriteria(db, roleId));
+  const incoming = Prisma.sql`(f.evidence || '{"assessor":"exa"}'::jsonb)`;
+  const excluded = Prisma.sql`EXCLUDED."exaEvidence"`;
+  const saved = Prisma.sql`a."exaEvidence"`;
   await db.$queryRaw(Prisma.sql`
     INSERT INTO "recruiting_assessments" AS a ("roleId", "candidateKey", "requirementsRevision", "summary", "exaEvidence")
-    SELECT ${roleId}, f."candidateKey", f.revision, '', f.evidence || '{"assessor":"exa"}'::jsonb
+    SELECT ${roleId}, f."candidateKey", f.revision, '', ${mergePreferences(current, incoming, preferenceList(incoming))}
     FROM jsonb_to_recordset(${JSON.stringify(findings)}::jsonb)
       AS f("candidateKey" text, revision int, evidence jsonb)
     ON CONFLICT ("roleId","candidateKey","requirementsRevision") DO UPDATE
-    SET "exaEvidence" = EXCLUDED."exaEvidence", "updatedAt" = CURRENT_TIMESTAMP
+    SET "exaEvidence" = ${mergePreferences(current, excluded, Prisma.sql`${preferenceList(excluded)} || ${preferenceList(saved)}`)},
+      "updatedAt" = CURRENT_TIMESTAMP
     WHERE a."exaEvidence" IS NULL OR
       (a."exaEvidence"->>'createdAt', a."exaEvidence"->>'creationKey')
       < (EXCLUDED."exaEvidence"->>'createdAt', EXCLUDED."exaEvidence"->>'creationKey')
@@ -646,30 +668,33 @@ export async function shownPeopleNeedingRecheck(db: Db, roleId: string): Promise
  * the people already found too, so the result comes back as one list for the whole ask (user
  * 12-19 00:00, card closed 00:28: "Re-check for preferences too"). Posted people come first.
  */
-export async function shownPeopleMissingPreferences(
+export async function shownPreferenceChecks(
   db: Db,
   roleId: string,
   preferred: readonly { id: string; statement: string }[],
-): Promise<string[]> {
-  if (!preferred.length) return [];
+) {
+  if (!preferred.length) return { missing: [] as string[], unavailable: 0 };
   const current = await roleHardRequirementsSnapshot(db, { roleId });
-  const rows = await db.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
-    SELECT p."candidateKey"
+  const rows = await db.$queryRaw<{ candidateKey: string; missing: boolean; unavailable: boolean }[]>(Prisma.sql`
+    SELECT p."candidateKey", bool_or(f IS NULL) AS missing,
+      bool_or(f->>'verificationIssue' IN ('read_failed','missing_evidence')) AS unavailable
     FROM recruiting_candidates p
     JOIN recruiting_assessments a ON a."roleId"=p."roleId" AND a."candidateKey"=p."candidateKey"
       AND a."requirementsRevision"=${current.revision}
       AND jsonb_typeof(a."exaEvidence"->'hardCriteria')='array'
-    WHERE p."roleId"=${roleId}
-      AND EXISTS (SELECT 1 FROM jsonb_array_elements(${JSON.stringify(preferred)}::jsonb) k
-        WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(
-          CASE WHEN jsonb_typeof(a."exaEvidence"->'preferredCriteria')='array'
-            THEN a."exaEvidence"->'preferredCriteria' ELSE '[]'::jsonb END) f
-          WHERE f->>'id'=k->>'id' AND f->>'statement'=k->>'statement'))
+    CROSS JOIN jsonb_array_elements(${JSON.stringify(preferred)}::jsonb) k
+    LEFT JOIN LATERAL jsonb_array_elements(${preferenceList(Prisma.sql`a."exaEvidence"`)}) f
+      ON f->>'id'=k->>'id' AND f->>'statement'=k->>'statement'
+    WHERE p."roleId"=${roleId} AND (f IS NULL OR f->>'verificationIssue' IN ('read_failed','missing_evidence'))
+    GROUP BY p."candidateKey", p."roleId", p."sourcingFirstSeenAt"
     ORDER BY (SELECT min(c.round * 1000 + k.position) FROM recruiting_calibration_rounds c
         CROSS JOIN LATERAL unnest(c."candidateKeys") WITH ORDINALITY AS k(key, position)
         WHERE c."roleId"=${roleId} AND k.key=p."candidateKey") NULLS LAST,
       p."sourcingFirstSeenAt" NULLS LAST, p."candidateKey"`);
-  return rows.map((row) => row.candidateKey);
+  return {
+    missing: rows.filter(row => row.missing).map(row => row.candidateKey),
+    unavailable: rows.filter(row => row.unavailable).length,
+  };
 }
 
 /**
@@ -690,9 +715,10 @@ export async function savePreferenceFindings(
     // A role edit moves currentRevisionId on this row; the lock orders this save after it.
     await db.$queryRaw`SELECT id FROM recruiting_roles WHERE id=${roleId} FOR UPDATE`;
     if (JSON.stringify(await rolePreferredCriteria(db, roleId)) !== JSON.stringify(preferred)) return 0;
+    const saved = Prisma.sql`a."exaEvidence"`;
     const rows = await db.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
       UPDATE recruiting_assessments a
-      SET "exaEvidence" = jsonb_set(a."exaEvidence", '{preferredCriteria}', f.findings),
+      SET "exaEvidence" = ${mergePreferences(JSON.stringify(preferred), saved, Prisma.sql`f.findings || ${preferenceList(saved)}`)},
         "updatedAt" = CURRENT_TIMESTAMP
       FROM jsonb_to_recordset(${JSON.stringify(people)}::jsonb) AS f("candidateKey" text, findings jsonb)
       WHERE a."roleId"=${roleId} AND a."candidateKey"=f."candidateKey"
@@ -730,13 +756,18 @@ export async function shownPeopleRecheck(
   const named = await db.$queryRaw<{ key: string; running: boolean }[]>(Prisma.sql`
     -- A re-check runs until its provider run ends, not only while it is being dispatched (stage
     -- PM14 12-14: five people read as "re-checked without a result" 20 s before it answered).
+    -- A saved-profile re-check names its people in each grade save and runs until its end save
+    -- (saveJudgedPeople); a stopped run's re-check has ended.
     SELECT k.key, bool_or(e.status='executing' OR EXISTS (SELECT 1 FROM external_effects w
       WHERE w."runId"=e."runId" AND w.kind='work_estimate' AND w.status='running'
-        AND w."idempotencyKey"=concat('work_estimate:', bound.b->>'runId'))) AS running
+        AND w."idempotencyKey"=concat('work_estimate:', bound.b->>'runId'))
+      OR (e.result->'recruitingQuickSearch' IS NOT NULL AND r.status<>'cancelled'
+        AND NOT EXISTS (SELECT 1 FROM external_effects t
+          WHERE t."idempotencyKey"=concat(bound.b->>'creationKey', ':grades:end')))) AS running
     FROM external_effects e
     JOIN runs r ON r.id=e."runId" AND r."userId"=${scope.userId}
     CROSS JOIN LATERAL (SELECT COALESCE(e.result->'recruitingSearchBinding',
-      e.result #> '{pendingRecruitingSearch,binding}') AS b) bound
+      e.result #> '{pendingRecruitingSearch,binding}', e.result #> '{recruitingQuickSearch,binding}') AS b) bound
     CROSS JOIN LATERAL jsonb_array_elements_text(
       CASE WHEN jsonb_typeof(bound.b->'candidateKeys')='array' THEN bound.b->'candidateKeys'
         ELSE '[]'::jsonb END) AS k(key)
@@ -891,7 +922,7 @@ export async function historicalExaEvidence(
  * else their latest "not checked" mark. Optionally only the people named.
  */
 export async function readRecruitingAssessments(
-  db: Pick<PrismaClient, "recruitingAssessment" | "$queryRaw">,
+  db: Pick<PrismaClient, "recruitingAssessment" | "$queryRaw" | "recruitingRole">,
   roleId: string,
   candidateKeys?: readonly string[],
 ): Promise<Map<string, PersonAssessment>> {
@@ -900,7 +931,7 @@ export async function readRecruitingAssessments(
 
 /** Both report fields and current evidence come from the same batched read for these people. */
 export async function readRecruitingAssessmentPage(
-  db: Pick<PrismaClient, "recruitingAssessment" | "$queryRaw">,
+  db: Pick<PrismaClient, "recruitingAssessment" | "$queryRaw" | "recruitingRole">,
   roleId: string,
   candidateKeys?: readonly string[],
 ) {
@@ -923,6 +954,8 @@ export async function readRecruitingAssessmentPage(
   const current = rows.some((row) => row.exaEvidence)
     ? await roleHardRequirementsSnapshot(db, { roleId })
     : null;
+  const preferred = rows.some(row => (row.exaEvidence as ExaAssessmentEvidence | null)?.preferredCriteria?.length)
+    ? await rolePreferredCriteria(db, roleId) : [];
   const replayed = await historicalExaEvidence(
     db,
     rows
@@ -930,7 +963,14 @@ export async function readRecruitingAssessmentPage(
       .map((row) => ({ ...row, roleId })),
   );
   for (const { candidateKey, criteria, exaEvidence: stored, ...row } of rows) {
-    const exaEvidence = replayed.has(stored) ? replayed.get(stored) : stored;
+    let exaEvidence = replayed.has(stored) ? replayed.get(stored) : stored;
+    // A replay reconstructs hard evidence only. Later preference reads belong to the saved row.
+    const saved = (stored as ExaAssessmentEvidence | null)?.preferredCriteria;
+    if (exaEvidence && Array.isArray(saved)) {
+      const { preferredCriteria: _, ...hard } = exaEvidence as ExaAssessmentEvidence;
+      const valid = saved.filter(f => preferred.some(p => p.id === f.id && p.statement === f.statement));
+      exaEvidence = valid.length ? { ...hard, preferredCriteria: valid } : hard;
+    }
     if (exaEvidence) {
       const active = row.requirementsRevision === current?.revision;
       if (active) evidenceByKey.set(candidateKey, exaEvidence);
@@ -979,9 +1019,11 @@ export async function readRecruitingAssessmentPage(
         active && Array.isArray(evidence.preferredCriteria) && evidence.preferredCriteria.length
           ? evidence.preferredCriteria
               .map((f) =>
-                f.verificationIssue === "missing_evidence"
-                  ? `Not checked - ${f.statement}`
-                  : `${labels[f.status]} - ${f.statement}${f.evidence ? `: “${f.evidence}”` : ""}`,
+                f.verificationIssue === "read_failed"
+                  ? `Check unavailable - ${f.statement}`
+                  : f.verificationIssue === "missing_evidence"
+                    ? `Not checked - ${f.statement}`
+                    : `${labels[f.status]} - ${f.statement}${f.evidence ? `: “${f.evidence}”` : ""}`,
               )
               .join("\n")
           : undefined;

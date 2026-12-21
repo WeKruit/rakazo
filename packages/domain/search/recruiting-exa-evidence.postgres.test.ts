@@ -279,13 +279,13 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       createdAt: new Date().toISOString(), requestId: f.message.id, sourceUrls: ["https://example.test/profile"],
       hardCriteria: [confirmed],
     });
-    expect(await recruiting.shownPeopleMissingPreferences(prisma, roleId, preferred.slice(0, 1))).toEqual([graded]);
+    expect((await recruiting.shownPreferenceChecks(prisma, roleId, preferred.slice(0, 1))).missing).toEqual([graded]);
     const video = { id: "video", statement: "Video generation", status: "confirmed" as const, evidence: "Sora team",
       sourceUrls: ["https://example.test/profile"] };
     expect(await recruiting.savePreferenceFindings(prisma, roleId, revision, preferred, [{ candidateKey: graded, findings: [video] }])).toBe(1);
-    expect(await recruiting.shownPeopleMissingPreferences(prisma, roleId, preferred.slice(0, 1))).toEqual([]);
+    expect((await recruiting.shownPreferenceChecks(prisma, roleId, preferred.slice(0, 1))).missing).toEqual([]);
     // The recruiter rewords the criterion; its id stays, and the old finding no longer covers it.
-    expect(await recruiting.shownPeopleMissingPreferences(prisma, roleId, [{ id: "video", statement: "Image generation" }]))
+    expect((await recruiting.shownPreferenceChecks(prisma, roleId, [{ id: "video", statement: "Image generation" }])).missing)
       .toEqual([graded]);
     const saved = await prisma.recruitingAssessment.findUniqueOrThrow({
       where: { roleId_candidateKey_requirementsRevision: { roleId, candidateKey: graded, requirementsRevision: revision } },
@@ -293,6 +293,126 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const evidence = saved.exaEvidence as { hardCriteria: unknown[]; preferredCriteria: unknown[] };
     expect(evidence.hardCriteria).toEqual([confirmed]);
     expect(evidence.preferredCriteria).toEqual([video]);
+  });
+
+  it("keeps a newer nice-to-have finding when a later search receipt read older words", async () => {
+    // P7 review 12-20 F3: a hard recheck read "Video generation", the recruiter reworded only the
+    // nice-to-have, its check saved the new words, then the recheck's newer receipt replaced them.
+    const f = await roleRunFixture();
+    const roleId = f.role.role.id;
+    const ref = source(f.message.id);
+    const criterion = (id: string, statement: string, priority: "hard" | "preferred") => ({
+      id,
+      priority,
+      verificationMethod: "profile" as const,
+      expression: { kind: "atom" as const, id, statement },
+      sourceRefs: [ref],
+      definitionQuestions: [],
+    });
+    const revise = (expectedRevision: number, statement: string) =>
+      recruiting.reviseRecruitingRole(prisma, actor, {
+        roleId,
+        expectedRevision,
+        title: f.role.role.title,
+        sourceRefs: [ref],
+        preferences: [],
+        definitionQuestions: [],
+        criteria: [
+          criterion("pytorch", "Strong PyTorch", "hard"),
+          criterion("video", statement, "preferred"),
+        ],
+      });
+    await revise(1, "Video generation");
+    const { revision } = await recruiting.roleHardRequirementsSnapshot(prisma, { roleId });
+    const person = `linkedin:/in/reworded-${suffix}`;
+    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: person } });
+    const hard = (evidence: string) => ({
+      id: "pytorch",
+      statement: "Strong PyTorch",
+      status: "confirmed" as const,
+      evidence,
+      sources: [{ url: "https://example.test/profile", scope: "finding" as const }],
+      sourceUrls: ["https://example.test/profile"],
+    });
+    const receipt = (
+      at: string,
+      evidence: string,
+      preferredCriteria?: Omit<ReturnType<typeof hard>, "sources">[],
+    ) => ({
+      creationKey: `reword-${at}-${suffix}`,
+      runId: "agent_run_reword",
+      sourceEffectId: `effect-${at}`,
+      createdAt: at,
+      requestId: f.message.id,
+      sourceUrls: ["https://example.test/profile"],
+      hardCriteria: [hard(evidence)],
+      ...(preferredCriteria ? { preferredCriteria } : {}),
+    });
+    await recruiting.saveExaAssessment(
+      prisma,
+      roleId,
+      person,
+      revision,
+      receipt("2026-12-20T00:00:00.000Z", "PyTorch"),
+    );
+    await revise(2, "Image generation");
+    expect((await recruiting.roleHardRequirementsSnapshot(prisma, { roleId })).revision).toBe(
+      revision,
+    );
+    const image = {
+      id: "video",
+      statement: "Image generation",
+      status: "confirmed" as const,
+      evidence: "Imagen",
+      sourceUrls: ["https://example.test/profile"],
+    };
+    const current = await recruiting.rolePreferredCriteria(prisma, roleId);
+    expect(
+      await recruiting.savePreferenceFindings(prisma, roleId, revision, current, [
+        { candidateKey: person, findings: [image] },
+      ]),
+    ).toBe(1);
+    const stale = {
+      id: "video",
+      statement: "Video generation",
+      status: "contradicted" as const,
+      evidence: "No video",
+      sourceUrls: ["https://example.test/profile"],
+    };
+    await recruiting.saveExaAssessments(prisma, roleId, [
+      {
+        candidateKey: person,
+        revision,
+        evidence: receipt("2026-12-20T01:00:00.000Z", "PyTorch 2", [stale]),
+      },
+    ]);
+    const saved = await prisma.recruitingAssessment.findUniqueOrThrow({
+      where: {
+        roleId_candidateKey_requirementsRevision: {
+          roleId,
+          candidateKey: person,
+          requirementsRevision: revision,
+        },
+      },
+    });
+    const evidence = saved.exaEvidence as {
+      hardCriteria: unknown[];
+      preferredCriteria?: unknown[];
+    };
+    expect(evidence.hardCriteria).toEqual([hard("PyTorch 2")]);
+    expect(evidence.preferredCriteria).toEqual([image]);
+    expect((await recruiting.shownPreferenceChecks(prisma, roleId, current)).missing).toEqual([]);
+    // Losing access to the page isn't new evidence against the existing finding.
+    await recruiting.savePreferenceFindings(prisma, roleId, revision, current, [{
+      candidateKey: person,
+      findings: [{ ...image, status: "insufficient", evidence: "", sourceUrls: [], verificationIssue: "read_failed" }],
+    }]);
+    const results = () => recruiting.readRecruitingAssessmentPage(prisma, roleId, [person]);
+    expect((await results()).assessments.get(person)?.niceToHaves).toContain("Imagen");
+    await revise(3, "Video production");
+    const changed = await results();
+    expect(changed.assessments.get(person)?.niceToHaves).toBeUndefined();
+    expect(changed.evidenceByKey.get(person)).not.toHaveProperty("preferredCriteria");
   });
 
   it("keeps sourced findings for unchanged hard requirements when the hard set changes", async () => {
@@ -389,7 +509,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
   it("carries an explicit chat correction through its saved role brief into the next provider POST", async () => {
     const f = await roleRunFixture();
     await prisma.$transaction(tx=>recruiting.setRoleSearchTarget(tx, {...actor, roleId: f.role.role.id}, f.message, {asked: 3}));
-    const next = "For this role require production Kubernetes. Prefer observability experience.";
+    const next = "For this role require production Kubernetes. Prefer observability experience. Prefer incident response.";
     const chat = await createThreadMessage(prisma, {
       threadId: f.thread.id, role: "user", blocks: [{ kind: "text", text: next }],
     });
@@ -401,7 +521,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     ];
     const mutation = {
       operation: "revise" as const, roleId: f.role.role.id, expectedRevision: 1,
-      title: f.role.role.title, sourceRefs: [ref], criteria, preferences: [], definitionQuestions: [],
+      title: f.role.role.title, sourceRefs: [ref], criteria, preferences: ["Prefer incident response."], definitionQuestions: [],
       intent: {basis: "direct" as const, quote: next},
     };
     const effect = await prisma.externalEffect.create({data: {
@@ -414,7 +534,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     expect(changed.source?.anchor).toMatchObject({messageId: chat.id});
     const saved = await recruiting.getRecruitingRoleSnapshot(prisma, actor, {threadId: f.thread.id});
     const markdown = recruitingSearchBriefMarkdown(saved!.revision);
-    expect(markdown).toBe("## Requirements\n- Production Kubernetes\n\n## Preferences\n- Observability experience");
+    expect(markdown).toBe("## Requirements\n- Production Kubernetes\n\n## Preferences\n- Observability experience\n- Prefer incident response.");
     expect(await roleRequestProgress(prisma, paidScope(f))).toMatchObject({ requestId: f.message.id, target: 3 });
     const prepared = await prepareAgentRun(prisma, {...actor,runId:f.run.id}, {
       id: "test-provider",revision:1,transport:"streamable_http",endpoint:PLATFORM_PEOPLE_SEARCH_ENDPOINT,
