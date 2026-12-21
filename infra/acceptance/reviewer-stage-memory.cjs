@@ -136,9 +136,14 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
   );
   const senderReads = reads.flatMap(({ id, updatedAt, defaultMailbox, senders }) => {
     if (!defaultMailbox || !Array.isArray(senders)) return [];
-    const name = senders.find((sender) => sender?.email === defaultMailbox)?.displayName;
-    return typeof name === "string" && name.trim() && !name.includes("@")
-      ? [{ effectId: id, completedAt: updatedAt, displayName: name }] : [];
+    const sender = senders.find((item) => item?.email === defaultMailbox);
+    const name = sender?.displayName;
+    if (typeof name !== "string" || !name.trim() || name.includes("@")) return [];
+    return [{
+      effectId: id, completedAt: updatedAt, displayName: name,
+      ...(["active", "unavailable", "provisioning"].includes(sender.state) ? { state: sender.state } : {}),
+      ...(typeof sender.usable === "boolean" ? { usable: sender.usable } : {}),
+    }];
   });
   const { rows: candidateNotes } = await db.query(
     `SELECT id, "candidateKey", body, "artifactIds", "updatedAt" FROM recruiting_candidate_notes

@@ -31,9 +31,10 @@ const mainGroupId = "recruiting-global-" + require("node:crypto").createHash("sh
 const envelope = { scope: "account", period: "calendar_month_utc", currency: "USD", monthly };
 const content = (value) => [{ type: "text", text: JSON.stringify(value) }];
 
-test("only the default sender's display name and dated receipt reach role review", async () => {
+test("role review can verify the selected sender's name and readiness without leaking mailbox addresses", async () => {
   const read = { id: "receipt", updatedAt: timestamp, defaultMailbox: "selected",
-    senders: [{ email: "other", displayName: "Other" }, { email: "selected", displayName: "Outreach" }] };
+    senders: [{ email: "other", displayName: "Other", state: "unavailable", usable: false },
+      { email: "selected", displayName: "Outreach", state: "active", usable: true }] };
   const db = { async query(sql, params) {
     if (sql.includes("FROM chat_groups")) return { rows: [role] };
     if (!sql.includes("native_instantly_ensure_sender")) return { rows: [] };
@@ -48,7 +49,7 @@ test("only the default sender's display name and dated receipt reach role review
   });
   const saved = await reviewedRole(assert.fail, { group: { id: conversation.groupId }, messages: [] }, observed);
   assert.deepEqual(saved.senderReads,
-    [{ effectId: "receipt", completedAt: timestamp, displayName: "Outreach" }]);
+    [{ effectId: "receipt", completedAt: timestamp, displayName: "Outreach", state: "active", usable: true }]);
   assert.ok(reviewerContext({ role: saved }).includes(JSON.stringify(saved.senderReads)));
 });
 
