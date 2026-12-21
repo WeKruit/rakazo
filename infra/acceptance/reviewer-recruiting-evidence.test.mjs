@@ -242,3 +242,26 @@ test("a person's saved contact email reaches the reviewer's evidence", () => {
   assert.equal(savedCandidateEvidence({ candidateKey: "person-d", contactLookup: "none_found" }).contactLookup, "none_found");
   assert.equal("email" in savedCandidateEvidence({ candidateKey: "person-e" }), false);
 });
+
+test("each role this play opened reaches the reviewer with its own memory, apart from its brief", async () => {
+  const main = {
+    group: { id: "main" },
+    messages: [alpha, beta].map(({ group }) => ({ roleCardGroupId: group.id, requestMessageIds: ["action"] })),
+  };
+  const reads = [];
+  const evidence = await reviewerEvidence({
+    enabled: true, fresh: true, email: "unused", initialRole: undefined, startedAt: 0,
+    chats: [alpha, beta, main], turns: actions("main"), previousGroupIds: new Set(),
+    cookie: "better-auth.session_token=test", rpc: async () => [],
+    snapshot: async ({ groupId }) => {
+      reads.push(groupId);
+      return { groupId, memory: [{ path: "/memories/conversation/notes.md", content: `note for ${groupId}` }], referencedArtifacts: [] };
+    },
+  });
+  assert.deepEqual(reads.sort(), [alpha.group.id, beta.group.id]);
+  assert.deepEqual(
+    evidence.roles.map(({ groupId, memory }) => ({ groupId, notes: memory.map(({ content }) => content) })),
+    [alpha, beta].map(({ group }) => ({ groupId: group.id, notes: [`note for ${group.id}`] })),
+  );
+  assert.equal(evidence.role, null);
+});
