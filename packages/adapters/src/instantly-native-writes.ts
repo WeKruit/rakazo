@@ -29,7 +29,7 @@ import {
   planLimitFacts,
   splitByPlanRoom,
 } from "@rakazo/domain/accounts";
-import { campaignSendCardHash, shortlistRolePeopleForEmail } from "@rakazo/domain/mail";
+import { campaignSendCardHash } from "@rakazo/domain/mail";
 import { getLogger } from "@rakazo/logging";
 import {
   describeSchedule,
@@ -3283,25 +3283,9 @@ async function addShortlistLeads(
     leads,
     ...(Object.keys(staged).length ? { staged } : {}),
   });
-  // Everyone now in or waiting for the role's email is on its shortlist, through the same write a
-  // recruiter's page action uses; its outcome is a fact and never blocks the add.
-  const inEmail = [...added, ...ready, ...already];
-  const shortlist =
-    inEmail.length && context.runId
-      ? await shortlistRolePeopleForEmail(
-          prisma,
-          { spaceId: context.spaceId, userId: context.userId, email: "", isDeploymentOwner: false },
-          { runId: context.runId, roleId: role.id, candidateKeys: inEmail },
-        ).catch((error: unknown) => ({
-          shortlisted: [] as string[],
-          notShortlisted: inEmail,
-          reason: error instanceof Error ? error.message : String(error),
-        }))
-      : undefined;
   return {
     campaignId: binding.campaignId,
     added,
-    ...(shortlist ? { shortlist } : {}),
     ...(ready.length
       ? {
           readyToSend: ready,
@@ -4405,22 +4389,9 @@ export async function runInstantlyWrite(
       );
       return oneAtATime(prisma, lock, () =>
         addShortlistLeads(prisma, rest, context, serverId, input),
-      ).catch(async (error: unknown) => {
-        // No mailbox yet: the people still go on the role's shortlist, which needs none (Noah
-        // story 12-20, empty stage pool: "nobody can be added" left the shortlist empty).
+      ).catch((error: unknown) => {
         if (!(error instanceof NoMailboxError) || !context.runId || input.dry_run) throw error;
-        const role = await requireRole(prisma, context, input.role_id);
-        const keys = input.candidates.map((candidate) => candidate.candidate_key);
-        const shortlist = await shortlistRolePeopleForEmail(
-          prisma,
-          { spaceId: context.spaceId, userId: context.userId, email: "", isDeploymentOwner: false },
-          { runId: context.runId, roleId: role.id, candidateKeys: keys },
-        ).catch((failed: unknown) => ({
-          shortlisted: [] as string[],
-          notShortlisted: keys,
-          reason: failed instanceof Error ? failed.message : String(failed),
-        }));
-        return { campaignId: null, added: [], shortlist, sending: error.message };
+        return { campaignId: null, added: [], sending: error.message };
       });
     }
     default:
