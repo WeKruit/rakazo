@@ -2374,12 +2374,24 @@ async function ensureRoleCampaign(
 ): Promise<{ campaignId?: string } & Record<string, unknown>> {
   const role = await requireRole(prisma, context, input.role_id);
   const key = bindingKey(serverId, role.id);
-  // Named recipients who are this role's saved candidates are added first, as add_shortlist_leads
-  // would, and the email is then saved for them; only people who cannot be told apart stop it.
+  // Keep the draft aligned with its original recipient, including after a skipped address.
   const addThenSave = async (unmatched: string[]) => {
     if (added) throw new Error(notFound(unmatched));
-    const people = await addSavedRecipients(prisma, rest, context, serverId, role.id, unmatched);
-    return ensureRoleCampaign(prisma, rest, context, serverId, input, people, live);
+    const { emails, missing } = await addSavedRecipients(prisma, rest, context, serverId, role.id, unmatched);
+    if (!missing.size) return ensureRoleCampaign(prisma, rest, context, serverId, input, emails, live);
+    const omitted = [...missing.values()];
+    const recipients = input.recipients!.filter((entry) => !missing.has(entry));
+    const steps = input.steps?.length === input.recipients!.length
+      ? input.steps.filter((_, i) => !missing.has(input.recipients![i]!))
+      : input.steps;
+    const result = recipients.length
+      ? await ensureRoleCampaign(prisma, rest, context, serverId, { ...input, recipients, steps }, emails, live)
+      : { ownEmailSavedFor: [] };
+    return {
+      ...result,
+      skippedMissingEmail: omitted.map((person) => person.key),
+      missingEmailNames: omitted.map((person) => person.name),
+    };
   };
   const existing = await readBinding(prisma, context, key);
   let stale: string | null = null;
@@ -2428,7 +2440,7 @@ async function ensureRoleCampaign(
             ...input,
             recipients,
             steps: separate ? [steps[index]!] : input.steps,
-          });
+          }, input.recipients);
           if (saved.unmatched) return addThenSave(saved.unmatched);
           each.push(saved);
         }
@@ -2764,7 +2776,7 @@ async function addSavedRecipients(
     };
   });
   const unknown: string[] = [];
-  const noEmail: string[] = [];
+  const missing = new Map<string, { key: string; name: string }>();
   const candidates: z.output<typeof AddShortlistLeadsInput>["candidates"] = [];
   for (const entry of wanted) {
     const { value, name } = recipientParts(entry);
@@ -2789,7 +2801,7 @@ async function addSavedRecipients(
           ...(last.length ? { last_name: last.join(" ") } : {}),
         });
     } else if (!person) unknown.push(entry);
-    else if (!email) noEmail.push(person.name || entry);
+    else if (!email) missing.set(entry, { key: person.key, name: person.name || entry });
     else if (!candidates.some((c) => c.candidate_key === person.key)) {
       const [first, ...last] = person.name.split(/\s+/).filter(Boolean);
       candidates.push({
@@ -2802,11 +2814,8 @@ async function addSavedRecipients(
       });
     }
   }
-  if (noEmail.length)
-    throw new Error(
-      `Nothing was saved: ${noEmail.join(", ")} has no saved email yet; find_emails looks emails up.`,
-    );
   if (unknown.length) throw new Error(notFound(unknown));
+  if (!candidates.length) return { emails: [], missing };
   // Saving their own email keeps them for the send card; only its confirmation adds them.
   const out = await addShortlistLeads(prisma, rest, context, serverId, { role_id: roleId, candidates }, true);
   const stopped = candidates.filter((c) => out.onHoldOrPassed.includes(c.candidate_key));
@@ -2814,7 +2823,7 @@ async function addSavedRecipients(
     throw new Error(
       `${stopped.map((c) => [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email).join(", ")} was not added: on hold or passed for this role, or the recruiter asked that they not be contacted again (recruiting_feedback resume puts a held or passed person back). ${candidates.length > stopped.length ? "The others named were kept for the send card; " : ""}no own email was saved and nothing was sent.`,
     );
-  return candidates.map((c) => c.email!);
+  return { emails: candidates.map((c) => c.email!), missing };
 }
 
 export const askAbout = (who: string, why: string) =>
@@ -2832,6 +2841,7 @@ async function saveOwnEmail(
   existing: { row: { id: string }; binding: RoleBinding },
   campaign: Record<string, unknown>,
   input: z.output<typeof EnsureRoleCampaignInput>,
+  requested: string[],
 ) {
   const [own, ...more] = input.steps ?? [];
   if (!own || more.length)
@@ -2844,14 +2854,13 @@ async function saveOwnEmail(
     (person) => !leads.some((lead) => sameAddress(lead.email, person.email)),
   );
   const chosen: Person[] = [];
-  const unmatched: string[] = [];
+  const directory = [...leads, ...waiting];
   for (const entry of input.recipients!) {
-    const hit = matchRecipient([...leads, ...waiting], entry);
-    if (hit) nameFrom(hit, recipientParts(entry).name);
-    if (!hit) unmatched.push(entry);
-    else if (!chosen.includes(hit)) chosen.push(hit);
+    const hit = matchRecipient(directory, entry);
+    if (!hit) return { unmatched: requested.filter((name) => !matchRecipient(directory, name)) };
+    nameFrom(hit, recipientParts(entry).name);
+    if (!chosen.includes(hit)) chosen.push(hit);
   }
-  if (unmatched.length) return { unmatched };
   const who = label(chosen);
   // One email saved for several people reaches each of them alone: it greets each one by
   // {{firstName}}, filled in per person below, never by all their names at once.

@@ -6820,6 +6820,25 @@ describe("local native Instantly campaign and lead tools", () => {
           lookups: [],
         }));
 
+      it.each([false, true])("keeps each named draft with its own recipient when a contact is missing (individual=%s)", async (individual) => {
+        const { f, binding } = await roleWithSixteen();
+        const kim = "https://www.linkedin.com/in/kim";
+        f.state.candidates = [savedCandidate(kim, "Kim Park"), savedCandidate(ZOE_PROFILE, "Zoe Quinn")];
+        f.state.lookups = lookupOf([{ linkedin_url: ZOE_PROFILE, address: "zoe@x.test" }]);
+        const zoe = { subject: "Growth", body: "A role for you." };
+        const steps = individual ? [{ subject: "Different role", body: "Just for Kim." }, zoe] : [zoe];
+        const events = await f.run("ensure_role_campaign", { steps, recipients: ["Kim Park", "Zoe Quinn"] });
+        expect(events[0]).toMatchObject({ type: "result" });
+        expect(f.result(events)).toMatchObject({
+          ownEmailSavedFor: ["zoe@x.test"],
+          keptForSendCard: ["zoe@x.test"],
+          skippedMissingEmail: [kim],
+          missingEmailNames: ["Kim Park"],
+        });
+        expect(binding.state).toMatchObject({ drafts: { "zoe@x.test": zoe } });
+        expect(f.state.requests.filter((r) => r.path === "/api/v2/leads/add")).toEqual([]);
+      });
+
       it("keeps a saved candidate not in the campaign yet for the send card, then saves", async () => {
         const { f, binding } = await roleWithSixteen();
         f.state.addToCampaign = true;
@@ -6999,7 +7018,11 @@ describe("local native Instantly campaign and lead tools", () => {
           expect(await message([who])).toContain(
             `Nothing was saved: ${who} is not one of this role's candidates with a saved email, or more than one person matches.`,
           );
-        expect(await message(["Kim Park"])).toMatch(/Kim Park has no saved email yet.*find_emails/);
+        const missing = await f.run("ensure_role_campaign", { steps: [OWN], recipients: ["Kim Park"] });
+        expect(missing[0]).toMatchObject({ type: "result" });
+        expect(f.result(missing)).toMatchObject({
+          ownEmailSavedFor: [], skippedMissingEmail: ["https://www.linkedin.com/in/kim"], missingEmailNames: ["Kim Park"],
+        });
         expect(f.state.requests.filter((r) => r.path === "/api/v2/leads/add")).toEqual([]);
         expect(patches(f)).toEqual([]);
       });
