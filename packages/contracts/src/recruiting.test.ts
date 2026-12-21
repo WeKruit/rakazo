@@ -598,6 +598,30 @@ describe("recruiting contracts", () => {
     ).toBe(false);
   });
 
+  it("lets the role tool fill read times only for a read artifact before saving", () => {
+    const { readAt: _, ...page } = source;
+    const base = {
+      roleId: role.id, expectedRevision: 1,
+      intent: { basis: "direct", quote: criterion.expression.statement },
+    };
+    const item = { ...criterion, sourceRefs: [page] };
+    const update = { ...base, operation: "update", sourceRefs: [page], criteria: { upsert: [item] } };
+    const revise = { ...base, ...definition, operation: "revise", title: role.title, sourceRefs: [page], criteria: [item] };
+    const schema = contracts.RecruitingRoleAgentInputSchema;
+    const sdk = z.fromJSONSchema(z.toJSONSchema(schema, { io: "input", reused: "ref" }));
+    for (const parser of [sdk, schema]) {
+      expect(parser.safeParse(update).success).toBe(true);
+      expect(parser.safeParse(revise).success).toBe(true);
+      for (const ref of [
+        { ...page, readState: "unavailable" },
+        { ...page, anchor: { kind: "message", messageId: "m1", locator: "text" } },
+        { ...page, anchor: { ...page.anchor, artifact: { artifactId: artifact.artifactId } } },
+      ]) expect(parser.safeParse({ ...update, sourceRefs: [ref] }).success).toBe(false);
+    }
+    expect(contracts.RecruitingRoleToolInputSchema.safeParse(update).success).toBe(false);
+    expect(contracts.RecruitingSourceRefSchema.safeParse(page).success).toBe(false);
+  });
+
   it("accepts the current recruiter message shorthand only on agent statement criteria", () => {
     const message = { kind: "recruiter_verified", anchor: { kind: "message" } };
     const update = {

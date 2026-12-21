@@ -63,6 +63,12 @@ export const RecruitingArtifactRefSchema = z
   .readonly();
 export type RecruitingArtifactRef = z.infer<typeof RecruitingArtifactRefSchema>;
 
+const ArtifactAnchor = z.strictObject({
+  kind: z.literal("artifact"),
+  artifact: RecruitingArtifactRefSchema,
+  locator: Text,
+}).readonly();
+
 /** ACLs, the file fingerprint and the read receipt are checked on save; the quote is not matched to text. */
 export const RecruitingSourceRefSchema = z
   .strictObject({
@@ -79,13 +85,7 @@ export const RecruitingSourceRefSchema = z
       z
         .strictObject({ kind: z.literal("message"), messageId: RecruitingId, locator: Text })
         .readonly(),
-      z
-        .strictObject({
-          kind: z.literal("artifact"),
-          artifact: RecruitingArtifactRefSchema,
-          locator: Text,
-        })
-        .readonly(),
+      ArtifactAnchor,
     ]),
     readState: z.enum(["read", "unread", "unavailable"]),
     readAt: IsoDate.nullable(),
@@ -906,6 +906,18 @@ const CurrentRecruiterMessage = z.strictObject({
   anchor: z.strictObject({ kind: z.literal("message") }),
 });
 
+// The agent cites the artifact it read. fillRecruitingRoleArgs supplies the read time
+// from the receipt or file before the complete source is checked on write.
+const AgentSourceRefs = z.array(z.union([
+  RecruitingSourceRefSchema,
+  z.strictObject({
+    ...RecruitingSourceRefSchema.unwrap().shape,
+    kind: z.literal("original_material"),
+    anchor: ArtifactAnchor,
+    readState: z.literal("read"),
+  }).omit({ readAt: true }),
+])).readonly();
+
 /**
  * A requirement as the agent writes it: its id, priority and the requirement word for word. The
  * runtime adds the atom, the citation of the message the call acts for and empty definition
@@ -920,12 +932,12 @@ const RecruitingAgentCriterionSchema = z.union([
     verificationMethod: VerificationMethod,
     confirmationRequired: ConfirmationRequired,
     employmentRule: RecruitingEmploymentRuleSchema.optional(),
-    sourceRefs: z.union([SourceRefs, z.array(CurrentRecruiterMessage).length(1)]).optional(),
+    sourceRefs: z.union([AgentSourceRefs, z.array(CurrentRecruiterMessage).length(1)]).optional(),
     definitionQuestions: Questions.optional(),
   }),
   RecruitingCriterionSchema.unwrap().extend({
     statement: Text.optional().describe("If supplied alongside an atom, repeat that atom's exact statement."),
-    sourceRefs: SourceRefs,
+    sourceRefs: AgentSourceRefs,
     definitionQuestions: Questions.optional(),
   }),
 ]);
@@ -961,6 +973,7 @@ export const RecruitingRoleAgentInputSchema = z.discriminatedUnion("operation", 
     expectedRevision: Revision,
     title: Text,
     ...AgentReviseDefinition,
+    sourceRefs: AgentSourceRefs,
     criteria: z.array(RecruitingAgentCriterionSchema).readonly(),
     intent: AgentIntent,
   }),
@@ -971,7 +984,7 @@ export const RecruitingRoleAgentInputSchema = z.discriminatedUnion("operation", 
     intent: AgentIntent,
     title: Text.optional(),
     brief: RoleToolDefinition.brief,
-    sourceRefs: SourceRefs.optional(),
+    sourceRefs: AgentSourceRefs.optional(),
     criteria: z
       .strictObject({
         upsert: z.array(RecruitingAgentCriterionSchema).readonly().optional(),

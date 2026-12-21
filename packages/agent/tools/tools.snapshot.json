@@ -2025,46 +2025,73 @@
         },
         "__schema9": {
           "readOnly": true,
-          "description": "Full source reference objects, never source ID strings. Copy native anchors and read metadata exactly.",
-          "$ref": "#/$defs/__schema10"
-        },
-        "__schema10": {
           "type": "array",
           "items": {
-            "readOnly": true,
-            "type": "object",
-            "properties": {
-              "id": {
-                "$ref": "#/$defs/__schema11"
+            "anyOf": [
+              {
+                "readOnly": true,
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/__schema10"
+                  },
+                  "kind": {
+                    "$ref": "#/$defs/__schema11"
+                  },
+                  "anchor": {
+                    "$ref": "#/$defs/__schema12"
+                  },
+                  "readState": {
+                    "$ref": "#/$defs/__schema14"
+                  },
+                  "readAt": {
+                    "$ref": "#/$defs/__schema15"
+                  },
+                  "url": {
+                    "$ref": "#/$defs/__schema16"
+                  },
+                  "quote": {
+                    "$ref": "#/$defs/__schema17"
+                  }
+                },
+                "required": ["id", "kind", "anchor", "readState", "readAt"],
+                "additionalProperties": false
               },
-              "kind": {
-                "$ref": "#/$defs/__schema12"
-              },
-              "anchor": {
-                "$ref": "#/$defs/__schema13"
-              },
-              "readState": {
-                "$ref": "#/$defs/__schema14"
-              },
-              "readAt": {
-                "$ref": "#/$defs/__schema15"
-              },
-              "url": {
-                "$ref": "#/$defs/__schema16"
-              },
-              "quote": {
-                "$ref": "#/$defs/__schema17"
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/__schema10"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "const": "original_material"
+                  },
+                  "anchor": {
+                    "$ref": "#/$defs/__schema13"
+                  },
+                  "readState": {
+                    "type": "string",
+                    "const": "read"
+                  },
+                  "url": {
+                    "$ref": "#/$defs/__schema16"
+                  },
+                  "quote": {
+                    "$ref": "#/$defs/__schema17"
+                  }
+                },
+                "required": ["id", "kind", "anchor", "readState"],
+                "additionalProperties": false
               }
-            },
-            "required": ["id", "kind", "anchor", "readState", "readAt"],
-            "additionalProperties": false
+            ]
           }
         },
-        "__schema11": {
+        "__schema10": {
           "description": "One local ID identifies one exact full reference across the role and all criteria. Reuse it only with the unchanged full object; different quotes require different IDs, even from the same artifact.",
           "$ref": "#/$defs/__schema0"
         },
-        "__schema12": {
+        "__schema11": {
           "type": "string",
           "enum": [
             "provider_report",
@@ -2073,7 +2100,7 @@
             "recruiter_verified"
           ]
         },
-        "__schema13": {
+        "__schema12": {
           "oneOf": [
             {
               "readOnly": true,
@@ -2094,36 +2121,39 @@
               "additionalProperties": false
             },
             {
+              "$ref": "#/$defs/__schema13"
+            }
+          ]
+        },
+        "__schema13": {
+          "readOnly": true,
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "artifact"
+            },
+            "artifact": {
               "readOnly": true,
               "type": "object",
               "properties": {
-                "kind": {
+                "artifactId": {
+                  "$ref": "#/$defs/__schema0"
+                },
+                "sha256": {
                   "type": "string",
-                  "const": "artifact"
-                },
-                "artifact": {
-                  "readOnly": true,
-                  "type": "object",
-                  "properties": {
-                    "artifactId": {
-                      "$ref": "#/$defs/__schema0"
-                    },
-                    "sha256": {
-                      "type": "string",
-                      "pattern": "^[a-f0-9]{64}$"
-                    }
-                  },
-                  "required": ["artifactId", "sha256"],
-                  "additionalProperties": false
-                },
-                "locator": {
-                  "$ref": "#/$defs/__schema2"
+                  "pattern": "^[a-f0-9]{64}$"
                 }
               },
-              "required": ["kind", "artifact", "locator"],
+              "required": ["artifactId", "sha256"],
               "additionalProperties": false
+            },
+            "locator": {
+              "$ref": "#/$defs/__schema2"
             }
-          ]
+          },
+          "required": ["kind", "artifact", "locator"],
+          "additionalProperties": false
         },
         "__schema14": {
           "type": "string",
