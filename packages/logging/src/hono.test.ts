@@ -11,7 +11,7 @@ import {
   parseTraceparent,
   ReadRuleError,
   recordJobStatement,
-} from "./index.js";
+} from "../../db/src/index.js";
 import { createLogger, installLogger } from "./logger.js";
 import { createTestSink } from "./test-sink.js";
 import type { Logger } from "./types.js";

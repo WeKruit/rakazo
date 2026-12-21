@@ -5,15 +5,11 @@ import {
   PLACEHOLDER_NOTE,
   unfilledPlaceholder,
 } from "@rakazo/core";
-import type { EmailNotice, PrismaClient } from "@rakazo/db";
-import {
-  campaignSendCardHash,
-  candidateMailSinceApproval,
-  earlierConfirmedSends,
-  interviewBookingOwners,
-  emailNotice,
-  readContactLookups,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { EmailNotice } from "@rakazo/domain/candidates";
+import { campaignSendCardHash, candidateMailSinceApproval, earlierConfirmedSends } from "@rakazo/domain/mail"
+import { interviewBookingOwners } from "@rakazo/domain/interviews"
+import { emailNotice, readContactLookups } from "@rakazo/domain/candidates";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { calendarGuests, type SendCardDisplay } from "./approval-ask.js";
 import { connectorRead, describeSend, sendCard } from "./campaign-send-card.js";

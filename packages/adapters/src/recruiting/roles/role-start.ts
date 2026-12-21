@@ -3,18 +3,10 @@ import { isDeepStrictEqual } from "node:util";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { standingClientRequirement } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import {
-  appendEventInTransaction,
-  createBotSectionInTransaction,
-  createGroupInTransaction,
-  createThreadMessageInTransaction,
-  editRecruitingRequirements,
-  lockSpaceForContentCreation,
-  nativeRecruiterDeliveryKey,
-  openRecruitingRoleInTransaction,
-  roleSourceNonce,
-  withTransactionRetry,
-} from "@rakazo/db";
+import { createThreadMessageInTransaction, nativeRecruiterDeliveryKey, roleSourceNonce, withTransactionRetry } from "@rakazo/db"
+import { appendEventInTransaction, createGroupInTransaction, lockSpaceForContentCreation } from "@rakazo/domain/conversations"
+import { createBotSectionInTransaction } from "@rakazo/domain/accounts"
+import { editRecruitingRequirements, openRecruitingRoleInTransaction } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "../../executor.js";
 

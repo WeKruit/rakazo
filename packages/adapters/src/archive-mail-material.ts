@@ -1,10 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ArchiveMailMaterial } from "@rakazo/contracts";
 import { ArchivedMailMaterialSchema, readArchiveSource } from "@rakazo/contracts";
-import { candidateMailDispatchLock, IsolationError, roleMaterialCandidateIdentities } from "@rakazo/db";
-import type { ToolCall } from "./agent-session/tools/contract.js";
-import { effectKey } from "./agent-session/tools/effects.js";
-import type { RecruitingToolDeps, RecruitingTurn } from "./agent-session/tools/recruiting/turn.js";
+import { IsolationError } from "@rakazo/db"
+import { candidateMailDispatchLock } from "@rakazo/domain/mail"
+import { roleMaterialCandidateIdentities } from "@rakazo/domain/candidates";
+import type { ToolCall } from "@rakazo/agent/tools/contract";
+import { effectKey } from "@rakazo/agent/tools/effects";
+import type { RecruitingToolDeps, RecruitingTurn } from "@rakazo/agent/tools/recruiting/turn";
 import { lockMailDisposition, reopenMailDisposition } from "./candidate-mail-disposition.js";
 import {
   MATERIAL_EFFECT,

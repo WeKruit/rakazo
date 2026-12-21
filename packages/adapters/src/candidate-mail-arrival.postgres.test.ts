@@ -5,40 +5,22 @@ import { join } from "node:path";
 import { type ConnectorProvider, sessionDriveJob } from "@rakazo/adapter-kit";
 import type { RecruitingCorrespondence } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
-import {
-  acquireSessionLease,
-  answerRunInput,
-  buildRecruitingContactPeople,
-  createDb,
-  createRoleCampaign,
-  createThreadMessageInTransaction,
-  markSessionInputDelivered,
-  pauseRunForInput,
-  pendingSessionInputs,
-  prepareNativeRecruitingCandidateDecision,
-  projectRecruitingInboxMessages,
-  readRoleActivity,
-  readRoleDecisionPeople,
-  readRoleMailContactAliases,
-  readRoleMailWork,
-  recruitingGlobalGroupId,
-  releaseSessionLease,
-  roleCampaignKey,
-  roleRequestFacts,
-  setRecruitingCandidateShortlist,
-  setRoleSearchTarget,
-  submitConversationInput,
-} from "@rakazo/db";
+import { createDb, createRoleCampaign, createThreadMessageInTransaction, roleCampaignKey } from "@rakazo/db"
+import { acquireSessionLease, answerRunInput, markSessionInputDelivered, pauseRunForInput, pendingSessionInputs, releaseSessionLease, submitConversationInput } from "@rakazo/domain/conversations"
+import { buildRecruitingContactPeople } from "@rakazo/domain/candidates"
+import { prepareNativeRecruitingCandidateDecision, readRoleDecisionPeople, recruitingGlobalGroupId, setRecruitingCandidateShortlist } from "@rakazo/domain/roles"
+import { projectRecruitingInboxMessages, readRoleActivity, readRoleMailContactAliases, readRoleMailWork } from "@rakazo/domain/mail"
+import { roleRequestFacts, setRoleSearchTarget } from "@rakazo/domain/search";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   readRoleMailEvidence,
   readRoleReplyApprovalEvidence,
-} from "./agent-session/role-mail-evidence.js";
-import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
-import { createEffectLedger } from "./agent-session/tools/effects.js";
-import { feedbackTool } from "./agent-session/tools/recruiting/feedback.js";
-import { recordTools } from "./agent-session/tools/recruiting/records.js";
+} from "@rakazo/agent/runtime/role-mail-evidence";
+import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
+import { createEffectLedger } from "@rakazo/agent/tools/effects";
+import { feedbackTool } from "@rakazo/agent/tools/recruiting/feedback";
+import { recordTools } from "@rakazo/agent/tools/recruiting/records";
 import { readActorArtifact } from "./artifact-read.js";
 import { LocalArtifactStore } from "./artifacts.js";
 import {

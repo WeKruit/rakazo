@@ -1,12 +1,8 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { Actor, MessageBlock, ThreadMessage } from "@rakazo/contracts";
-import {
-  createDb,
-  nativeRecruiterDeliveryKey,
-  provisionMessagingIdentity,
-  recruitingGlobalGroupId,
-  roleSourceNonce,
-} from "@rakazo/db";
+import { createDb, nativeRecruiterDeliveryKey, roleSourceNonce } from "@rakazo/db"
+import { provisionMessagingIdentity } from "@rakazo/domain/conversations"
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles";
 import { expect, it } from "vitest";
 import { withReplySources } from "./thread-reply-sources.js";
 

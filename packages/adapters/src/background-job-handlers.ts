@@ -12,13 +12,15 @@ import type {
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import { mailboxOrderJob, messagingDeliverJob } from "@rakazo/adapter-kit";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { buildRecruitingContactPeople, pendingSessionInputs } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { buildRecruitingContactPeople } from "@rakazo/domain/candidates"
+import { pendingSessionInputs } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
-import { sendRunNotification } from "./agent-session/run-projection.js";
-import { cutoverToSessions } from "./agent-session/session-cutover.js";
+import { sendRunNotification } from "@rakazo/agent/runtime/run-projection";
+import { cutoverToSessions } from "@rakazo/agent/runtime/session-cutover";
 import { readNewCompanies } from "./recruiting/candidates/company-reads.js";
-import type { DriveSession } from "./agent-session/session-driver.js";
+import type { DriveSession } from "@rakazo/agent/runtime/session-driver";
 import { returnChildJob } from "./child-jobs.js";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
 import { pollCloudAgent } from "./cloud-agent-poll.js";
@@ -42,7 +44,7 @@ import { rejudgeSavedPeople } from "./recruiting/candidates/rejudge-saved.js";
 import { flagUserMessage } from "./user-message-flag.js";
 import { flagMissingCompanyInfo } from "./recruiting/roles/missing-company-info.js";
 import { runQuickPeopleSearch } from "./recruiting/search/quick-search.js";
-import { readPeopleSearchEvents } from "./recruiting/search/people-search-runs.js";
+import { readPeopleSearchEvents } from "@rakazo/providers/exa";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
 import { projectRecruitingInboxJob } from "./recruiting-reads.js";

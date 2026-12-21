@@ -1,6 +1,6 @@
 import type { EmailOwner } from "@rakazo/contracts";
 import { EMAIL_OWNERS } from "@rakazo/contracts";
-import type { FoundEmail } from "@rakazo/db";
+import type { FoundEmail } from "@rakazo/domain/candidates";
 import type { TextJudge } from "../judge/judge.js";
 
 /** The deployment's judge, read on each use so a new key applies at once. */

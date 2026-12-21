@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { namesSupplier, toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
-import * as schedulingDb from "@rakazo/db";
+import * as schedulingDb from "@rakazo/domain";
 import { IsolationError } from "@rakazo/db";
 import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";

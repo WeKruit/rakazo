@@ -28,7 +28,8 @@ import {
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { originalRecruiterMessageId, projectMailReplyCards } from "@rakazo/db";
+import { originalRecruiterMessageId } from "@rakazo/db"
+import { projectMailReplyCards } from "@rakazo/domain/mail";
 import { serveCardState, serveRunEndCards } from "./card-state.js";
 import { threadEvent, threadWorkBlock } from "./thread-presentation.js";
 

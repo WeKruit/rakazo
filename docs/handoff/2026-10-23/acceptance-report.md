@@ -309,8 +309,8 @@ Simulation（16 人池）：
 
 - 通过：`<title>WeKruit Headhunter</title>`、description、apple 标题、`/wekruit-icon.svg`、`/wekruit-logo.png`、`site.webmanifest` 的 name / short_name 均已更新（HTTP 200）。
 - **问题 B4（品牌残留）**：线上 bundle `messages-jrzMZQ1m.js` 仍有 4 句用户可见文案写 Rakazo，并且已翻译到全部 11 种语言（中文如「返回 Rakazo」「选择 Rakazo 使用的已连接模型」）：
-  - `apps/web/src/pages/McpOAuthCallback.tsx:66` "Return to Rakazo"（连接应用 OAuth 回跳页，用户一定会看到）
-  - `apps/web/src/pages/ModelSettingsOverlay.tsx:1073 / 1138 / 1257`（模型设置）
+  - `apps/web/src/features/auth/McpOAuthCallback.tsx:66` "Return to Rakazo"（连接应用 OAuth 回跳页，用户一定会看到）
+  - `apps/web/src/features/settings/ModelSettingsOverlay.tsx:1073 / 1138 / 1257`（模型设置）
   - 复现：任意连接一个应用走完 OAuth，回跳页按钮显示 "Return to Rakazo"。
 - localStorage 键 `rakazo.uiAppearance` 属于计划允许保留的内部键，不算问题。
 

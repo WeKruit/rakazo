@@ -4,19 +4,13 @@ import { ExaCompletedPeopleRun, ExaRunBinding } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import {
-  continueRoleDiscovery,
-  IsolationError,
-  isRetryableTransactionConflict,
-  markRecruitingSearchCollected,
-  RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
-  RecruitingConflictError,
-  releaseRecruitingDiscovery,
-} from "@rakazo/db";
+import { IsolationError, isRetryableTransactionConflict } from "@rakazo/db"
+import { continueRoleDiscovery, markRecruitingSearchCollected, releaseRecruitingDiscovery } from "@rakazo/domain/search"
+import { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX, RecruitingConflictError } from "@rakazo/domain/roles";
 import { PEOPLE_SEARCH_AUTOSAVE_KEY, saveRecruitingPeopleSearch } from "../../recruiting-tools.js";
 import { withPublicProfiles } from "../candidates/profile-contents.js";
 import { linkedinPersonKey } from "../candidates/profiles.js";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 import { keepProfileText, searchThatFoundNobody } from "./research.js";
 import { roleExclusionSource } from "./source-exclusions.js";
 

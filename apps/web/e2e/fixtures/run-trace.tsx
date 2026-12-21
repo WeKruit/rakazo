@@ -1,7 +1,7 @@
 import { I18nProvider } from "@lingui/react";
 import { createRoot } from "react-dom/client";
-import { RunTraceDisclosure } from "../../src/components/RunTrace";
-import { bootstrapI18n, i18n } from "../../src/lib/i18n";
+import { RunTraceDisclosure } from "../../src/shared/components/RunTrace";
+import { bootstrapI18n, i18n } from "../../src/shared/i18n";
 import "../../src/styles.css";
 
 await bootstrapI18n();

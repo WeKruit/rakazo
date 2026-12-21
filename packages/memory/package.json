@@ -16,7 +16,8 @@
   },
   "dependencies": {
     "@rakazo/adapter-kit": "workspace:*",
-    "@rakazo/db": "workspace:*"
+    "@rakazo/db": "workspace:*",
+    "@rakazo/domain": "workspace:*"
   },
   "devDependencies": {
     "typescript": "7.0.2",

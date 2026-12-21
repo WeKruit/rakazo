@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@rakazo/db";
-import * as recruiting from "@rakazo/db";
+import { createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { poolPeople } from "../search/account-pool.js";
 import { readNewCompanies } from "./company-reads.js";
@@ -17,7 +17,7 @@ describePostgres("company reads (PostgreSQL)", () => {
   let close: () => Promise<void>;
 
   beforeAll(async () => {
-    const db = recruiting.createDb(databaseUrl!);
+    const db = createDb(databaseUrl!);
     prisma = db.prisma;
     close = async () => {
       await prisma.$disconnect();

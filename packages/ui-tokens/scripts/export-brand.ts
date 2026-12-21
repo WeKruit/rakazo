@@ -60,8 +60,6 @@ for (const app of ["web", "www"]) {
 await mkdir(path("apps/www/public/brand"), { recursive: true });
 await png(rounded, "apps/www/public/brand/rakazo-mark.png", 256);
 await png(rounded, "apps/mobile/assets/favicon.png", 128);
-await png(square, "apps/desktop/assets/icon.png", 1024);
-await ico(rounded, "apps/desktop/assets/icon.ico", [16, 32, 48, 64, 128, 256]);
 
 // Keep the splash's existing transparent padding so its visual size stays stable.
 await sharp(rounded)

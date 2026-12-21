@@ -1,14 +1,12 @@
 import type { ArtifactStore, BackgroundJobPayloads, JobPublisher } from "@rakazo/adapter-kit";
 import type { ExaRunBinding, RunTrigger } from "@rakazo/contracts";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  readOriginalExaGrades,
-  roleSearchRequirementsSnapshot,
-  submitConversationWakeOnce,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { readOriginalExaGrades, roleSearchRequirementsSnapshot } from "@rakazo/domain/search"
+import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import type { TextJudge } from "../judge/judge.js";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../search/people-search-runs.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 import type { JudgedPerson } from "../search/quick-search.js";
 import {
   QUICK_SEARCH_TOOL,

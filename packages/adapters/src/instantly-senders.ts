@@ -10,14 +10,8 @@ import {
 } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import {
-  accountPlan,
-  claimPoolMailbox,
-  IsolationError,
-  planRoom,
-  releasePoolMailbox,
-  Prisma as Sql,
-} from "@rakazo/db";
+import { IsolationError, Prisma as Sql } from "@rakazo/db"
+import { accountPlan, claimPoolMailbox, planRoom, releasePoolMailbox } from "@rakazo/domain/accounts";
 import { z } from "zod";
 import type { InstantlyRest } from "./instantly-native-writes.js";
 import { orderedAccounts, paidMailboxesHeld } from "./mailbox-orders.js";

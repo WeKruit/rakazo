@@ -9,13 +9,8 @@ import { mailboxOrderJob } from "@rakazo/adapter-kit";
 import { mailboxOrderDue } from "@rakazo/adapters";
 import type { Actor, MailboxPurchaseStatus } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  createMailboxPurchase,
-  hasBillingAccess,
-  MAILBOXES_PER_PACK,
-  mailboxPurchaseForUser,
-  syncMailboxPurchase,
-} from "@rakazo/db";
+import { createMailboxPurchase, hasBillingAccess, mailboxPurchaseForUser, syncMailboxPurchase } from "@rakazo/domain/billing"
+import { MAILBOXES_PER_PACK } from "@rakazo/domain/accounts";
 import { getLogger } from "@rakazo/logging";
 import { BILLING_RETURN_PATH } from "./billing.js";
 

@@ -70,6 +70,9 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@rakazo/logging':
         specifier: workspace:*
         version: link:../../packages/logging
@@ -92,31 +95,6 @@ importers:
       vitest:
         specifier: 4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@26.5.0)(jsdom@30.0.1(@noble/hashes@2.3.0))(vite@8.3.0(@types/node@26.5.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.0))
-
-  apps/desktop:
-    dependencies:
-      '@rakazo/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      electron-updater:
-        specifier: 6.8.9
-        version: 6.8.9
-    devDependencies:
-      '@playwright/test':
-        specifier: 1.63.0
-        version: 1.63.0
-      '@rakazo/ui-tokens':
-        specifier: workspace:*
-        version: link:../../packages/ui-tokens
-      electron:
-        specifier: 44.3.0
-        version: 44.3.0
-      electron-builder:
-        specifier: 26.15.3
-        version: 26.15.3(electron-builder-squirrel-windows@26.15.3)
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
 
   apps/mobile:
     dependencies:
@@ -272,67 +250,6 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
 
-  apps/sdk-proto:
-    dependencies:
-      '@agentclientprotocol/sdk':
-        specifier: 2.12.0
-        version: 2.12.0(zod@4.6.2)
-      '@ai-sdk/anthropic':
-        specifier: 4.0.112
-        version: 4.0.112(zod@4.6.2)
-      '@anthropic-ai/claude-agent-sdk':
-        specifier: 0.3.332
-        version: 0.3.332(@anthropic-ai/sdk@0.124.0(zod@4.6.2))(@modelcontextprotocol/sdk@1.30.0(@cfworker/json-schema@4.1.1)(zod@4.6.2))(zod@4.6.2)
-      '@deepseek-ai/dsh':
-        specifier: 0.2.2-rc.5
-        version: 0.2.2-rc.5(34xafceb3rqcqpygpjeezolcfy)
-      '@deepseek-ai/dsh-hooks-claude-code':
-        specifier: 0.2.2-rc.5
-        version: 0.2.2-rc.5(f6xw7tkqit6gm22zdtvhrhklu4)
-      '@deepseek-ai/dsh-sdk-client':
-        specifier: 0.2.2-rc.5
-        version: 0.2.2-rc.5(7tqgqoyshhx2fwneltvlr4dcku)
-      '@modelcontextprotocol/sdk':
-        specifier: 1.30.0
-        version: 1.30.0(@cfworker/json-schema@4.1.1)(zod@4.6.2)
-      '@moonshot-ai/kimi-code':
-        specifier: 2.8.1
-        version: 2.8.1
-      '@openai/agents':
-        specifier: 0.22.0
-        version: 0.22.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1)(undici@8.10.2)(ws@8.23.1)(zod@4.6.2)
-      '@openai/agents-extensions':
-        specifier: 0.22.0
-        version: 0.22.0(@ai-sdk/provider@4.0.39)(@aws-sdk/credential-provider-node@3.972.82)(@openai/agents@0.22.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1)(undici@8.10.2)(ws@8.23.1)(zod@4.6.2))(@smithy/signature-v4@5.7.3)(e2b@2.49.1)(google-auth-library@10.9.1)(undici@8.10.2)(ws@8.23.1)(zod@4.6.2)
-      '@rakazo/adapters':
-        specifier: workspace:*
-        version: link:../../packages/adapters
-      '@rakazo/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@rakazo/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@rakazo/db':
-        specifier: workspace:*
-        version: link:../../packages/db
-      openai:
-        specifier: 7.45.1
-        version: 7.45.1(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1)(undici@8.10.2)(ws@8.23.1)(zod@4.6.2)
-      pg:
-        specifier: 8.23.0
-        version: 8.23.0
-      zod:
-        specifier: 4.6.2
-        version: 4.6.2
-    devDependencies:
-      '@types/pg':
-        specifier: ^8.11.0
-        version: 8.23.1
-      tsx:
-        specifier: 4.23.13
-        version: 4.23.13
-
   apps/web:
     dependencies:
       '@lingui/core':
@@ -471,6 +388,9 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@rakazo/logging':
         specifier: workspace:*
         version: link:../../packages/logging
@@ -540,37 +460,6 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
 
-  infra/sandboxes/supervisor:
-    dependencies:
-      '@hono/node-server':
-        specifier: 2.1.1
-        version: 2.1.1(hono@4.13.7)
-      '@rakazo/core':
-        specifier: workspace:*
-        version: link:../../../packages/core
-      '@rakazo/logging':
-        specifier: workspace:*
-        version: link:../../../packages/logging
-      dockerode:
-        specifier: 5.0.1
-        version: 5.0.1
-      hono:
-        specifier: 4.13.7
-        version: 4.13.7
-      tsx:
-        specifier: 4.23.13
-        version: 4.23.13
-      zod:
-        specifier: 4.6.2
-        version: 4.6.2
-    devDependencies:
-      '@types/dockerode':
-        specifier: 4.0.1
-        version: 4.0.1
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
   infra/updater:
     dependencies:
       '@hono/node-server':
@@ -601,6 +490,9 @@ importers:
       '@rakazo/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
       zod:
         specifier: 4.6.2
         version: 4.6.2
@@ -668,6 +560,9 @@ importers:
       '@rakazo/adapter-kit':
         specifier: workspace:*
         version: link:../adapter-kit
+      '@rakazo/agent':
+        specifier: workspace:*
+        version: link:../agent
       '@rakazo/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -677,9 +572,15 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@rakazo/logging':
         specifier: workspace:*
         version: link:../logging
+      '@rakazo/providers':
+        specifier: workspace:*
+        version: link:../providers
       chat:
         specifier: 4.40.0
         version: 4.40.0(zod@4.6.2)
@@ -760,6 +661,73 @@ importers:
         specifier: 4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@26.5.0)(jsdom@30.0.1(@noble/hashes@2.3.0))(vite@8.3.0(@types/node@26.5.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.0))
 
+  packages/agent:
+    dependencies:
+      '@anthropic-ai/claude-agent-sdk':
+        specifier: 0.3.332
+        version: 0.3.332(@anthropic-ai/sdk@0.124.0(zod@4.6.2))(@modelcontextprotocol/sdk@1.30.0(@cfworker/json-schema@4.1.1)(zod@4.6.2))(zod@4.6.2)
+      '@earendil-works/pi-agent-core':
+        specifier: 0.87.1
+        version: 0.87.1(@modelcontextprotocol/sdk@1.30.0(@cfworker/json-schema@4.1.1)(zod@4.6.2))(ws@8.21.3)(zod@4.6.2)
+      '@earendil-works/pi-ai':
+        specifier: 0.87.1
+        version: 0.87.1(@modelcontextprotocol/sdk@1.30.0(@cfworker/json-schema@4.1.1)(zod@4.6.2))(ws@8.21.3)(zod@4.6.2)
+      '@modelcontextprotocol/sdk':
+        specifier: 1.30.0
+        version: 1.30.0(@cfworker/json-schema@4.1.1)(zod@4.6.2)
+      '@rakazo/adapter-kit':
+        specifier: workspace:*
+        version: link:../adapter-kit
+      '@rakazo/adapters':
+        specifier: workspace:*
+        version: link:../adapters
+      '@rakazo/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@rakazo/core':
+        specifier: workspace:*
+        version: link:../core
+      '@rakazo/db':
+        specifier: workspace:*
+        version: link:../db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
+      '@rakazo/logging':
+        specifier: workspace:*
+        version: link:../logging
+      '@rakazo/providers':
+        specifier: workspace:*
+        version: link:../providers
+      jsdom:
+        specifier: 30.0.1
+        version: 30.0.1(@noble/hashes@2.3.0)
+      nodemailer:
+        specifier: 10.0.3
+        version: 10.0.3
+      pg:
+        specifier: 8.23.0
+        version: 8.23.0
+      zod:
+        specifier: 4.6.2
+        version: 4.6.2
+    devDependencies:
+      '@types/jsdom':
+        specifier: 30.0.0
+        version: 30.0.0
+      '@types/nodemailer':
+        specifier: 8.0.1
+        version: 8.0.1
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@26.5.0)(jsdom@30.0.1(@noble/hashes@2.3.0))(vite@8.3.0(@types/node@26.5.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.0))
+
   packages/auth:
     dependencies:
       '@better-auth/core':
@@ -777,6 +745,9 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
       better-auth:
         specifier: 1.7.7
         version: 1.7.7(@opentelemetry/api@1.9.1)(@prisma/client@7.10.0(prisma@7.10.0(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(magicast@0.5.4)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@7.0.2))(typescript@7.0.2))(mysql2@3.15.3)(pg@8.23.0)(prisma@7.10.0(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(magicast@0.5.4)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@7.0.2))(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(vitest@4.1.11(@opentelemetry/api@1.9.1)(@types/node@26.5.0)(jsdom@30.0.1(@noble/hashes@2.3.0))(vite@8.3.0(@types/node@26.5.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.0)))
@@ -919,6 +890,9 @@ importers:
       '@rakazo/adapter-kit':
         specifier: workspace:*
         version: link:../adapter-kit
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@rakazo/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -941,6 +915,34 @@ importers:
       prisma:
         specifier: 7.10.0
         version: 7.10.0(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(magicast@0.5.4)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(typescript@7.0.2)
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@26.5.0)(jsdom@30.0.1(@noble/hashes@2.3.0))(vite@8.3.0(@types/node@26.5.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.0))
+
+  packages/domain:
+    dependencies:
+      '@rakazo/adapter-kit':
+        specifier: workspace:*
+        version: link:../adapter-kit
+      '@rakazo/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@rakazo/core':
+        specifier: workspace:*
+        version: link:../core
+      '@rakazo/db':
+        specifier: workspace:*
+        version: link:../db
+      '@rakazo/logging':
+        specifier: workspace:*
+        version: link:../logging
+      zod:
+        specifier: 4.6.2
+        version: 4.6.2
+    devDependencies:
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -972,6 +974,40 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
+    devDependencies:
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@26.5.0)(jsdom@30.0.1(@noble/hashes@2.3.0))(vite@8.3.0(@types/node@26.5.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.13)(yaml@2.9.0))
+
+  packages/providers:
+    dependencies:
+      '@earendil-works/pi-ai':
+        specifier: 0.87.1
+        version: 0.87.1(@modelcontextprotocol/sdk@1.30.0(@cfworker/json-schema@4.1.1)(zod@4.6.2))(ws@8.21.3)(zod@4.6.2)
+      '@modelcontextprotocol/client':
+        specifier: 2.3.0
+        version: 2.3.0
+      '@rakazo/adapter-kit':
+        specifier: workspace:*
+        version: link:../adapter-kit
+      '@rakazo/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@rakazo/logging':
+        specifier: workspace:*
+        version: link:../logging
+      eventsource-parser:
+        specifier: 3.1.1
+        version: 3.1.1
+      zod:
+        specifier: 4.6.2
+        version: 4.6.2
     devDependencies:
       typescript:
         specifier: 7.0.2
@@ -1000,6 +1036,9 @@ importers:
       '@rakazo/db':
         specifier: workspace:*
         version: link:../db
+      '@rakazo/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@testcontainers/postgresql':
         specifier: 12.1.0
         version: 12.1.0

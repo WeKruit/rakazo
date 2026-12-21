@@ -1,4 +1,5 @@
-import { type PrismaClient, readRecruitingSearchBudgets } from "@rakazo/db";
+import { type PrismaClient } from "@rakazo/db"
+import { readRecruitingSearchBudgets } from "@rakazo/domain/search";
 import { getLogger } from "@rakazo/logging";
 
 export async function roleSearchExpense(

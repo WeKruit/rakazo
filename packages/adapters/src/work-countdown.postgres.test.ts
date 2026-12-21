@@ -1,6 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { createDb, createRecruitingRole } from "@rakazo/db";
+import { createDb } from "@rakazo/db"
+import { createRecruitingRole } from "@rakazo/domain/roles";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { EmailEmulator } from "./email-emulator.js";
 import {

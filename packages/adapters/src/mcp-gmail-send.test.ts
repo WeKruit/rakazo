@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createToolGate } from "./agent-session/tool-gate.js";
+import { createToolGate } from "@rakazo/agent/runtime/tool-gate";
 import { buildApprovalAskBlock } from "./approval-ask.js";
 import { GMAIL_THREAD_SIGNALS, gmailDispatchMessageId, gmailRawMessage } from "./gmail-message.js";
 import { gmailReplyApprovalArgs } from "./gmail-reply-approval.js";

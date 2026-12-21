@@ -1,4 +1,4 @@
-import { claimConversationNotification, recordDesktopActivity } from "@rakazo/db";
+import { claimConversationNotification, recordDesktopActivity } from "@rakazo/domain/conversations";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   deletePushToken,

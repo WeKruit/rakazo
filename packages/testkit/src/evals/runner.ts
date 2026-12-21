@@ -5,7 +5,7 @@ import { MessagingTeamChatEmulator } from "@rakazo/adapters";
 import type { ModelConnectInput, RunStatus } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, isTerminal } from "@rakazo/core";
 import type { createDb } from "@rakazo/db";
-import { formatMessagingLinkCode, issueMessagingLinkCode } from "@rakazo/db";
+import { formatMessagingLinkCode, issueMessagingLinkCode } from "@rakazo/domain/conversations";
 import { waitForBotIntro } from "../bot-intro.js";
 import { makeDeploymentOwner } from "../deployment-owner.js";
 import { sessionCookieHeader } from "../index.js";

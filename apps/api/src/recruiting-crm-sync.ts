@@ -9,8 +9,9 @@ import type {
 } from "@rakazo/contracts";
 import { RecruitingCrmSyncCursorSchema } from "@rakazo/contracts";
 import { recruitingLinkedinPersonKey } from "@rakazo/core";
-import type { CrmSyncContact, CrmSyncScope, PrismaClient } from "@rakazo/db";
-import * as recruiting from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { CrmSyncContact, CrmSyncScope } from "@rakazo/domain/crm";
+import * as recruiting from "@rakazo/domain";
 import { getLogger } from "@rakazo/logging";
 import type { RecruitingCrmReadDeps } from "./recruiting.js";
 import { getRecruitingCrmData } from "./recruiting.js";

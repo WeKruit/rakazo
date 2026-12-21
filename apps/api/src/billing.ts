@@ -2,15 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { BillingPrice, BillingProvider } from "@rakazo/adapter-kit";
 import type { Actor, BillingStatus } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  billingAccountForOrganization,
-  createBillingAccount,
-  hasBillingAccess,
-  organizationForMember,
-  organizationSeatCount,
-  ownedBillingAccounts,
-  syncBillingSnapshot,
-} from "@rakazo/db";
+import { billingAccountForOrganization, createBillingAccount, hasBillingAccess, organizationForMember, organizationSeatCount, ownedBillingAccounts, syncBillingSnapshot } from "@rakazo/domain/billing";
 import { getLogger } from "@rakazo/logging";
 
 export const TRIAL_DAYS = 7;

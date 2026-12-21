@@ -4,11 +4,12 @@ import {
   boundDirectApprovalRequest,
   catalogApprovalDetails,
 } from "@rakazo/core";
-import { type Prisma, type PrismaClient, uncollectedRecruitingSearches } from "@rakazo/db";
+import { type Prisma, type PrismaClient } from "@rakazo/db"
+import { uncollectedRecruitingSearches } from "@rakazo/domain/search";
 import { savedRows } from "../../recruiting-tools.js";
 import { finishWorkEstimate } from "../../work-estimate.js";
 import { ExaRunBinding } from "./exa-evidence.js";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 import { mcpObject, recordAgentRunCost } from "./research.js";
 import {
   observedRecruitingResults,

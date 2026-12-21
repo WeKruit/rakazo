@@ -1,6 +1,6 @@
 import { indexSavedRecruitingInbox } from "@rakazo/adapters/recruiting-reads";
 import type { PrismaClient } from "@rakazo/db";
-import { indexRecruitingInboxBatch } from "@rakazo/db";
+import { indexRecruitingInboxBatch } from "@rakazo/domain/mail";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   indexRecruitingStoredMailOwner,

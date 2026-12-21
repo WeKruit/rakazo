@@ -7,12 +7,8 @@ import type {
 import { CloudAgentRequestRejected } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "@rakazo/core";
-import {
-  appendEventInTransaction,
-  type CloudAgent,
-  Prisma,
-  submitConversationWakeOnce,
-} from "@rakazo/db";
+import { type CloudAgent, Prisma } from "@rakazo/db"
+import { appendEventInTransaction, submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { cloudAgentsEnabled } from "./cloud-agent-factory.js";
 import { type CloudAgentDeps, cloudAgentBlock, enqueueCloudAgent } from "./cloud-agent-service.js";

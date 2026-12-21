@@ -40,15 +40,9 @@ import {
   type TeachRecordingEvent,
   teachRecordingTtlMs,
 } from "@rakazo/core";
-import {
-  type createRepos,
-  expireComputerExecutionLeases,
-  IsolationError,
-  type PrismaClient,
-  submitConversationInput,
-  type ThreadEvents,
-  wakeSessions,
-} from "@rakazo/db";
+import { expireComputerExecutionLeases, IsolationError, type PrismaClient } from "@rakazo/db"
+import { type createRepos } from "@rakazo/domain/accounts"
+import { submitConversationInput, type ThreadEvents, wakeSessions } from "@rakazo/domain/conversations";
 
 type TaughtSkillRow = {
   id: string;

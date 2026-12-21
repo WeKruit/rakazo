@@ -6,8 +6,9 @@ import type {
   JobPublisher,
 } from "@rakazo/adapter-kit";
 import { outreachSyncJob } from "@rakazo/adapter-kit";
-import type { OutreachPersonObservation, PrismaClient } from "@rakazo/db";
-import { applyOutreachStatusToReminders, saveOutreachPeople, staleRoleCampaigns } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { OutreachPersonObservation } from "@rakazo/domain/outreach";
+import { applyOutreachStatusToReminders, saveOutreachPeople, staleRoleCampaigns } from "@rakazo/domain/outreach";
 import { INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { nextSendWindow } from "./instantly-native-writes.js";

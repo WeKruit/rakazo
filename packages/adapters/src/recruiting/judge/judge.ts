@@ -2,6 +2,7 @@ import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import type { JudgeProviderConfig, SaveJudgeInput } from "@rakazo/contracts";
 import { JudgeProviderConfigSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { SYSTEM_ONE_URL } from "@rakazo/providers/jev";
 import { credentialDigest } from "../../secrets/credential-digest.js";
 import { evidenceQuestion, profilePassages } from "./judge-profile-evidence.js";
 
@@ -197,7 +198,7 @@ export function typeSafeJudge(
       try {
         const ids = Object.keys(questions);
         const timeout = AbortSignal.timeout(CRITERIA_TIMEOUT_MS);
-        const response = await fetchImpl("https://api.typesafe.ai/v1/systemone", {
+        const response = await fetchImpl(SYSTEM_ONE_URL, {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
           body: JSON.stringify({
@@ -225,7 +226,7 @@ export function typeSafeJudge(
       try {
         const ids = Object.keys(questions);
         const timeout = AbortSignal.timeout(CRITERIA_TIMEOUT_MS);
-        const response = await fetchImpl("https://api.typesafe.ai/v1/systemone", {
+        const response = await fetchImpl(SYSTEM_ONE_URL, {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
           body: JSON.stringify({
@@ -261,7 +262,7 @@ export function typeSafeJudge(
       try {
         const passages = typeof state.profile === "string" ? profilePassages(state.profile) : {};
         const timeout = AbortSignal.timeout(CRITERIA_TIMEOUT_MS);
-        const response = await fetchImpl("https://api.typesafe.ai/v1/systemone", {
+        const response = await fetchImpl(SYSTEM_ONE_URL, {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
           body: JSON.stringify({
@@ -344,7 +345,7 @@ export function typeSafeJudge(
     async yes(instructions, state, signal) {
       try {
         const timeout = AbortSignal.timeout(JUDGE_TIMEOUT_MS);
-        const response = await fetchImpl("https://api.typesafe.ai/v1/systemone", {
+        const response = await fetchImpl(SYSTEM_ONE_URL, {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
           body: JSON.stringify({

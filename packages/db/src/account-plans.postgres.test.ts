@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
 import * as db from "./index.js";
+import * as domainOps from "@rakazo/domain";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -41,7 +42,7 @@ describePostgres("account plans (PostgreSQL)", () => {
     const message = await prisma.message.create({
       data: { threadId, seq: 0, role: "user", blocks: [{ kind: "text", text: "Hire" }] },
     });
-    const role = await db.createRecruitingRole(
+    const role = await domainOps.createRecruitingRole(
       prisma,
       { ...actor, email: `${userId}@x.test`, isDeploymentOwner: false },
       {
@@ -85,7 +86,7 @@ describePostgres("account plans (PostgreSQL)", () => {
   });
 
   it("puts an account without a plan on the free plan and counts its use from its records", async () => {
-    expect(await db.accountPlan(prisma, userId)).toEqual({
+    expect(await domainOps.accountPlan(prisma, userId)).toEqual({
       planId: "free",
       planName: "Free trial",
       // No shortlist cap on the free plan (user decision 2026-12-16); 750 new people's email
@@ -124,14 +125,14 @@ describePostgres("account plans (PostgreSQL)", () => {
     await prisma.sendingMailboxAssignment.create({
       data: { email: `held-${suffix}`, userId, assignedByUserId: userId },
     });
-    expect((await db.accountPlan(prisma, userId))?.used).toEqual({
+    expect((await domainOps.accountPlan(prisma, userId))?.used).toEqual({
       mailboxes: 1,
       contactedPeople: 3,
       shortlist: 2,
       emailLookups: 0,
     });
     expect([
-      ...(await db.alreadyContacted(prisma, userId, ["a@x.test", "D@x.test", "new@x.test"])),
+      ...(await domainOps.alreadyContacted(prisma, userId, ["a@x.test", "D@x.test", "new@x.test"])),
     ]).toEqual(["a@x.test"]);
   });
 
@@ -139,7 +140,7 @@ describePostgres("account plans (PostgreSQL)", () => {
     await prisma.accountPlanAssignment.create({
       data: { userId, planId: "pro", assignedByUserId: otherId },
     });
-    expect((await db.accountPlan(prisma, userId))?.limits).toEqual({
+    expect((await domainOps.accountPlan(prisma, userId))?.limits).toEqual({
       mailboxes: 10,
       contactedPeople: null,
       shortlist: null,
@@ -200,7 +201,7 @@ describePostgres("account plans (PostgreSQL)", () => {
       person("saved", "saved", "found"),
       person("skipped", 3, "skipped"),
     ]);
-    expect((await db.accountPlan(prisma, userId))?.used.emailLookups).toBe(2);
+    expect((await domainOps.accountPlan(prisma, userId))?.used.emailLookups).toBe(2);
     await prisma.externalEffect.deleteMany({ where: { runId } });
     await prisma.run.delete({ where: { id: runId } });
   });
@@ -218,8 +219,8 @@ describePostgres("account plans (PostgreSQL)", () => {
     });
     // Other tests' pool rows may exist in a shared database; claim until ours are taken.
     const claims = await Promise.all([
-      db.claimPoolMailbox(prisma, userId, null),
-      db.claimPoolMailbox(prisma, otherId, null),
+      domainOps.claimPoolMailbox(prisma, userId, null),
+      domainOps.claimPoolMailbox(prisma, otherId, null),
     ]);
     const emails = claims.map((claim) => claim?.email);
     expect(new Set(emails).size).toBe(2);
@@ -245,11 +246,11 @@ describePostgres("account plans (PostgreSQL)", () => {
         pooledAt: new Date(),
       },
     });
-    expect(await db.claimPoolMailbox(prisma, userId, 1)).toBeNull();
+    expect(await domainOps.claimPoolMailbox(prisma, userId, 1)).toBeNull();
     // A mailbox the mail service does not have leaves the account and the pool.
     const mine = ours.find((row) => row.userId === userId)!.email;
-    expect(await db.releasePoolMailbox(prisma, otherId, mine)).toBe(false);
-    expect(await db.releasePoolMailbox(prisma, userId, mine)).toBe(true);
+    expect(await domainOps.releasePoolMailbox(prisma, otherId, mine)).toBe(false);
+    expect(await domainOps.releasePoolMailbox(prisma, userId, mine)).toBe(true);
     expect(
       await prisma.sendingMailboxAssignment.findUnique({
         where: { email: mine },
@@ -276,12 +277,12 @@ describePostgres("account plans (PostgreSQL)", () => {
     });
     const taken: string[] = [];
     for (let i = 0; i < free + 2; i++) {
-      const claim = await db.claimPoolMailbox(prisma, bigId, 1000);
+      const claim = await domainOps.claimPoolMailbox(prisma, bigId, 1000);
       if (claim) taken.push(claim.email);
     }
     expect(taken).toHaveLength(free);
     // A send short of room today takes more, one at a time, past the free plan's number.
-    expect((await db.claimPoolMailboxForSend(prisma, bigId))?.email).toMatch(/^big\d+-/);
+    expect((await domainOps.claimPoolMailboxForSend(prisma, bigId))?.email).toMatch(/^big\d+-/);
     expect(
       await prisma.sendingMailboxAssignment.count({ where: { userId: bigId } }),
     ).toBe(free + 1);
@@ -328,16 +329,16 @@ describePostgres("account plans (PostgreSQL)", () => {
       used: { mailboxes: 1, contactedPeople: 18, shortlist: 50, emailLookups: 0 },
       purchasedMailboxes: 0,
     };
-    expect(() => db.requirePlanRoom(plan, "shortlist")).toThrow(
+    expect(() => domainOps.requirePlanRoom(plan, "shortlist")).toThrow(
       "Not done: this account's Free trial plan allows 50 shortlisted people and 50 are used.",
     );
-    expect(db.splitByPlanRoom(plan, "contactedPeople", [1, 2, 3, 4])).toEqual({
+    expect(domainOps.splitByPlanRoom(plan, "contactedPeople", [1, 2, 3, 4])).toEqual({
       kept: [1, 2],
       over: [3, 4],
     });
     // A person already counted, or repeated in the batch, takes no more room.
     expect(
-      db.splitByPlanRoom(
+      domainOps.splitByPlanRoom(
         plan,
         "contactedPeople",
         ["a", "old", "a", "b", "c"],
@@ -345,7 +346,7 @@ describePostgres("account plans (PostgreSQL)", () => {
         new Set(["old"]),
       ),
     ).toEqual({ kept: ["a", "old", "a", "b"], over: ["c"] });
-    expect(db.splitByPlanRoom(null, "contactedPeople", [1, 2, 3])).toEqual({
+    expect(domainOps.splitByPlanRoom(null, "contactedPeople", [1, 2, 3])).toEqual({
       kept: [1, 2, 3],
       over: [],
     });

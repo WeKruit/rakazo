@@ -3,7 +3,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import { isApprovalAskBlock, toolRequiresApproval } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { appendEventInTransaction } from "@rakazo/db";
+import { appendEventInTransaction } from "@rakazo/domain/conversations";
 import { approvedReplayArgs } from "./approval-effect.js";
 import { builtinAgentTools } from "./builtin-tools.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";

@@ -1,5 +1,6 @@
 import type { BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
-import type { Pool, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Pool, PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
 import { describe, expect, it, vi } from "vitest";
 import { returnChildJobs } from "./child-jobs.js";
 import {

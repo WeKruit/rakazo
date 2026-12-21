@@ -1,10 +1,8 @@
 import type { ConnectorCall } from "@rakazo/adapter-kit";
 import type * as Database from "@rakazo/db";
-import {
-  confirmedSendRecipients,
-  listRecruitingCandidates,
-  rememberRoleCrmDecisionPerson,
-} from "@rakazo/db";
+import { confirmedSendRecipients } from "@rakazo/domain/mail"
+import { listRecruitingCandidates } from "@rakazo/domain/roles"
+import { rememberRoleCrmDecisionPerson } from "@rakazo/domain/candidates";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { agentCrmCandidatesArgs } from "./mcp-connector.js";
 import {

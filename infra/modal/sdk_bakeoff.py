@@ -272,12 +272,12 @@ def database_checks():
                SEQUENCE_TEST_DATABASE_URL=DATABASE_URL)
     files = ["packages/db/src/mail-replies.postgres.test.ts", "packages/db/src/recruiting-crm-workspace.postgres.test.ts",
              "packages/db/src/recruiting-sequences.postgres.test.ts",
-             "packages/adapters/src/agent-session/tools/connector/sends.postgres.test.ts",
+             "packages/agent/src/tools/connector/sends.postgres.test.ts",
              "packages/adapters/src/child-jobs.postgres.test.ts",
              "packages/adapters/src/recruiting/roles/role-start.postgres.test.ts",
-             "packages/adapters/src/agent-session/run-projection.postgres.test.ts",
+             "packages/agent/src/runtime/run-projection.postgres.test.ts",
              "packages/db/src/conversation-session.postgres.test.ts",
-             "packages/adapters/src/agent-session/postgres-session-storage.postgres.test.ts"]
+             "packages/agent/src/runtime/postgres-session-storage.postgres.test.ts"]
     with tempfile.TemporaryDirectory() as dest:
         result = Path(dest) / "vitest.json"
         config = Path(dest) / "vitest.config.mjs"

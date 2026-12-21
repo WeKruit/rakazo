@@ -1,0 +1,933 @@
+import type { PreToolUseHookInput, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import {
+  RECRUITING_DEFAULT_BOTS,
+  RECRUITING_DEFAULT_SKILLS,
+  RECRUITING_SHARED_INSTRUCTIONS,
+} from "@rakazo/core";
+import { describe, expect, it, vi } from "vitest";
+import { BUILTIN_AGENT_SKILLS } from "@rakazo/adapters/modules/builtin-skills";
+import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { claudeUserInput } from "./claude-driver.js";
+import {
+  type ClaudeCardAnswer,
+  claudeRecruitingSpecialists,
+  createClaudeToolServer,
+  namedNotFound,
+} from "./claude-tool-server.js";
+import type { ClaudeRecruitingConfig } from "./session-load.js";
+import { parametersFor } from "../../tools/_kit/parameters.js";
+import { recruitingToolText } from "../tools/recruiting/definition.js";
+
+async function fixture(
+  answer?: ClaudeCardAnswer,
+  withdrawn?: { id: string; name: string; reason: string },
+  peerTitle = "role-test",
+  db: object = {},
+) {
+  const id = "toolu_original";
+  const execute = vi.fn(async () => ({
+    content: [{ type: "text", text: "first draft" }],
+    details: { approval: "paused", card: "stored-effect" },
+    terminate: true,
+  }));
+  const skills = BUILTIN_AGENT_SKILLS.map((skill) => ({
+    ...skill,
+    source: "builtin",
+    readOnly: true,
+  }));
+  const config = {
+    skills,
+    currentSkills: async () => skills,
+    toolSet: {
+      activeTools: ["send_mail"],
+      tools: [
+        {name: "recruiting_notes", ...recruitingToolText("recruiting_notes"), execute},
+        {
+          name: "ask_user",
+          description: "Ask the recruiter",
+          parameters: { type: "object", properties: { question: { type: "string" } } },
+          execute,
+        },
+        {
+          name: "gmail_email",
+          description: "Send a reviewed role PDF or follow up on its thread",
+          parameters: parametersFor({
+            name: "gmail_email", description: "", readOnly: false,
+            inputSchema: {type:"object",properties:{emails:{type:"array",items:{
+              type:"object", properties:{to:{type:"array",items:{type:"string"}},attachmentArtifactId:{type:"string"},replyThreadId:{type:"string"}},
+              required:["to"], anyOf:[{required:["attachmentArtifactId"]},{required:["replyThreadId"]}],
+            }}}, required:["emails"]},
+          }),
+          execute,
+        },
+        {
+          name: "recruiting_research",
+          description: "Search for people",
+          parameters: parametersFor(builtinAgentTools.find((tool) => tool.name === "recruiting_research")!),
+          execute,
+        },
+        {
+          name: "request_connection",
+          description: "Connect a mailbox",
+          parameters: { type: "object", properties: {}, additionalProperties: true },
+          execute,
+        },
+        {
+          name: "recruiting_scheduling",
+          description: "Plan and book interviews",
+          parameters: { type: "object", properties: { operation: { type: "string" } } },
+          execute,
+        },
+        {
+          name: "union_input",
+          description: "A discriminated union of two object inputs",
+          parameters: {
+            anyOf: [
+              { type: "object", properties: { left: { type: "string" } } },
+              { type: "object", properties: { right: { type: "string" } } },
+            ],
+          },
+          execute,
+        },
+        ...["stop_work", "delegate_work", "wait_for_work"].map((name) => ({
+          name,
+          description: name,
+          parameters: { type: "object", properties: { operation: { type: "string" } } },
+          execute,
+        })),
+        {
+          name: "send_mail",
+          description: "Send",
+          parameters: {
+            type: "object",
+            properties: { body: { type: "string" } },
+            required: ["body"],
+          },
+          execute,
+        },
+      ],
+      byName: new Map([
+        ["read_file", { name: "read_file", family: "builtin", effect: "read" }],
+        ["send_mail", { name: "send_mail", effect: "send" }],
+        [
+          "recruiting_scheduling",
+          {
+            name: "recruiting_scheduling",
+            family: "recruiting",
+            effect: "send",
+            readOperations: ["read"],
+            confirms: (args: { operation?: string }) => args.operation === "book" || args.operation === "confirm",
+            pauses: true,
+          },
+        ],
+      ]),
+    },
+    storedToolName: (name: string) => name,
+    checkTool: async () => undefined,
+    afterTool: async () => undefined,
+    requiresApproval: () => false,
+    toolContext: async () => ({ sessionId: "rk:role" }),
+  } as unknown as ClaudeRecruitingConfig;
+  const runApproved = vi.fn(async () => ({
+    content: [{ type: "text" as const, text: "mailbox id" }],
+    isError: false,
+  }));
+  const run = {
+    id: "run",
+    signal: AbortSignal.timeout(10_000),
+    answer,
+    started: vi.fn(),
+    pauseApproval: vi.fn(async () => {}),
+    earlierMaterial: vi.fn(async (): Promise<string | undefined> => undefined),
+    openingBrief: vi.fn(async (): Promise<string | undefined> => undefined),
+    ended: vi.fn(),
+    resolveQuestions: vi.fn(async () => true),
+    showRole: vi.fn(),
+    runApproved,
+    recordRecruiterDecision: vi.fn(async () => {}),
+  };
+  const archivedRoles = vi.fn(async () => [{ roleId: "saved", title: "Seattle" }]);
+  const restoreRole = vi.fn(async () => ({
+    address: "role-saved",
+    title: "Seattle",
+    groupId: "original",
+  }));
+  const openRole = vi.fn(async (title: string) => ({ title, groupId: "new", address: "role-new" }));
+  const selected = vi.fn((id?: string) => id && id !== "human" ? undefined : { messageId: "human" });
+  const prepareSend = vi.fn(async (_address: string) => true);
+  const deliverRecruiterMessage = vi.fn(async () => "forward-1");
+  const endpoint = createClaudeToolServer(
+    config,
+    db as never,
+    1,
+    async () => run,
+    { recruiting: true, title: peerTitle, nativeSessionId: "native-session", addresses: async () => peerTitle === "kruit"
+      ? [{ address: "role-1", groupId: "group-1", label: "Role 1" }]
+      : [{ address: "kruit", label: "Kruit" }], archivedRoles, restoreRole, openRole, prepareSend, roleNow: async () => ({ target: 5, counted: 4, remaining: 1, searching: false, stopped: false }), deliverOpening: async () => "delivery-1", sourceFor: async (_to: string, note: string) => note, deliverRecruiterMessage } as never,
+    selected,
+    withdrawn,
+  );
+  const [host, worker] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "1" });
+  await Promise.all([endpoint.server.instance.connect(host), client.connect(worker)]);
+  const before = async (toolId: string, input?: Partial<PreToolUseHookInput>) => {
+    const event = {
+      hook_event_name: "PreToolUse",
+      session_id: "native-session",
+      tool_name: "mcp__recruiting__send_mail",
+      tool_use_id: toolId,
+      tool_input: { body: "draft" },
+      ...input,
+    } as PreToolUseHookInput;
+    const out = (await endpoint.before(event, toolId, {
+      signal: run.signal,
+    })) as SyncHookJSONOutput;
+    return out.hookSpecificOutput;
+  };
+  const send = (toolId: string) =>
+    client.callTool({
+      name: "send_mail",
+      arguments: { body: "draft" },
+      _meta: { "claudecode/toolUseId": toolId },
+    });
+  return {
+    client,
+    openRole,
+    selected,
+    deliverRecruiterMessage,
+    prepareSend,
+    execute,
+    runApproved,
+    before,
+    send,
+    id,
+    pauseApproval: run.pauseApproval,
+    endpoint,
+    run,
+  };
+}
+
+it("returns the existing OAuth card normally instead of deferring a second SDK tool call", async () => {
+  const f = await fixture();
+  try {
+    f.execute.mockResolvedValueOnce({
+      content: [{ type: "text", text: "original card still awaits OAuth" }],
+      details: { approval: "", card: "" },
+      terminate: false,
+    });
+    const hook = await f.before("connect-retry", {
+      tool_name: "mcp__recruiting__request_connection",
+      tool_input: {},
+    });
+    expect(hook).toMatchObject({ permissionDecision: "allow" });
+    const result = await f.client.callTool({
+      name: "request_connection",
+      arguments: {},
+      _meta: { "claudecode/toolUseId": "connect-retry" },
+    });
+    expect(result.content).toEqual([{ type: "text", text: "original card still awaits OAuth" }]);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+  } finally {
+    await f.client.close();
+  }
+});
+
+// 12-13 stage: a role without a calendar said "connect it" in words and showed no Connect card.
+// A tool that may pause on its own connection card runs where the SDK can defer its step.
+it("defers a tool's step when the tool itself pauses on a connection card, and passes its result otherwise", async () => {
+  const f = await fixture();
+  try {
+    f.execute.mockResolvedValueOnce({
+      content: [{ type: "text", text: "Waiting for your answer on the original question." }],
+      details: { input: "paused" },
+      terminate: true,
+    } as never);
+    const tool_input = { operation: "read" };
+    expect(
+      await f.before("no-calendar", { tool_name: "mcp__recruiting__recruiting_scheduling", tool_input }),
+    ).toMatchObject({ permissionDecision: "defer" });
+    f.execute.mockResolvedValueOnce({ content: [{ type: "text", text: "free times" }], details: {} } as never);
+    expect(
+      await f.before("has-calendar", { tool_name: "mcp__recruiting__recruiting_scheduling", tool_input }),
+    ).toMatchObject({ permissionDecision: "allow" });
+    const result = await f.client.callTool({
+      name: "recruiting_scheduling",
+      arguments: tool_input,
+      _meta: { "claudecode/toolUseId": "has-calendar" },
+    });
+    expect(result.content).toEqual([{ type: "text", text: "free times" }]);
+    expect(f.execute).toHaveBeenCalledTimes(2);
+  } finally {
+    await f.client.close();
+  }
+});
+
+it("retains an OAuth card’s exact addressed draft on a later native turn", () => {
+  const drafts = [
+    { to: ["wei@example.test"], subject: "Engineering opportunity", body: "Hi Wei!\nAlex" },
+  ];
+  const input = {
+    id: "card",
+    kind: "cardAnswer" as const,
+    messageId: null,
+    trigger: "user" as const,
+    payload: { text: "connected", result: { app: "Gmail", connected: true, drafts } },
+  };
+  expect(claudeUserInput(input, "native", []).message.content).toContainEqual({
+    type: "text",
+    text: JSON.stringify({
+      connectedAccount: "Gmail",
+      preservedEmailDrafts: drafts,
+      sendingRequiresSeparateApproval: true,
+    }),
+  });
+});
+
+it("delivers the original inbound email and facts as ordinary SDK input for the agent to interpret", () => {
+  const text = "/sender-text\nOriginal correspondence and attachment names";
+  const context = [{ type: "text" as const, text: "Current role records" }];
+  const inbound = {
+    id: "mail-delivery",
+    messageId: null,
+    trigger: "recruiting_checkin" as const,
+    payload: { internal: true, checkinReplyIds: ["incoming-1"], text },
+  };
+  const message = claudeUserInput(inbound, "native", context);
+  expect(message.message.content).toEqual([...context, { type: "text", text }]);
+  expect(message).not.toHaveProperty("origin");
+  const human = { ...inbound, trigger: "user" as const, messageId: "human", payload: { text } };
+  expect(claudeUserInput(human, "native", [])).toMatchObject({ origin: { kind: "human" } });
+});
+
+it("gives each native specialist its own prompt and an on-demand catalog of only assigned skills", () => {
+  const skills = BUILTIN_AGENT_SKILLS.map((row) => ({
+    ...row,
+    source: "builtin" as const,
+    readOnly: true,
+  }));
+  const agents = claudeRecruitingSpecialists({
+    skills,
+    toolSet: { tools: [], byName: new Map() },
+  } as unknown as ClaudeRecruitingConfig);
+  for (const bot of RECRUITING_DEFAULT_BOTS.filter((row) => row.key !== "main")) {
+    const agent = agents[bot.key]!;
+    expect(agent.prompt.split(RECRUITING_SHARED_INSTRUCTIONS)).toHaveLength(2);
+    expect(agent.prompt).toContain(bot.instructions);
+    expect(agent.tools).not.toContain("Skill");
+    for (const skill of RECRUITING_DEFAULT_SKILLS) {
+      expect(agent.prompt.includes(skill.description)).toBe(
+        (bot.skills as readonly string[]).includes(skill.name),
+      );
+      expect(agent.prompt).not.toContain(skill.body);
+    }
+  }
+});
+
+describe("product tools on the Claude SDK", () => {
+  it("shows Kruit's opening question without a second model reviewing it", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      const input = { tool_name: "mcp__recruiting__ask_user", tool_input: { question: "Open a role for this brief?" } };
+      expect(await f.before("question", input)).toMatchObject({ permissionDecision: "defer" });
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("opens the role Kruit names for the selected request, checking only its structured fields", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      const role = (await f.client.listTools()).tools.find((tool) => tool.name === "new_role")!;
+      expect(role.inputSchema.required).toEqual(expect.arrayContaining(["client", "peopleWanted"]));
+      expect(role.inputSchema.properties?.client).toMatchObject({ type: ["string", "null"] });
+      const input = (tool_input: Record<string, unknown>) => ({ tool_name: "mcp__recruiting__new_role", tool_input });
+      expect(await f.before("untitled", input({ title: " " }))).toMatchObject({ permissionDecision: "deny" });
+      expect(await f.before("bad-material", input({ title: "Seattle", priorMaterialMessageId: "elsewhere" }))).toMatchObject({
+        permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("not an earlier recruiter message"),
+      });
+      expect(await f.before("no-question", input({ title: "Seattle", originalTermsUnchanged: true }))).toMatchObject({
+        permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("answers none"),
+      });
+      for (const bad of [{}, { client: " " }, { client: "x".repeat(61) }, { client: 1 }]) {
+        expect(await f.before("bad-client", input({ title: "Seattle", peopleWanted: 10, ...bad }))).toMatchObject({
+          permissionDecision: "deny",
+          permissionDecisionReason: expect.stringContaining("client"),
+        });
+      }
+      // Opening a role records how many people the recruiter asked for (12-16: "open it and save
+      // the requirements" opened roles that never searched); only their quoted words hold it back.
+      for (const bad of [{}, { peopleWanted: null }, { peopleWanted: 0 }, { peopleWanted: 2.5 }, { peopleWanted: "ten" }]) {
+        expect(await f.before("bad-wanted", input({ title: "Seattle", client: null, ...bad }))).toMatchObject({
+          permissionDecision: "deny",
+          permissionDecisionReason: expect.stringContaining("peopleWanted"),
+        });
+      }
+      expect(f.openRole).not.toHaveBeenCalled();
+
+      expect(await f.before("bad-quote", input({ title: "Seattle", client: null, peopleWanted: 10, notYetQuote: " " }))).toMatchObject({
+        permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("notYetQuote"),
+      });
+      const notYet = { title: "Seattle", client: null, peopleWanted: 10, notYetQuote: "don't search yet" };
+      expect(await f.before("unknown", input(notYet))).toMatchObject({ permissionDecision: "allow" });
+      await f.client.callTool({ name: "new_role", arguments: notYet, _meta: { "claudecode/toolUseId": "unknown" } });
+      expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, undefined, { peopleWanted: 10, notYetQuote: "don't search yet" });
+      const args = { title: "Seattle", client: " Creatify ", peopleWanted: 10 };
+      expect(await f.before("self-contained", input(args))).toMatchObject({ permissionDecision: "allow" });
+      f.selected.mockReturnValue({ messageId: "other" });
+      const opened = await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "self-contained" } });
+      expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({
+        title: "Seattle", groupId: "new", address: "role-new", assignmentDispatched: true,
+      }) }]);
+      expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, "Creatify", { peopleWanted: 10 });
+
+      f.selected.mockReturnValue({ messageId: "human" });
+      f.run.earlierMaterial.mockResolvedValueOnce("brief-file");
+      f.run.openingBrief.mockResolvedValueOnce("original-brief");
+      const answer = { title: "Research Engineer", client: "Cedar QA", priorMaterialMessageId: "brief-file", originalTermsUnchanged: false, peopleWanted: 25 };
+      expect(await f.before("answer", input(answer))).toMatchObject({ permissionDecision: "allow" });
+      expect(f.run.earlierMaterial).toHaveBeenLastCalledWith("human", "brief-file");
+      await f.client.callTool({ name: "new_role", arguments: answer, _meta: { "claudecode/toolUseId": "answer" } });
+      expect(f.openRole).toHaveBeenLastCalledWith("Research Engineer", {
+        messageId: "human", materialMessageId: "brief-file", originalRequestId: "original-brief", confirmedOriginalTerms: false,
+      }, f.run.showRole, "Cedar QA", { peopleWanted: 25 });
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("records answers only for a real recruiter message and separate question cards", async () => {
+    const f = await fixture();
+    try {
+      const resolve = async (id: string, args: Record<string, unknown>) => {
+        await f.before(id, { tool_name: "mcp__recruiting__resolve_questions", tool_input: args });
+        return f.client.callTool({ name: "resolve_questions", arguments: args, _meta: { "claudecode/toolUseId": id } });
+      };
+      expect((await resolve("invalid", { answered: ["q"], superseded: ["q"] })).isError).toBe(true);
+      expect((await resolve("unknown", { recruiterMessageId: "foreign", answered: ["q"] })).isError).toBe(true);
+      const result = await resolve("valid", { recruiterMessageId: "human", answered: ["q"], superseded: ["s"] });
+      expect(result.isError).not.toBe(true);
+      expect(f.run.resolveQuestions).toHaveBeenCalledExactlyOnceWith({ messageId: "human", cardIds: ["q"], superseded: ["s"] });
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("returns a scoped route for an unavailable role and allows the independent request", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      const open = async (address: string) => {
+        const args = { address, recruiterMessageId: "human" };
+        await f.before(address, { tool_name: "mcp__recruiting__open_recruiting_chat", tool_input: args });
+        return f.client.callTool({ name: "open_recruiting_chat", arguments: args, _meta: { "claudecode/toolUseId": address } });
+      };
+      const absent = await open("role-archived");
+      expect(absent.isError).toBe(true);
+      expect(absent.content).toMatchObject([{ text: expect.stringContaining("recruiting_candidates") }]);
+      expect((await open("role-1")).isError).not.toBe(true);
+      expect(f.deliverRecruiterMessage).toHaveBeenCalledExactlyOnceWith("role-1", expect.any(String), { messageId: "human" });
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("exposes Kruit as the route for a sibling request without disclosing sibling state", async () => {
+    const f = await fixture();
+    try {
+      const args = { address: "role-2" };
+      await f.before("cross", { tool_name: "mcp__recruiting__open_recruiting_chat", tool_input: args });
+      const result = await f.client.callTool({ name: "open_recruiting_chat", arguments: args, _meta: { "claudecode/toolUseId": "cross" } });
+      expect(result.isError).toBe(true);
+      expect(result.content).toMatchObject([{ text: expect.stringContaining("kruit") }]);
+      expect(f.prepareSend).not.toHaveBeenCalled();
+      expect(f.deliverRecruiterMessage).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("accepts a recruiter request into a sleeping role without waiting for a native peer", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      f.prepareSend.mockResolvedValue(false);
+      const args = { address: "role-1", recruiterMessageId: "human" };
+      await f.before("sleeping", { tool_name: "mcp__recruiting__open_recruiting_chat", tool_input: args });
+      const result = await f.client.callTool({
+        name: "open_recruiting_chat", arguments: args, _meta: { "claudecode/toolUseId": "sleeping" },
+      });
+      expect(result.isError).not.toBe(true);
+      expect(result.content).toMatchObject([{ text: expect.stringContaining('"assignmentDispatched":true') }]);
+      expect(f.prepareSend).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("delivers the selected recruiter message when Kruit opens an existing role's chat", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      const input = { tool_name: "mcp__recruiting__open_recruiting_chat", tool_input: { address: "role-1" } };
+      expect(await f.before("forward", input)).toMatchObject({ permissionDecision: "allow" });
+      const opened = await f.client.callTool({ name: "open_recruiting_chat", arguments: input.tool_input, _meta: { "claudecode/toolUseId": "forward" } });
+      expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({ address: "role-1", deliveryId: "forward-1", assignmentDispatched: true, roleRequestNow: { target: 5, counted: 4, remaining: 1, searching: false, stopped: false } }) }]);
+      expect(f.deliverRecruiterMessage).toHaveBeenCalledExactlyOnceWith("role-1", expect.any(String), { messageId: "human" });
+      // Stage 12-15: the role answered a forwarded tag request where the recruiter had no way in.
+      expect(f.run.showRole).toHaveBeenCalledExactlyOnceWith({ groupId: "group-1", title: "Role 1" }, "forward-role:forward-1");
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("lets a role stop its own searches while peer hand-offs stay native", async () => {
+    // Stage 12-06: the recruiter typed stop, the role had no stop tool and its unmet request kept
+    // redelivering its completion notice for ten hours.
+    const f = await fixture();
+    try {
+      const names = (await f.client.listTools()).tools.map((tool) => tool.name);
+      expect(names).toContain("stop_work");
+      expect(names).not.toContain("delegate_work");
+      expect(names).not.toContain("wait_for_work");
+      const args = { operation: "stop_all" };
+      expect(await f.before("stop", { tool_name: "mcp__recruiting__stop_work", tool_input: args }))
+        .toMatchObject({ permissionDecision: "allow" });
+      await f.client.callTool({ name: "stop_work", arguments: args, _meta: { "claudecode/toolUseId": "stop" } });
+      expect(f.execute).toHaveBeenCalledOnce();
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("lets Kruit find an archived role and restore its original chat while keeping the tool out of role chats", async () => {
+    const name = "restore_role";
+    const main = await fixture(undefined, undefined, "kruit");
+    const role = await fixture();
+    try {
+      expect((await main.client.listTools()).tools.map((tool) => tool.name)).toContain(name);
+      expect((await role.client.listTools()).tools.map((tool) => tool.name)).not.toContain(name);
+      for (const [id, args] of [
+        ["list", {}],
+        ["restore", { roleId: "saved" }],
+      ] as const) {
+        const call = { tool_name: "mcp__recruiting__restore_role", tool_input: args };
+        expect(await role.before(id, call)).toMatchObject({ permissionDecision: "deny" });
+        expect(await main.before(id, call)).toMatchObject({ permissionDecision: "allow" });
+        const result = await main.client.callTool({
+          name,
+          arguments: args,
+          _meta: { "claudecode/toolUseId": id },
+        });
+        expect(result.content).toEqual([{ type: "text", text: expect.stringContaining("saved") }]);
+      }
+      expect(main.run.showRole).toHaveBeenCalledWith(
+        { groupId: "original", title: "Seattle" },
+        "restore-role:run:original",
+      );
+    } finally {
+      await Promise.all([main.client.close(), role.client.close()]);
+    }
+  });
+
+  it("denies an unassigned skill read by the temporary specialist at the actual permission hook", async () => {
+    const f = await fixture();
+    try {
+      const answer = await f.before("toolu_wrong_skill", {
+        agent_id: "sourcing-instance",
+        agent_type: "sourcer",
+        tool_name: "mcp__recruiting__read_file",
+        tool_input: { path: "skills/Book or move an interview/SKILL.md" },
+      });
+      expect(answer).toMatchObject({ permissionDecision: "deny" });
+      expect(f.run.started).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("rejects a native Scheduling specialist's booking before any tool dispatch", async () => {
+    const f = await fixture();
+    try {
+      const answer = await f.before("toolu_unauthorized_booking", {
+        agent_id: "scheduler-instance",
+        agent_type: "scheduling",
+        tool_name: "mcp__recruiting__recruiting_scheduling",
+        tool_input: { operation: "book" },
+      });
+      expect(answer).toMatchObject({ permissionDecision: "deny" });
+      expect(f.run.started).not.toHaveBeenCalled();
+      expect(f.execute).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("returns only the original withdrawn tool's permission decision, and cannot execute it", async () => {
+    const withdrawn = {
+      id: "toolu_original",
+      name: "former_tool",
+      reason: "The saved action was cancelled.",
+    };
+    const f = await fixture(
+      { toolCallId: withdrawn.id, effectId: "stored-effect", approved: true },
+      withdrawn,
+    );
+    try {
+      expect((await f.client.listTools()).tools.some((t) => t.name === withdrawn.name)).toBe(true);
+      const decide = async (id: string) =>
+        f.endpoint.resumePermission(
+          "mcp__recruiting__former_tool",
+          {},
+          id,
+          "native-session",
+          f.run.signal,
+        );
+      expect(await decide("toolu_unrelated")).toBeUndefined();
+      expect(await decide(withdrawn.id)).toEqual({ behavior: "deny", message: withdrawn.reason });
+      await expect(
+        f.client.callTool({
+          name: withdrawn.name,
+          arguments: {},
+          _meta: { "claudecode/toolUseId": withdrawn.id },
+        }),
+      ).rejects.toThrow("no matching permitted call");
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.runApproved).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+  it.each([
+    { title: "Education", quote: "Example University" },
+    { kind: "education", quote: "Example University" },
+    { label: "education", entries: ["Example University"] },
+  ])("returns the advertised item schema when a nested section is invalid (%j)", async section => {
+    const f = await fixture();
+    try {
+      const catalog = (await f.client.listTools()).tools;
+      const tool = catalog.find(t => t.name === "recruiting_notes")!;
+      const spec = (tool.inputSchema.oneOf as Array<{properties: {operation: {const: string}; resumeProfile: {properties:{sections:{items: unknown}}}}}>)
+        .find(v => v.properties.operation.const === "archive_material")!
+        .properties.resumeProfile.properties.sections.items;
+      const input = {operation:"archive_material",sourceId:"mail",providerMessageId:"msg",ownerEmail:"cv@example.test",
+        category:"resume",source:{kind:"attachment",artifactId:"file"},
+        resumeProfile:{identity:"unconfirmed",sections:[section]}};
+      const denied = await f.before("invalid-section",{tool_name:"mcp__recruiting__recruiting_notes",tool_input:input});
+      expect(denied).toMatchObject({permissionDecision:"deny",permissionDecisionReason: expect.stringContaining(JSON.stringify(spec))});
+      expect(f.execute).not.toHaveBeenCalled();
+      const corrected = {...input,resumeProfile:{identity:"unconfirmed",sections:[{kind:"education",quotes:["Example University"]}]}};
+      expect(await f.before("corrected",{tool_name:"mcp__recruiting__recruiting_notes",tool_input:corrected})).toMatchObject({permissionDecision:"allow"});
+      await f.client.callTool({name:"recruiting_notes",arguments:corrected,_meta:{"claudecode/toolUseId":"corrected"}});
+      expect(f.execute).toHaveBeenCalledOnce();
+    } finally { await f.client.close(); }
+  });
+  it("offers the assigned schema and parks the first native call on its product approval card", async () => {
+    const f = await fixture();
+    try {
+      const tools = (await f.client.listTools()).tools;
+      expect(tools.find((t) => t.name === "send_mail")?.inputSchema.required).toEqual(["body"]);
+      expect(tools.find(t=>t.name==="gmail_email")?.inputSchema.properties?.emails).toMatchObject({
+        type: "array", items: {
+          type: "object", properties: { to: { type: "array", items: {type: "string"} } }, required: ["to"],
+          anyOf: [{ required: ["attachmentArtifactId"] }, { required: ["replyThreadId"] }],
+        },
+      });
+      // A request's target and ceiling travel on the search dispatch (2026-12-06), not here.
+      expect(tools.find((tool) => tool.name === "recruiting_research")?.inputSchema.properties).not.toHaveProperty("initialBudget");
+      expect(tools.find((t) => t.name === "union_input")?.inputSchema).toMatchObject({
+        type: "object",
+        anyOf: expect.any(Array),
+      });
+      expect(await f.before(f.id)).toMatchObject({
+        permissionDecision: "defer",
+      });
+      await expect(f.send(f.id)).rejects.toThrow("no matching permitted call");
+      expect(f.execute).toHaveBeenCalledTimes(1);
+      expect(f.pauseApproval).toHaveBeenCalledExactlyOnceWith("stored-effect");
+      expect(f.runApproved).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("refuses a second card call in the same step and closes its queued card unsent", async () => {
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const f = await fixture(undefined, undefined, "role-test", { externalEffect: { updateMany } });
+    try {
+      expect(await f.before(f.id)).toMatchObject({ permissionDecision: "defer" });
+      f.execute.mockResolvedValueOnce({
+        content: [{ type: "text", text: "queued" }],
+        details: { status: "queued_for_individual_approval", effectId: "second-effect", sent: false },
+        terminate: false,
+      } as never);
+      expect(await f.before("toolu_second")).toMatchObject({
+        permissionDecision: "deny",
+        permissionDecisionReason: expect.stringContaining("single tool call"),
+      });
+      expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+        where: { id: "second-effect", runId: "run", status: { in: ["intended", "approved"] } },
+        data: { status: "cancelled", result: { error: expect.stringContaining("Not sent"), dispatched: false } },
+      });
+      expect(f.pauseApproval).toHaveBeenCalledExactlyOnceWith("stored-effect");
+      await expect(f.send("toolu_second")).rejects.toThrow("no matching permitted call");
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("executes an original approved card only inside its matching SDK tool request", async () => {
+    const f = await fixture({
+      toolCallId: "toolu_original",
+      effectId: "approved-effect",
+      approved: true,
+      recruiterHistory: {
+        messages: [{ kind: "submitted card answer", text: "One week in eight." }],
+      },
+    });
+    try {
+      expect(await f.before(f.id)).toMatchObject({
+        permissionDecision: "allow",
+      });
+      expect(f.runApproved).not.toHaveBeenCalled();
+      await expect(f.send("toolu_other")).rejects.toThrow("no matching permitted call");
+      expect((await f.send(f.id)).content).toEqual([
+        expect.objectContaining({
+          text: expect.stringMatching(
+            /recruiter_approved.*submitted card answer.*One week in eight/,
+          ),
+        }),
+        { type: "text", text: "mailbox id" },
+      ]);
+      await expect(f.send(f.id)).rejects.toThrow("no matching permitted call");
+      expect(f.runApproved).toHaveBeenCalledExactlyOnceWith("approved-effect");
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("permits an original approval through the CLI permission callback on automatic resume", async () => {
+    const f = await fixture({
+      toolCallId: "toolu_original",
+      effectId: "old-card",
+      approved: true,
+    });
+    try {
+      expect(
+        await f.endpoint.resumePermission(
+          "mcp__recruiting__send_mail",
+          { body: "draft" },
+          "another-call",
+          "native-session",
+          f.run.signal,
+        ),
+      ).toBeUndefined();
+      const permission = await f.endpoint.resumePermission(
+        "mcp__recruiting__send_mail",
+        { body: "draft" },
+        f.id,
+        "native-session",
+        f.run.signal,
+      );
+      expect(permission?.behavior).toBe("allow");
+      await f.send(f.id);
+      expect(f.runApproved).toHaveBeenCalledExactlyOnceWith("old-card");
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  // Rounds AQ-BF: a role that waited on its question stalled its own search; a held-open
+  // question posts its card and the step goes on.
+  it("lets a held-open question card continue the step instead of pausing it", async () => {
+    const f = await fixture();
+    try {
+      const posted = "The card is posted and stays open until the user answers.";
+      f.execute.mockResolvedValueOnce({
+        content: [{ type: "text", text: posted }],
+        details: { heldOpen: true },
+      } as never);
+      const tool_input = { question: "Count only confirmed?", options: ["Yes", "No"], keepWorking: true };
+      expect(await f.before("held", { tool_name: "mcp__recruiting__ask_user", tool_input }))
+        .toMatchObject({ permissionDecision: "allow" });
+      const reply = await f.client.callTool({
+        name: "ask_user", arguments: tool_input, _meta: { "claudecode/toolUseId": "held" },
+      });
+      expect(reply.content).toEqual([expect.objectContaining({ text: posted })]);
+      expect(f.pauseApproval).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("delivers an independent recruiter request in chat while a clarification is open", async () => {
+    const words = "Show me the original for the other candidate.";
+    const f = await fixture({ toolCallId: "toolu_original", typed: true, text: words });
+    try {
+      await f.before(f.id, { tool_name: "mcp__recruiting__ask_user", tool_input: { question: "Which date?" } });
+      const reply = await f.client.callTool({
+        name: "ask_user", arguments: { question: "Which date?" }, _meta: { "claudecode/toolUseId": f.id },
+      });
+      expect(f.run.recordRecruiterDecision).toHaveBeenCalledOnce();
+      // The words reach the model as the recruiter's own message, never inside a tool result
+      // (stage 12-13: Kruit refused a typed interview request it read in a connection result).
+      expect(JSON.parse((reply.content as { text: string }[])[0]!.text)).toEqual({
+        source: "recruiter_chat", toolCallId: f.id, cardStatus: "replied_in_chat",
+      });
+      expect(f.runApproved).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("binds a final answer to its original clarification when another candidate has pending work", async () => {
+    const question = "Change the paused contact decision for Adam on Infrastructure?";
+    const answer = "Leave it stopped. Send nothing.";
+    const f = await fixture({ toolCallId: "toolu_original", text: answer });
+    try {
+      await f.before(f.id, { tool_name: "mcp__recruiting__ask_user", tool_input: { question } });
+      const reply = await f.client.callTool({
+        name: "ask_user", arguments: { question }, _meta: { "claudecode/toolUseId": f.id },
+      });
+      expect(JSON.parse((reply.content as { text: string }[])[0]!.text)).toMatchObject({
+        source: "recruiter_card", cardStatus: "answered", toolCallId: f.id, question, answer,
+      });
+      expect(f.runApproved).not.toHaveBeenCalled();
+    } finally { await f.client.close(); }
+  });
+
+  it("returns the closed card's own decision on cancel without dispatching", async () => {
+    const f = await fixture({
+      toolCallId: "toolu_original", effectId: "declined-effect", approved: false, text: "Cancel",
+    });
+    try {
+      await f.before(f.id);
+      const result = await f.send(f.id);
+      expect(result.content).toEqual([{ type: "text", text: expect.any(String) }]);
+      expect(JSON.parse((result.content as { text: string }[])[0]!.text)).toEqual({
+        source: "recruiter_card", decision: "recruiter_declined", effectId: "declined-effect",
+        cardStatus: "closed", toolCallId: f.id, dispatched: false, recruiterMessage: "Cancel",
+      });
+      expect(f.runApproved).not.toHaveBeenCalled();
+      expect(f.execute).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("carries a denied card's exact edit back to the model", async () => {
+    const f = await fixture({
+      toolCallId: "toolu_original",
+      effectId: "declined-effect",
+      typed: true,
+      messageId: "msg_typed",
+      approved: false,
+      text: "Change the time to Friday.",
+    });
+    try {
+      expect(await f.before(f.id)).toMatchObject({
+        permissionDecision: "allow",
+      });
+      const result = await f.send(f.id);
+      expect(result.isError).toBeFalsy();
+      expect((result.content as { text: string }[])[0]!.text).not.toContain("Change the time to Friday.");
+      // The ids confirmed_by names when the recruiter's words were the go-ahead.
+      expect(JSON.parse((result.content as { text: string }[])[0]!.text)).toMatchObject({
+        effectId: "declined-effect", recruiterMessageId: "msg_typed",
+      });
+      expect(f.run.recordRecruiterDecision).toHaveBeenCalledOnce();
+      expect(f.run.ended).toHaveBeenCalledWith(
+        "send_mail",
+        f.id,
+        expect.objectContaining({
+          content: [
+            expect.objectContaining({
+              text: expect.stringContaining('"source":"recruiter_chat"'),
+            }),
+          ],
+        }),
+        false,
+      );
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.runApproved).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+});
+
+it("prepares Kruit for a requested account audit without reading other roles in the requesting session", async () => {
+  const f = await fixture();
+  try {
+    const args = { scope: "account", recipient: "admin1@example.test" };
+    const name = "read_send_receipts";
+    await f.before(f.id, { tool_name: "mcp__recruiting__" + name, tool_input: args });
+    const result = await f.client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": f.id } });
+    expect(result.content).toEqual([{ type: "text", text: expect.stringContaining('"status":"requires_account_conversation"') }]);
+    expect(JSON.parse((result.content as { text: string }[])[0]!.text)).toMatchObject({
+      recipient: args.recipient, ready: true, nextAction: { tool: "SendMessage", to: "kruit" },
+    });
+    expect(f.execute).not.toHaveBeenCalled();
+  } finally {
+    await f.client.close();
+  }
+});
+
+describe("listenClaudeTools", () => {
+  it("lets a tool call run past the CLI's default HTTP wait", async () => {
+    // Stage 12-17: a contact lookup still polling its provider was cut at 60 s ("The operation
+    // timed out.") and finished unseen 20 s later; the lookup itself waits up to 240 s.
+    const { createSdkMcpServer } = await import("@anthropic-ai/claude-agent-sdk");
+    const { listenClaudeTools } = await import("./claude-tool-server.js");
+    const endpoint = await listenClaudeTools(createSdkMcpServer({ name: "t" }));
+    try {
+      expect(endpoint.config.timeout).toBeGreaterThanOrEqual(5 * 60_000);
+    } finally {
+      await endpoint.close();
+    }
+  });
+});
+
+describe("listenClaudeTools reconnects", () => {
+  it("serves a client that connects again after an earlier one", async () => {
+    // Stage 12-17: a role's later CLI process connected to the same endpoint and was refused
+    // ("Server already initialized"), so every recruiting tool was gone for the rest of the run.
+    const { createSdkMcpServer } = await import("@anthropic-ai/claude-agent-sdk");
+    const { StreamableHTTPClientTransport } = await import(
+      "@modelcontextprotocol/sdk/client/streamableHttp.js"
+    );
+    const { listenClaudeTools } = await import("./claude-tool-server.js");
+    const endpoint = await listenClaudeTools(createSdkMcpServer({ name: "t" }));
+    const connect = async () => {
+      const client = new Client({ name: "cli", version: "1" });
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(endpoint.config.url), {
+          requestInit: { headers: endpoint.config.headers },
+        }),
+      );
+      return client;
+    };
+    try {
+      const first = await connect();
+      await first.ping();
+      const second = await connect();
+      await expect(second.ping()).resolves.toBeDefined();
+      await Promise.all([first.close(), second.close()]);
+    } finally {
+      await endpoint.close();
+    }
+  });
+});
+
+describe("namedNotFound", () => {
+  it("names the tool, operation and ids of a bare not-found refusal, and leaves others as they are", async () => {
+    const bare = namedNotFound("recruiting_notes", { operation: "list", candidateKey: "linkedin:/in/x", text: "hi" }, async () => {
+      throw new Error("Resource not found This is not an outage.");
+    });
+    await expect(bare).rejects.toThrow(
+      'Not found: recruiting_notes list named candidateKey "linkedin:/in/x"',
+    );
+    const named = namedNotFound("send_email", {}, async () => {
+      throw new Error("Nothing was sent: no recipients.");
+    });
+    await expect(named).rejects.toThrow("Nothing was sent: no recipients.");
+  });
+});

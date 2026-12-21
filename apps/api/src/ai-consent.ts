@@ -14,7 +14,7 @@ import {
   findDefaultVoiceCredential,
   findModelCredential,
 } from "@rakazo/db";
-import type { RouterDeps } from "./router.js";
+import type { RouterDeps } from "./router-deps.js";
 import { isRecruitingThreadTarget, resolveThreadTarget } from "./thread-target.js";
 
 export async function aiConsentStatus(

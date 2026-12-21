@@ -4,16 +4,16 @@ import { Button } from "@rakazo/ui-web";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { bootstrapI18n, i18n } from "../../src/lib/i18n";
-import { applyUiAppearance } from "../../src/lib/ui-appearance";
-import { ResizableSidePanel } from "../../src/pages/ResizableSidePanel";
-import { RecruitingDetailPanel } from "../../src/pages/recruiting/DetailPanel";
-import { useRecruitingDetailController } from "../../src/pages/recruiting/detail";
-import type { EmailConversationItem } from "../../src/pages/recruiting/EmailConversation";
-import { EmailConversation } from "../../src/pages/recruiting/EmailConversation";
-import { InterviewCalendar } from "../../src/pages/recruiting/InterviewCalendar";
-import type { InterviewCalendarEvent } from "../../src/pages/recruiting/interviewCalendar";
-import { SequenceOverview } from "../../src/pages/recruiting/SequenceOverview";
+import { bootstrapI18n, i18n } from "../../src/shared/i18n";
+import { applyUiAppearance } from "../../src/shared/ui-appearance";
+import { ResizableSidePanel } from "../../src/features/chat/ResizableSidePanel";
+import { RecruitingDetailPanel } from "../../src/features/recruiting/DetailPanel";
+import { useRecruitingDetailController } from "../../src/features/recruiting/detail";
+import type { EmailConversationItem } from "../../src/features/recruiting/EmailConversation";
+import { EmailConversation } from "../../src/features/recruiting/EmailConversation";
+import { InterviewCalendar } from "../../src/features/recruiting/InterviewCalendar";
+import type { InterviewCalendarEvent } from "../../src/features/recruiting/interviewCalendarModel";
+import { SequenceOverview } from "../../src/features/recruiting/SequenceOverview";
 import "../../src/styles.css";
 
 // Isolated presentation checks, not a replica of app routing or business acceptance.

@@ -17,6 +17,19 @@ export type JourneyFrame = {
       }[];
 };
 
+/**
+ * The end-of-turn reply `claude-reply-choice.ts` reads from a StructuredOutput call:
+ * message, choices, answered, superseded.
+ */
+export function structuredReply(message: string): JourneyBlock {
+  return {
+    type: "tool_use",
+    id: `toolu_reply_${randomUUID()}`,
+    name: "StructuredOutput",
+    input: { message, choices: [], answered: [], superseded: [] },
+  };
+}
+
 /** A loopback Anthropic Messages response. Claude's regular SDK owns input and tool dispatch. */
 export function journeyModelResponse(model: string, stream: boolean, reply: JourneyBlock | JourneyBlock[]) {
   const blocks = Array.isArray(reply) ? reply : [reply];

@@ -272,7 +272,7 @@ An earlier sandboxed attempt was deliberately stopped after a loopback listener 
 
 A failed preferred and English optional catalog previously activated empty English, replacing a usable Chinese startup view with untranslated message IDs. Preserve the last activated catalog and keep the unopened optional feature blocked; first-bootstrap fallback remains unchanged. A later successful load can still open the feature, and failed locale changes preserve already translated mounted features.
 
-Validation: `pnpm exec vitest run apps/web/src/lib/i18n-features.test.ts apps/web/src/lib/i18n-activate.test.ts apps/web/src/lib/i18n-startup.test.ts apps/web/src/lib/i18n-catalog.test.ts apps/web/src/lib/ui-locale.test.ts` passed **36 tests / 5 files, 1.84s**. `pnpm --filter @rakazo/web check`, `pnpm --filter @rakazo/web build` (2.56s) and `git diff --check` passed. This is failure-path correctness, not a new route-size or deployed LCP measurement; those acceptance gaps remain open.
+Validation: `pnpm exec vitest run apps/web/src/shared/i18n-features.test.ts apps/web/src/shared/i18n-activate.test.ts apps/web/src/lib/i18n-startup.test.ts apps/web/src/shared/i18n-catalog.test.ts apps/web/src/shared/ui-locale.test.ts` passed **36 tests / 5 files, 1.84s**. `pnpm --filter @rakazo/web check`, `pnpm --filter @rakazo/web build` (2.56s) and `git diff --check` passed. This is failure-path correctness, not a new route-size or deployed LCP measurement; those acceptance gaps remain open.
 
 ## Final bounded A2/F1/D1 integration
 

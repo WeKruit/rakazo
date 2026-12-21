@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createApp } from "../../apps/api/src/app.ts";
-import { startEmulators } from "../../apps/sdk-proto/src/emulators.ts";
+import { startEmulators } from "./local-emulators.ts";
 import { ComposioEmulator, instantlyPushToken } from "../../packages/adapters/src/index.ts";
 import { FakeWebProvider } from "../../packages/adapters/src/web/fake-web.ts";
 import {

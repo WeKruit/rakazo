@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   persistLivePluginConnections,
   selectRunConnections,
-} from "./agent-session/session-tools.js";
+} from "@rakazo/agent/runtime/session-tools";
 import { mergeConnectedPlugins } from "./composio-connector.js";
 
 describe("run connection selection", () => {

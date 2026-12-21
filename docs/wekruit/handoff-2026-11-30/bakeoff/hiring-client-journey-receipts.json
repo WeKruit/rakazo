@@ -1998,7 +1998,7 @@
         "packages/adapters/src/agent-session/tools/recruiting/feedback.ts": "3b021d8165f0ef7ec26e7857d8082613ffed2f52c8186ae13170782f5d661aac",
         "packages/adapters/src/recruiting-agent-run-wait.ts": "54322f8dcc576b093c14a4510cac6465fa927d3aa9349f11911f7d6923357050",
         "packages/adapters/src/agent-session/tools/recruiting/research.ts": "b42585345b1c6addbbcb31069b130f7d1ece185038c470c30aaa6d47068072cb",
-        "apps/web/src/pages/recruiting/CandidateDirectory.tsx": "4e5e7bc1608276219ec3c2cba7d606bee146661a33cbee4d0d82cff58b3eeb09"
+        "apps/web/src/features/recruiting/CandidateDirectory.tsx": "4e5e7bc1608276219ec3c2cba7d606bee146661a33cbee4d0d82cff58b3eeb09"
       },
       "passed": true,
       "stages": [

@@ -1,6 +1,6 @@
 import type { RecruitingCriterion, RecruitingCriterionExpression } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { roleRequestProgress } from "@rakazo/db";
+import { roleRequestProgress } from "@rakazo/domain/search";
 
 /**
  * What the recruiter asked for on a role, as the agent saved it: the role's requirement memory.

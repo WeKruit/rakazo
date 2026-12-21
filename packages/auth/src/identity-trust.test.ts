@@ -1,5 +1,5 @@
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
-import { bootstrapUserSpace } from "@rakazo/db";
+import { bootstrapUserSpace } from "@rakazo/domain/accounts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth } from "./index.js";
 import { fakeSignupWaitlist } from "./waitlist.test-support.js";

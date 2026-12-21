@@ -1,4 +1,4 @@
-import { getRecruitingWorkspaceCrmTarget } from "@rakazo/db";
+import { getRecruitingWorkspaceCrmTarget } from "@rakazo/domain/roles";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentCrmScopedArgs, McpConnector, scopedInstantlyCampaign } from "./mcp-connector.js";
 

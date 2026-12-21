@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { reviewRecruitingCase, runRecruitingCase } from "./managed_recruiting_case.mjs";
 
-const playerRequire = createRequire(new URL("../../apps/sdk-proto/package.json", import.meta.url));
+const playerRequire = createRequire(new URL("../../packages/adapters/package.json", import.meta.url));
 const sdkRequire = createRequire(playerRequire.resolve("@anthropic-ai/claude-agent-sdk"));
 const { default: Anthropic } = await import(pathToFileURL(sdkRequire.resolve("@anthropic-ai/sdk")));
 const model = "claude-sonnet-5-5";

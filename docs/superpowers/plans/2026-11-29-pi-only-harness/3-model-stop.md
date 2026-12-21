@@ -107,7 +107,7 @@ Rows already in other audits are not repeated: hand-off row 8 (stop across child
 - Harness mechanism: Pi effect gate and `drive/tools.js` interruption marker; Claude SDK `interrupt()` ("messages … still reach Claude"); Workloop 2.5/2.9.
 - Deletes: `untilStopped`'s reject path, the `parked` flag, and the optimistic clear in `useShellAgentActions.ts`. The dead exports `STEERING_ACK` and `EARLIER_STEERING` (`executor.ts:1060-1064`) go with it.
 - Risk: a send tool must treat abort before its provider call as "not sent" and after it as "unknown". Check each send connector. Do not cut an accepted Instantly or Gmail call. The stop entry needs one eval (P21).
-- Files: `agent-session/session-tools.ts`, `agent-session/session-host.ts`, `agent-session/run-turns.ts`, `executor.ts` (only the `openRunTurn` signal lines 1630–1640; class 1 of the duplicates audit edits the same function, so coordinate), `pi-runtime.ts` (`untilStopped`), `apps/web/src/pages/shell/useShellAgentActions.ts`, `apps/api/src/thread-target.ts` (sandbox teardown for owned runs).
+- Files: `agent-session/session-tools.ts`, `agent-session/session-host.ts`, `agent-session/run-turns.ts`, `executor.ts` (only the `openRunTurn` signal lines 1630–1640; class 1 of the duplicates audit edits the same function, so coordinate), `pi-runtime.ts` (`untilStopped`), `apps/web/src/features/chat/useShellAgentActions.ts`, `apps/api/src/thread-target.ts` (sandbox teardown for owned runs).
 
 ## Kept on purpose
 - Only outside sends keep a confirmation (P17). A Stop does not undo an approved send that has already been accepted. Row 12 changes only what the model is told.

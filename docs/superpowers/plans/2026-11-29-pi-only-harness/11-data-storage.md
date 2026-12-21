@@ -63,7 +63,7 @@
 | D13 | 两个长期记忆库 | `/memories` 存在 `memory_documents`。旧的语义记忆服务（Supermemory/Serenity，配置在 `space_memory_configs`）只剩只读的 `recall_memory`（builtin-tools.ts:956-967，"nothing new is saved to it"），而清空对话时还会调 `purgeHistory`（router.ts:2954-2990），配合 `threads.historyCompaction*` 三列（schema:613-615）。 | Anthropic memory tool 和 Claude Code 只有一个文件目录；Workloop §3.6 也只有一个 room 记忆库。 | F | 已核实；有没有空间还在用需要查 staging：`SELECT count(*) FROM space_memory_configs` |
 | D14 | 已经没人写的列和表（P10 遗留） | `memory_documents.data`（schema:1138，原本给 tool-fixes 用，tool-fixes 已删，commit 现在一律写 DbNull）；`runs.checkinReplyIds`（schema:878，已移到 `session_inputs.payload`，recruiting-checkin.ts:358/480）；`message_thinking`（`saveRunThinking` 没有调用者，只有一次性的 seed 在读，session-seed.ts:97）；`agent_homes`（读写都为 0，已被 `computers.homeRevision` 取代）；`browser_profiles`（只在 repos.ts:198 创建，没有读取方）；`recruiting_research_tasks/actions`（只有读，没有写，recruiting.ts:1546/3044/3934/4339）；`recruiting_assessments`（读写都为 0）；`recruiting_calibration_rounds.status/version/statusAt`（注释写着永远是 "shown"，只有 create 时写，schema:1786-1792）。 | Pi 和 Workloop 都没有这些；P10：不留残余。 | F | 已核实（grep 了所有非测试的 .ts 文件）；表里有没有存量需要查 staging（见第七节） |
 | D15 | 进程内缓存和锁 | `judgingRoles`（见上）；`calendarCache`（recruiting-live-correspondence.ts:59，按进程的 TTL 缓存，会在每次使用前后做权限检查）；`appendTails`（events.ts:61，注释写明数据库行锁才是跨进程的权威）；`createRunHistoryCache`（db/messages.ts:192，为旧的运行路径常驻历史，重复机制第 1 类）。 | Workloop：缓存和锁放在 Redis，单写者靠租约。Pi：一个 lane 只有一个 owner。 | G | 已核实；只有 `judgingRoles` 和 `createRunHistoryCache` 会产生行为问题（重复评审一个人 / 旧路径），另外两个是有上限的优化，可以留 |
-| D16 | 首页快照存在服务器端 | `recruiting_overview_snapshots`（schema:2365）把上次的首页存在数据库里，下次先显示它，再用实时读取替换。另外 web 端本来就有 TanStack Query 缓存（apps/web/src/lib/recruiting-read-cache.ts）。 | Workloop §3.2：客户端用 IndexedDB 秒开，然后补增量。这是客户端缓存，不需要服务器表。 | G | 已核实 |
+| D16 | 首页快照存在服务器端 | `recruiting_overview_snapshots`（schema:2365）把上次的首页存在数据库里，下次先显示它，再用实时读取替换。另外 web 端本来就有 TanStack Query 缓存（apps/web/src/shared/recruiting-read-cache.ts）。 | Workloop §3.2：客户端用 IndexedDB 秒开，然后补增量。这是客户端缓存，不需要服务器表。 | G | 已核实 |
 
 共 16 条分歧，全部已核实（D3、D5、D13、D14 另外需要在 staging 上读一下，确认生产环境的实际情况）。
 
@@ -180,7 +180,7 @@
 - 改动：`recruiting_overview_snapshots` 改成 TanStack Query 的持久化缓存（IndexedDB），然后删除这张表和 `db/recruiting-inbox.ts` 中对应的部分。`judgingRoles` 跟着类 E 处理。`createRunHistoryCache` 跟着重复机制第 1 类处理。
 - 采用的机制：Workloop §3.2 的客户端 IndexedDB；TanStack Query persistQueryClient。
 - 风险：低。
-- 涉及文件：`apps/web/src/lib/recruiting-read-cache.ts`、`db/src/recruiting-inbox.ts`、schema。
+- 涉及文件：`apps/web/src/shared/recruiting-read-cache.ts`、`db/src/recruiting-inbox.ts`、schema。
 
 ## 六、有意保留的（维护者决定优先于 harness）
 

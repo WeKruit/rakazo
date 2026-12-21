@@ -74,7 +74,7 @@ pnpm exec vitest run packages/contracts
 pnpm exec vitest run packages/core/src
 pnpm exec vitest run packages/core/src/node/terminal-server.test.ts
 pnpm exec vitest run apps/web/src
-pnpm exec vitest run apps/web/src/pages/Shell.test.tsx -t 'shows a sent message at once'
+pnpm exec vitest run apps/web/src/features/chat/Shell.test.tsx -t 'shows a sent message at once'
 pnpm --filter @rakazo/web exec vite preview --host 127.0.0.1 --port 5202
 PLAYWRIGHT_BASE_URL=http://127.0.0.1:5202 pnpm --filter @rakazo/web exec playwright test e2e/recruiting-app-routes.spec.ts e2e/recruiting-lingui.spec.ts e2e/recruiting-contacts-cold.spec.ts --workers=1 --output=/tmp/d1-accepted-production-browser
 WEB_PORT=5203 pnpm --filter @rakazo/web exec playwright test e2e/deferred-popup.spec.ts --workers=1 --output=/tmp/d1-accepted-popup

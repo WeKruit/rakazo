@@ -19,7 +19,7 @@ test.beforeAll(async () => {
   const baseline = baselineRef
     ? execFileSync(
         "git",
-        ["show", `${baselineRef}:apps/web/src/pages/recruiting/CandidateDirectory.tsx`],
+        ["show", `${baselineRef}:apps/web/src/features/recruiting/CandidateDirectory.tsx`],
         { cwd: root, encoding: "utf8" },
       )
     : null;

@@ -9,7 +9,9 @@ import type {
 import { CandidateEmailLookupInputSchema } from "@rakazo/contracts";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { accountSpend, getRecruitingWorkspaceRoleId, IsolationError } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db"
+import { accountSpend } from "@rakazo/domain/billing"
+import { getRecruitingWorkspaceRoleId } from "@rakazo/domain/roles";
 import { FULLENRICH_MCP } from "../../platform-mcp-credential.js";
 import type { RecruitingThreadTarget } from "../../recruiting-reads.js";
 import type { FindEmailsResult } from "./contact-lookup.js";

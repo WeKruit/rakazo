@@ -1,0 +1,25 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "ignore": [
+    "packages/db/src/generated/**",
+    "apps/mobile/modules/**",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.postgres.test.ts"
+  ],
+  "ignoreDependencies": ["@rakazo/.*"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.{mjs,ts}", "infra/acceptance/*.{mjs,ts}"],
+      "project": ["scripts/**/*.{mjs,ts}", "infra/**/*.{mjs,ts}"]
+    },
+    "apps/*": {
+      "entry": ["src/index.ts", "src/main.tsx", "src/app.ts", "src/worker.ts"],
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "packages/*": {
+      "entry": ["src/index.ts", "tools/registry.ts"],
+      "project": ["src/**/*.ts", "tools/**/*.ts", "*.ts"]
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import type { TextEmbedder } from "@rakazo/db";
+import type { TextEmbedder } from "@rakazo/domain/conversations";
 import { resolveDeploymentModel } from "./deployment-model.js";
 
 /**

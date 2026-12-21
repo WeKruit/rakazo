@@ -75,7 +75,7 @@ The local browser test intercepts a synthetic `media.licdn.com`-shaped URL and p
 Final focused command from the repository root:
 
 ```sh
-node_modules/.bin/vitest run packages/core/src/recruiting-candidates.test.ts packages/adapters/src/recruiting-research.test.ts packages/contracts/src/recruiting.test.ts apps/web/src/pages/recruiting/profileHistory.test.ts apps/web/src/pages/recruiting/ProfileTimeline.test.tsx apps/web/src/pages/recruiting/DetailPanel.test.tsx apps/web/src/pages/recruiting/tabs.test.tsx apps/web/src/pages/recruiting/profileAssets.test.ts apps/web/src/pages/recruiting/CandidateDirectory.test.tsx apps/web/src/pages/recruiting/profile.test.ts apps/web/src/pages/recruiting/profileTimeline.test.ts --maxWorkers=2
+node_modules/.bin/vitest run packages/core/src/recruiting-candidates.test.ts packages/adapters/src/recruiting-research.test.ts packages/contracts/src/recruiting.test.ts apps/web/src/features/recruiting/profileHistory.test.ts apps/web/src/features/recruiting/ProfileTimeline.test.tsx apps/web/src/features/recruiting/DetailPanel.test.tsx apps/web/src/features/recruiting/tabs.test.tsx apps/web/src/features/recruiting/profileAssets.test.ts apps/web/src/features/recruiting/CandidateDirectory.test.tsx apps/web/src/features/recruiting/profile.test.ts apps/web/src/pages/recruiting/profileTimeline.test.ts --maxWorkers=2
 ```
 
 Result: **274/274 passed across 11 files**, 17.67 seconds. `tsc --noEmit` passed for web, core and API. `NODE_ENV=production node_modules/.bin/vite build` from web passed in 12.13 seconds; existing large-chunk warning remains. Biome checked all 15 changed TypeScript files successfully. `git diff --check` passed.

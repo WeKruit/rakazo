@@ -3,7 +3,7 @@ import type { RecruitingSourceRef } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { receiptQuery, receiptScope } from "../../testing/receipt-query.js";
 import { readPublicProfiles, readStatedFacts, withPublicProfiles } from "../candidates/profile-contents.js";
-import { callPeopleSearchRun } from "./people-search-runs.js";
+import { callPeopleSearchRun } from "@rakazo/providers/exa";
 import {
   AGENT_RUN_PEOPLE_SCHEMA,
   bestLookedUpEmail,

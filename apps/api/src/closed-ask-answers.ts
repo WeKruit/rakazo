@@ -1,7 +1,7 @@
 import type { AskAnswer } from "@rakazo/contracts";
 import { closedAskClientNonce } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { findClosedAskAnswer, recordClosedAskAnswer } from "@rakazo/db";
+import { findClosedAskAnswer, recordClosedAskAnswer } from "@rakazo/domain/conversations";
 
 export type ClosedAskPress = { runId: string; messageId: string; answer: AskAnswer };
 

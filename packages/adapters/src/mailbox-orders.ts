@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@rakazo/db";
-import { MAILBOXES_PER_PACK } from "@rakazo/db";
+import { MAILBOXES_PER_PACK } from "@rakazo/domain/accounts";
 import { getLogger } from "@rakazo/logging";
 import type { InstantlyRest } from "./instantly-native-writes.js";
 

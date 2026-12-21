@@ -33,25 +33,14 @@ import {
   takesPersonMessages,
 } from "@rakazo/core";
 import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-quote";
-import type { PrismaClient, QueuedMessageChange, ThreadEvents } from "@rakazo/db";
-import {
-  appendEventInTransaction,
-  conversationWork,
-  createGroupRepos,
-  createRepos,
-  createThreadMessageInTransaction,
-  IsolationError,
-  loadQueuedMessageIds,
-  lockOwnedGroup,
-  Prisma,
-  QueuedMessageError,
-  queueUserMessageFlag,
-  recordMessageFeedback,
-  seesOperatorSpend,
-  submitConversationInput,
-  touchGroupUpdatedAt,
-  updateQueuedMessage,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { QueuedMessageChange } from "@rakazo/domain/jobs"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { conversationWork, createThreadMessageInTransaction, IsolationError, Prisma, recordMessageFeedback } from "@rakazo/db"
+import { appendEventInTransaction, createGroupRepos, lockOwnedGroup, queueUserMessageFlag, submitConversationInput, touchGroupUpdatedAt } from "@rakazo/domain/conversations"
+import { createRepos } from "@rakazo/domain/accounts"
+import { loadQueuedMessageIds, QueuedMessageError, updateQueuedMessage } from "@rakazo/domain/jobs"
+import { seesOperatorSpend } from "@rakazo/domain/billing";
 import { getLogger } from "@rakazo/logging";
 import {
   buildSendPrompt,

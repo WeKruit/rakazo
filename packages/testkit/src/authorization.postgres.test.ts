@@ -8,14 +8,8 @@ import {
   loadPushToken,
 } from "@rakazo/adapters";
 import type { appContract, Space, SpaceNavigation } from "@rakazo/contracts";
-import {
-  claimEmptySpaceDeletionForMember,
-  createThreadMessage,
-  deleteEmptySpaceForMember,
-  pushSessionExpiresAt,
-  releaseSpaceDeletionClaim,
-  renewSpaceDeletionClaim,
-} from "@rakazo/db";
+import { createThreadMessage, pushSessionExpiresAt } from "@rakazo/db"
+import { claimEmptySpaceDeletionForMember, deleteEmptySpaceForMember, releaseSpaceDeletionClaim, renewSpaceDeletionClaim } from "@rakazo/domain/conversations";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { createApp } from "../../../apps/api/src/app.ts";
 import type { BotIntroHarness } from "./bot-intro.js";

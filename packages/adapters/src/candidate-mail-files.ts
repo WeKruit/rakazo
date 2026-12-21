@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, userConnectionAt } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { IsolationError } from "@rakazo/db";
-import type { RecruitingToolDeps, RecruitingTurn } from "./agent-session/tools/recruiting/turn.js";
+import type { RecruitingToolDeps, RecruitingTurn } from "@rakazo/agent/tools/recruiting/turn";
 import { materialMail } from "./candidate-mail-materials.js";
 import { saveEmailAttachments } from "./email-attachments.js";
 import { GMAIL_RECEIVED_FILES } from "./gmail-received-files.js";

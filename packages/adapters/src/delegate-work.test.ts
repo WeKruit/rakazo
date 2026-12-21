@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { coordinationTools } from "./agent-session/tools/coordination/index.js";
-import { createRunOperations } from "./agent-session/tools/operation.js";
+import { coordinationTools } from "@rakazo/agent/tools/coordination/index";
+import { createRunOperations } from "@rakazo/agent/tools/operation";
 import { builtinAgentTools } from "./builtin-tools.js";
 import { giveJob } from "./child-jobs.js";
 import type { DelegateWorkContext } from "./delegate-work.js";

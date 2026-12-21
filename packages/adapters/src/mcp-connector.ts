@@ -33,23 +33,17 @@ import {
   recruitingBotKey,
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
-import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  bindRecruitingSchedulingOperation,
-  getRecruitingWorkspaceCrmTarget,
-  googleEventMatches,
-  IsolationError,
-  loadVerifiedRecruitingSchedulingPlan,
-  RecruitingDiscoveryDeferred,
-  RecruitingSearchProviderRefusal,
-  recruitingGlobalGroupId,
-  releaseRefusedRecruitingSearch,
-  rememberRecruitingSequenceObservation,
-} from "@rakazo/db";
+import type { McpServer, PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { IsolationError } from "@rakazo/db"
+import { bindRecruitingSchedulingOperation, googleEventMatches, loadVerifiedRecruitingSchedulingPlan } from "@rakazo/domain/interviews"
+import { getRecruitingWorkspaceCrmTarget, recruitingGlobalGroupId } from "@rakazo/domain/roles"
+import { RecruitingDiscoveryDeferred, RecruitingSearchProviderRefusal, releaseRefusedRecruitingSearch } from "@rakazo/domain/search"
+import { rememberRecruitingSequenceObservation } from "@rakazo/domain/outreach";
 import { getLogger, noteProviderCall } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
-import { appendToolCompletionAudit } from "./agent-session/run-projection.js";
+import { appendToolCompletionAudit } from "@rakazo/agent/runtime/run-projection";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { matchingCandidateMailRoles, roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { readBoundedText } from "./connector-http.js";
@@ -133,7 +127,7 @@ import {
   PeopleSearchConnectError,
   PeopleSearchReadDeferred,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
-} from "./recruiting/search/people-search-runs.js";
+} from "@rakazo/providers/exa";
 import { credentialDigest } from "./secrets/credential-digest.js";
 
 export {
@@ -748,7 +742,7 @@ function directSet(tools: readonly ConnectorTool[]): Set<ConnectorTool> {
   return direct;
 }
 
-export { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./recruiting/search/people-search-runs.js";
+export { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 
 /** The platform people searches that only read; a retry costs a search, never a duplicate effect. */
 function peopleSearchRead(

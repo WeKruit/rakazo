@@ -4,8 +4,8 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { messages } from "../../src/locales/en/messages.po";
 import { messages as startup } from "../../src/locales/en/startup.po";
-import { CandidateDirectory } from "../../src/pages/recruiting/CandidateDirectory";
-import type { RoleCandidate } from "../../src/pages/recruiting/useRoleCandidates";
+import { CandidateDirectory } from "../../src/features/recruiting/CandidateDirectory";
+import type { RoleCandidate } from "../../src/features/recruiting/useRoleCandidates";
 import "../../src/styles.css";
 
 // The app splits its English catalog; the table's own labels live in the startup part.

@@ -17,7 +17,7 @@ let gzipBytes = 0;
 test.beforeAll(async () => {
   output = await mkdtemp(path.join(tmpdir(), "rakazo-candidate-browser-"));
   const baseline = baselineRef
-    ? execFileSync("git", ["show", `${baselineRef}:apps/web/src/pages/shell/Transcript.tsx`], {
+    ? execFileSync("git", ["show", `${baselineRef}:apps/web/src/features/chat/Transcript.tsx`], {
         cwd: root,
         encoding: "utf8",
       })

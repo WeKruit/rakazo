@@ -8,7 +8,7 @@
 
 ## 先复用已经存在的实现
 
-主线已有 [PersonAvatar / ProfileImage](https://github.com/WeKruit/rakazo/blob/55fadc80c7c6105dfd2e10fdfe7c76ac29f0d17d/apps/web/src/pages/recruiting/ProfileImage.tsx)、[CompanyLogo](https://github.com/WeKruit/rakazo/blob/55fadc80c7c6105dfd2e10fdfe7c76ac29f0d17d/apps/web/src/pages/recruiting/CompanyLogo.tsx)、[profileAssets 字段提取](https://github.com/WeKruit/rakazo/blob/55fadc80c7c6105dfd2e10fdfe7c76ac29f0d17d/apps/web/src/pages/recruiting/profileAssets.ts)、[CandidateDirectory](https://github.com/WeKruit/rakazo/blob/55fadc80c7c6105dfd2e10fdfe7c76ac29f0d17d/apps/web/src/pages/recruiting/CandidateDirectory.tsx)。已有公司网站/logo批量查询与 `OrganizationLogo` 缓存；不得再写第二套头像、logo组件或组织查询服务。
+主线已有 [PersonAvatar / ProfileImage](https://github.com/WeKruit/rakazo/blob/55fadc80c7c6105dfd2e10fdfe7c76ac29f0d17d/apps/web/src/features/recruiting/ProfileImage.tsx)、[CompanyLogo](https://github.com/WeKruit/rakazo/blob/55fadc80c7c6105dfd2e10fdfe7c76ac29f0d17d/apps/web/src/features/recruiting/CompanyLogo.tsx)、[profileAssets 字段提取](https://github.com/WeKruit/rakazo/blob/55fadc80c7c6105dfd2e10fdfe7c76ac29f0d17d/apps/web/src/features/recruiting/profileAssets.ts)、[CandidateDirectory](https://github.com/WeKruit/rakazo/blob/55fadc80c7c6105dfd2e10fdfe7c76ac29f0d17d/apps/web/src/features/recruiting/CandidateDirectory.tsx)。已有公司网站/logo批量查询与 `OrganizationLogo` 缓存；不得再写第二套头像、logo组件或组织查询服务。
 
 但本轮打开的 stage 全局 Contacts 首屏只有两张 WeKruit 品牌图片，联系人行是 LinkedIn 文字链接，未渲染候选人头像和公司/学校图标。[当前页面实例（原始证据未公开）](../PRIVATE-EVIDENCE.md)、[截图（原始证据未公开）](../PRIVATE-EVIDENCE.md)。因此“源码已有组件”和“这个页面已显示完整”是两件事；实际接线路径/部署版本仍需核对。
 

@@ -5,7 +5,7 @@ import type {
   MemorySnapshot,
   MemoryStore,
 } from "@rakazo/adapter-kit";
-import { ACCOUNT_PREFERENCES_FILE, ROLE_PREFERENCES_FILE } from "@rakazo/db";
+import { ACCOUNT_PREFERENCES_FILE, ROLE_PREFERENCES_FILE } from "@rakazo/domain/approvals";
 import { memoryDisplayPath } from "./memory-paths.js";
 
 /**

@@ -1,7 +1,8 @@
 import type { AdapterContext, MemoryCommitRequest } from "@rakazo/adapter-kit";
 import { MEMORY_REVISION_CONFLICT_ERROR } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { createDb, createRecruitingRole, readRecruitingFeedbackContext } from "@rakazo/db";
+import { createDb } from "@rakazo/db"
+import { createRecruitingRole, readRecruitingFeedbackContext } from "@rakazo/domain/roles";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MarkdownMemoryStore } from "./index.js";
 

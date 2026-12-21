@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { claimPoolMailboxForSend } from "@rakazo/db";
+import { claimPoolMailboxForSend } from "@rakazo/domain/accounts";
 import type { InstantlyRest } from "./instantly-native-writes.js";
 import {
   adoptAssignedSenders,

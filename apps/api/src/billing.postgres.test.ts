@@ -7,7 +7,9 @@ import {
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { accountPlan, billingAccountForOrganization, createDb } from "@rakazo/db";
+import { createDb } from "@rakazo/db"
+import { accountPlan } from "@rakazo/domain/accounts"
+import { billingAccountForOrganization } from "@rakazo/domain/billing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { BILLING_RETURN_PATH, createBillingService, TRIAL_DAYS } from "./billing.js";
 import { createMailboxBillingService } from "./mailbox-billing.js";

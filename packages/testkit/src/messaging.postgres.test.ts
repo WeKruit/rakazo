@@ -7,7 +7,7 @@ import {
   createEmulatedSendbluePlatform,
   SendBlueEmulator,
 } from "@rakazo/adapters";
-import { formatMessagingLinkCode, issueMessagingLinkCode } from "@rakazo/db";
+import { formatMessagingLinkCode, issueMessagingLinkCode } from "@rakazo/domain/conversations";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { waitForBotIntro } from "./bot-intro.js";
 import { startModelEmulator } from "./model-emulator.js";

@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { journeyModelResponse } from "../../packages/testkit/src/journey-model.ts";
+import { journeyModelResponse, structuredReply } from "../../packages/testkit/src/journey-model.ts";
 import { newHiringBriefProbe } from "./fixtures/new-hiring-brief.mjs";
 import { createPersonalSkillProbe } from "./fixtures/personal-skill-scope.mjs";
 import { createRecruitingInstructionProbe } from "./fixtures/recruiting-instruction-delivery.mjs";
@@ -117,8 +117,19 @@ const server = createServer(async (req, res) => {
     res.writeHead(404);
     return res.end();
   }
+  const replyBlock = (block) =>
+    block?.type === "text" &&
+    ((d.tools ?? []).some((tool) => tool.name === "StructuredOutput") ||
+      d.output_format ||
+      d.output_config?.format)
+      ? structuredReply(block.text)
+      : block;
   if (instructionProbe) {
-    const response = journeyModelResponse(simulatedModel, d.stream, instructionProbe.modelBlock(d));
+    const response = journeyModelResponse(
+      simulatedModel,
+      d.stream,
+      replyBlock(instructionProbe.modelBlock(d)),
+    );
     res.writeHead(response.status, Object.fromEntries(response.headers));
     return res.end(await response.text());
   }
@@ -263,7 +274,7 @@ const server = createServer(async (req, res) => {
   else if (isRole && mode === "duplicate" && !calls.some((c) => c.id === "toolu_duplicate"))
     block = call("toolu_duplicate", "SendMessage", { to, message: "DUPLICATE " + decision });
   else block = textBlock(isRole ? "Decision sent." : "Delegated.");
-  const response = journeyModelResponse(simulatedModel, d.stream, block);
+  const response = journeyModelResponse(simulatedModel, d.stream, replyBlock(block));
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(await response.text());
 });

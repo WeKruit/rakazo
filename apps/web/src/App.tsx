@@ -13,36 +13,36 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Navigate, Outlet, Route, Routes, useSearchParams } from "react-router-dom";
-import { LoadingState } from "./components/ai/primitives";
-import { ErrorBoundary } from "./components/ErrorBoundary";
-import { SubscriptionGate } from "./components/SubscriptionGate";
-import { authClient } from "./lib/auth";
-import { fetchAuthCapabilities } from "./lib/auth-capabilities";
-import { invalidateInitialBootstrap, retainInitialBootstrapForIdentity } from "./lib/bootstrap";
-import { discardCall } from "./lib/call-session";
-import { withFeatureMessages } from "./lib/i18n";
-import { markAfterPaint, markOnce } from "./lib/performance";
-import { getRemoteImagesEnabled, subscribeRemoteImages } from "./lib/remote-images-preference";
-import { rpc, selectedSpaceId, subscribeSpaceSelection } from "./lib/rpc";
+import { LoadingState } from "./shared/components/ai/primitives";
+import { ErrorBoundary } from "./shared/components/ErrorBoundary";
+import { SubscriptionGate } from "./shared/components/SubscriptionGate";
+import { authClient } from "./shared/auth";
+import { fetchAuthCapabilities } from "./shared/auth-capabilities";
+import { invalidateInitialBootstrap, retainInitialBootstrapForIdentity } from "./shared/bootstrap";
+import { discardCall } from "./shared/call-session";
+import { withFeatureMessages } from "./shared/i18n";
+import { markAfterPaint, markOnce } from "./shared/performance";
+import { getRemoteImagesEnabled, subscribeRemoteImages } from "./shared/remote-images-preference";
+import { rpc, selectedSpaceId, subscribeSpaceSelection } from "./shared/rpc";
 import {
   holdUnreachableGate,
   sessionGate,
   sessionRetryDelayMs,
   showSessionUnavailable,
-} from "./lib/session-gate";
-import { completeSsoCallback, SSO_CALLBACK_PATH } from "./lib/sso-flow";
+} from "./shared/session-gate";
+import { completeSsoCallback, SSO_CALLBACK_PATH } from "./shared/sso-flow";
 
-const loadShell = () => import("./pages/Shell");
+const loadShell = () => import("./features/chat/Shell");
 const ShellPage = lazy(() => loadShell().then((module) => ({ default: module.ShellPage })));
 
-const loadAuth = () => import("./pages/Auth");
+const loadAuth = () => import("./features/auth/Auth");
 const AuthPage = lazy(() => loadAuth().then((module) => ({ default: module.AuthPage })));
 const PasswordResetPage = lazy(() =>
   loadAuth().then((module) => ({ default: module.PasswordResetPage })),
 );
 
 const LegalPage = lazy(() =>
-  import("./pages/Legal").then((module) => ({ default: module.LegalPage })),
+  import("./features/auth/Legal").then((module) => ({ default: module.LegalPage })),
 );
 
 const AUTH_PATHS = new Set(["/sign-in", "/sign-up", "/forgot-password", "/reset-password"]);
@@ -65,32 +65,32 @@ export function preloadFirstPage(pathname: string) {
   return true;
 }
 const OnboardingPage = lazy(() =>
-  withFeatureMessages(() => import("./pages/Onboarding")).then((module) => ({
+  withFeatureMessages(() => import("./features/auth/Onboarding")).then((module) => ({
     default: module.OnboardingPage,
   })),
 );
 const WelcomePage = lazy(() =>
-  withFeatureMessages(() => import("./pages/Welcome")).then((module) => ({
+  withFeatureMessages(() => import("./features/auth/Welcome")).then((module) => ({
     default: module.WelcomePage,
   })),
 );
 const ArtifactsPage = lazy(() =>
-  withFeatureMessages(() => import("./pages/Artifacts")).then((module) => ({
+  withFeatureMessages(() => import("./features/files/Artifacts")).then((module) => ({
     default: module.ArtifactsPage,
   })),
 );
 const IntegrationSetupPage = lazy(() =>
-  withFeatureMessages(() => import("./pages/IntegrationSetup")).then((module) => ({
+  withFeatureMessages(() => import("./features/chat/IntegrationSetup")).then((module) => ({
     default: module.IntegrationSetupPage,
   })),
 );
 const LocalSettingsPage = lazy(() =>
-  withFeatureMessages(() => import("./pages/LocalSettings")).then((module) => ({
+  withFeatureMessages(() => import("./features/settings/LocalSettings")).then((module) => ({
     default: module.LocalSettingsPage,
   })),
 );
 const McpOAuthCallbackPage = lazy(() =>
-  withFeatureMessages(() => import("./pages/McpOAuthCallback")).then((module) => ({
+  withFeatureMessages(() => import("./features/auth/McpOAuthCallback")).then((module) => ({
     default: module.McpOAuthCallbackPage,
   })),
 );

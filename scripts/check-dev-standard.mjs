@@ -14,6 +14,8 @@ import { basename, join } from "node:path";
 
 /** Files this big take new code in a focused module of their own, not more lines. */
 export const LARGE_FILE_LINES = 3000;
+/** A file that did not exist before this change stays within this many lines. */
+export const NEW_FILE_LINES = 800;
 export const LARGE_FILE_MAX_GROWTH = 150;
 /** A diff that deletes this share of an existing file's lines is a rewrite or a reformat. */
 export const REWRITE_SHARE = 0.5;
@@ -101,19 +103,17 @@ export function wordPatterns(line) {
  * The agent runtime: code that drives the agent SDK (AGENTS.md, Development standard 10). A change
  * here uses the SDK's documented mechanism and links its page; business tools (./tools) do not.
  */
-const RUNTIME_DIR = "packages/adapters/src/agent-session/";
+const RUNTIME_DIR = "packages/agent/src/runtime/";
 const isRuntime = (path) =>
-  path.startsWith(RUNTIME_DIR) &&
-  !path.startsWith(`${RUNTIME_DIR}tools/`) &&
+  (path.startsWith(RUNTIME_DIR) || path.startsWith("packages/agent/src/hooks/")) &&
   !TEST_CODE.test(path) &&
   /\.[cm]?[jt]sx?$/.test(path);
 /** The fixed list of operations product code may ask of the agent SDK. */
-export const RUNTIME_CONTRACT = `${RUNTIME_DIR}runtime/contract.ts`;
+export const RUNTIME_CONTRACT = `${RUNTIME_DIR}contract.ts`;
 /** The only code that imports an agent SDK: its implementation behind the contract. */
 const SDK_IMPLEMENTATION = [
-  `${RUNTIME_DIR}runtime/claude/`,
-  `${RUNTIME_DIR}runtime/openai/`,
-  // The Claude implementation before it moves under runtime/claude/.
+  `${RUNTIME_DIR}claude/`,
+  `${RUNTIME_DIR}openai/`,
   `${RUNTIME_DIR}claude-`,
   // The 11-30 bake-off prototype.
   "apps/sdk-proto/",
@@ -200,6 +200,17 @@ export function evaluate({ files, body, isReferenced }) {
   }
 
   for (const file of files) {
+    if (
+      file.status === "A" &&
+      !file.renamed &&
+      /\.(?:[cm]?[jt]sx?)$/.test(file.path) &&
+      file.added > NEW_FILE_LINES
+    ) {
+      fail(
+        "new-file-size",
+        `${file.path} is a new file of ${file.added} lines. New files stay within ${NEW_FILE_LINES} lines; split it by operation.`,
+      );
+    }
     if (file.status !== "M") continue;
     if (file.baseLines > LARGE_FILE_LINES && file.added - file.deleted > LARGE_FILE_MAX_GROWTH) {
       fail(
@@ -400,34 +411,59 @@ function git(...args) {
   return execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
+/** `prefix/{old => new}/suffix` or `old => new` from git's rename numstat. */
+function renamePaths(spec) {
+  const braced = /^(.*)\{(.*) => (.*)\}(.*)$/.exec(spec);
+  if (braced) {
+    return { oldPath: `${braced[1]}${braced[2]}${braced[4]}`, path: `${braced[1]}${braced[3]}${braced[4]}` };
+  }
+  const plain = /^(.*) => (.*)$/.exec(spec);
+  if (plain) return { oldPath: plain[1], path: plain[2] };
+  return { oldPath: spec, path: spec };
+}
+
 function changedFiles(base, head) {
   const statuses = new Map();
-  for (const line of git("diff", "--name-status", "--no-renames", `${base}...${head}`).split(
-    "\n",
-  )) {
-    const [status, path] = line.split("\t");
-    if (path) statuses.set(path, status[0]);
+  for (const line of git("diff", "-M", "--name-status", `${base}...${head}`).split("\n")) {
+    const parts = line.split("\t");
+    if (parts.length < 2 || !parts[0]) continue;
+    if (parts[0].startsWith("R") || parts[0].startsWith("C")) {
+      statuses.set(parts[2], { status: "M", renamed: true, oldPath: parts[1] });
+    } else {
+      statuses.set(parts[1], { status: parts[0][0], renamed: false, oldPath: parts[1] });
+    }
   }
   const mergeBase = git("merge-base", base, head).trim();
   const files = [];
-  for (const line of git("diff", "--numstat", "--no-renames", `${base}...${head}`).split("\n")) {
-    const [added, deleted, path] = line.split("\t");
-    if (!path || added === "-") continue;
-    const status = statuses.get(path) ?? "M";
+  for (const line of git("diff", "-M", "--numstat", `${base}...${head}`).split("\n")) {
+    const [added, deleted, spec] = line.split("\t");
+    if (!spec || added === "-") continue;
+    const { oldPath, path } = renamePaths(spec);
+    const meta = statuses.get(path) ?? { status: "M", renamed: false, oldPath };
+    const status = meta.status;
     let baseLines = 0;
     if (status === "M") {
-      baseLines = git("show", `${mergeBase}:${path}`).split("\n").length - 1;
+      baseLines = git("show", `${mergeBase}:${meta.oldPath}`).split("\n").length - 1;
     }
     const addedLines =
       status === "D" || !DB_CLIENT_CODE.test(path)
         ? []
-        : git("diff", "-U0", "--no-renames", `${base}...${head}`, "--", path)
+        : git(
+            "diff",
+            "-M",
+            "-U0",
+            `${base}...${head}`,
+            "--",
+            meta.oldPath,
+            path,
+          )
             .split("\n")
             .filter((row) => row.startsWith("+") && !row.startsWith("+++"))
             .map((row) => row.slice(1));
     files.push({
       path,
       status,
+      renamed: meta.renamed,
       added: Number(added),
       deleted: Number(deleted),
       baseLines,
@@ -485,6 +521,11 @@ function main(argv) {
     body,
     isReferenced: referencedAt(head),
   });
+  const skipLayers = argv.includes("--skip-layers");
+  const layers = skipLayers
+    ? { status: 0 }
+    : spawnSync("pnpm", ["check:layers"], { stdio: "inherit" });
+  if ((layers.status ?? 1) !== 0) failures.push({ rule: "layers", message: "pnpm check:layers failed" });
   if (failures.length === 0) {
     console.log("Development standard: pass");
     return 0;

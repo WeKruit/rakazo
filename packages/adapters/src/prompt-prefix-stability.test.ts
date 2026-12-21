@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { userTurnInstructions } from "./agent-session/system-prompt.js";
+import { userTurnInstructions } from "@rakazo/agent/prompts/system-prompt";
 import { builtinAgentTools } from "./builtin-tools.js";
 
 // The system prompt and tool list are the cached prefix of every request. Anything that changes

@@ -4,12 +4,10 @@ import type { AdapterContext, ConnectorProvider } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingSequenceInput, RecruitingSequenceOutput } from "@rakazo/contracts";
 import { RecruitingSequenceInputSchema, RecruitingSequenceOutputSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import {
-  getRecruitingWorkspace,
-  IsolationError,
-  rememberRecruitingSequenceObservation,
-} from "@rakazo/db";
-import { senderNames } from "./agent-session/tools/card-sender-names.js";
+import { IsolationError } from "@rakazo/db"
+import { getRecruitingWorkspace } from "@rakazo/domain/roles"
+import { rememberRecruitingSequenceObservation } from "@rakazo/domain/outreach";
+import { senderNames } from "@rakazo/agent/tools/card-sender-names";
 import { confirmedRecipients } from "./campaign-send-record.js";
 import { describeCampaignActivation, queuedEmailPreview } from "./instantly-native-writes.js";
 import type { RecruitingThreadTarget } from "./recruiting-reads.js";

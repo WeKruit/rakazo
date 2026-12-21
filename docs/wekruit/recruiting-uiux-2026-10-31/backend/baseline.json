@@ -8,32 +8,32 @@
       "bytes": 327444
     },
     {
-      "path": "apps/web/src/pages/recruiting/AccountRecruitingView.tsx",
+      "path": "apps/web/src/features/recruiting/AccountRecruitingView.tsx",
       "sha256": "7ef4390460c4257aa2c12d49c82a9edef321776595f0f9729722563b86b504b7",
       "bytes": 34710
     },
     {
-      "path": "apps/web/src/pages/recruiting/CandidateDirectory.tsx",
+      "path": "apps/web/src/features/recruiting/CandidateDirectory.tsx",
       "sha256": "1e1ec4d5f513da835e7d7a8927dd004ee388d65329dd1e5b66e21e66fa66a559",
       "bytes": 18757
     },
     {
-      "path": "apps/web/src/pages/recruiting/CompanyLogo.tsx",
+      "path": "apps/web/src/features/recruiting/CompanyLogo.tsx",
       "sha256": "e42475259fda650c244bc07ed72f93cd67548c9fad78aa15ddda71054af206f4",
       "bytes": 4893
     },
     {
-      "path": "apps/web/src/pages/recruiting/ProfileImage.tsx",
+      "path": "apps/web/src/features/recruiting/ProfileImage.tsx",
       "sha256": "26e9cfcd55e6ff77c6c9f7c781e42be94d0ebcaea52031c7348bf93a4956266a",
       "bytes": 1773
     },
     {
-      "path": "apps/web/src/pages/recruiting/SequenceOverview.tsx",
+      "path": "apps/web/src/features/recruiting/SequenceOverview.tsx",
       "sha256": "4538d77628a645bd535d0e00c0332505b3c8d3b3fa3c1cdd96b1550501b1b45c",
       "bytes": 6490
     },
     {
-      "path": "apps/web/src/pages/recruiting/profileAssets.ts",
+      "path": "apps/web/src/features/recruiting/profileAssets.ts",
       "sha256": "dd77a29b55e3e229bafe783f85f73f0b6ff4a52e5de104524e525a7103378010",
       "bytes": 5693
     },

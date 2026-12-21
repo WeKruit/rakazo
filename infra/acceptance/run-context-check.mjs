@@ -1,12 +1,12 @@
 // What each run of a play actually carried, read from the shared stage's stored session entries
-// and checked against the one list (packages/adapters/src/agent-session/run-context.json,
+// and checked against the one list (packages/agent/src/runtime/run-context.json,
 // AGENTS.md Development standard 13), compactions included. Read-only SQL inside the stage
 // container, as release-cloud.sh's db_query does (DATABASE_URL never leaves it).
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const LIST = JSON.parse(
-  readFileSync(new URL("../../packages/adapters/src/agent-session/run-context.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../packages/agent/src/runtime/run-context.json", import.meta.url), "utf8"),
 );
 const CHECKED = LIST.items.filter((item) => item.when === "every" || item.when === "person");
 const STAGE_APP = "wekruit-recruiting-test";

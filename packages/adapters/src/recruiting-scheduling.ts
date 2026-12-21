@@ -6,7 +6,7 @@ import {
   RecruitingSchedulingPlanInputSchema,
 } from "@rakazo/contracts";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
-import { gmailSchedulingConfirmation, googleEventArguments } from "@rakazo/db";
+import { gmailSchedulingConfirmation, googleEventArguments } from "@rakazo/domain/interviews";
 import type { z } from "zod";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 

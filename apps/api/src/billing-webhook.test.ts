@@ -8,7 +8,7 @@ import {
   BILLING_WEBHOOK_MAX_BODY_BYTES,
   BILLING_WEBHOOK_PATH,
   mountBillingRoutes,
-} from "./billing-webhook.js";
+} from "./webhooks/billing.js";
 
 const actor: Actor = {
   userId: "user-1",

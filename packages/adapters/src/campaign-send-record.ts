@@ -1,6 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { CAMPAIGN_SEND_RECEIPT_ID_SQL, campaignSendReceipt, listRoleCampaigns } from "@rakazo/db";
+import { listRoleCampaigns } from "@rakazo/db"
+import { CAMPAIGN_SEND_RECEIPT_ID_SQL, campaignSendReceipt } from "@rakazo/domain/mail";
 
 /** What a campaign has sent and who confirmed it, from the provider's records and our cards. */
 

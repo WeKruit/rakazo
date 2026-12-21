@@ -1,6 +1,8 @@
 // The transport is synthetic; job, inbound identity, inbox admission and delayed push are real.
 import { randomUUID } from "node:crypto";
-import { createDb, projectRecruitingInboxMessages, recruitingGlobalGroupId } from "@rakazo/db";
+import { createDb } from "@rakazo/db"
+import { projectRecruitingInboxMessages } from "@rakazo/domain/mail"
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { mailSweepFixture } from "../../../infra/acceptance/fixtures/mail-observation.mjs";
 import { receiveInstantlyPush } from "../../adapters/src/mail-push.js";

@@ -19,25 +19,11 @@ import {
 } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { McpServer, PrismaClient } from "@rakazo/db";
-import {
-  accountSpend,
-  compareFoundEmails,
-  IsolationError,
-  listRunToolResults,
-  lockRecruitingSearchBudget,
-  nativeMcpCreationReceipts,
-  Prisma,
-  readContactLookups,
-  readRecruitingSearchBudgets,
-  RecruitingDiscoveryDeferred,
-  reserveRecruitingDiscovery,
-  reserveRecruitingRecheck,
-  roleDiscoveryGate,
-  roleRequestProgress,
-  roleSearchRequirementsSnapshot,
-  type SavedContactLookups,
-  withTransactionRetry,
-} from "@rakazo/db";
+import { IsolationError, Prisma, withTransactionRetry } from "@rakazo/db"
+import { nativeMcpCreationReceipts } from "@rakazo/domain/candidates"
+import { accountSpend } from "@rakazo/domain/billing"
+import { compareFoundEmails, listRunToolResults, readContactLookups, type SavedContactLookups } from "@rakazo/domain/candidates"
+import { lockRecruitingSearchBudget, readRecruitingSearchBudgets, RecruitingDiscoveryDeferred, reserveRecruitingDiscovery, reserveRecruitingRecheck, roleDiscoveryGate, roleRequestProgress, roleSearchRequirementsSnapshot } from "@rakazo/domain/search";
 import { getLogger } from "@rakazo/logging";
 import * as z from "zod";
 import { readActorArtifact } from "../../artifact-read.js";
@@ -48,12 +34,12 @@ import {
   peopleFromSearch,
 } from "../candidates/profiles.js";
 import { ExaRunBinding } from "./exa-evidence.js";
-import { PeopleSearchReadDeferred } from "./people-search-runs.js";
+import { PeopleSearchReadDeferred } from "@rakazo/providers/exa";
 import { roleExclusionSource } from "./source-exclusions.js";
 
 export { isRecruitingCandidateReportField, projectRecruitingCandidateReport } from "@rakazo/core";
 export { mcpObject } from "@rakazo/core/node/approval-effect-key";
-export { foldContactLookups, readContactLookups, type SavedContactLookups } from "@rakazo/db";
+export { foldContactLookups, readContactLookups, type SavedContactLookups } from "@rakazo/domain/candidates";
 
 /** The grades a search gives a person it found, in the words Results already reads. */
 export const PEOPLE_MATCH_TIERS = ["Strong", "Promising", "Uncertain", "Partial"] as const;

@@ -1,11 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  DELEGATED_FROM_ANOTHER_CONVERSATION,
-  IsolationError,
-  nativeRecruiterNoncePrefix,
-  threadStopRunWhere,
-} from "@rakazo/db";
+import { IsolationError, nativeRecruiterNoncePrefix } from "@rakazo/db"
+import { DELEGATED_FROM_ANOTHER_CONVERSATION, threadStopRunWhere } from "@rakazo/domain/jobs";
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadTarget } from "./thread-target.js";
 import { cancelThreadBackgroundTask, listThreadBackgroundTasks } from "./thread-target.js";

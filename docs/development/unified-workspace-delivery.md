@@ -28,7 +28,7 @@ Commands use the pinned repository pnpm. Counts are per run, overlap, and must n
 
 | Command / scope | Actual result |
 | --- | --- |
-| `pnpm exec vitest run apps/web/src/pages/recruiting apps/web/src/pages/RecruitingPanel.test.tsx apps/web/src/pages/RecruitingCorrespondence.test.tsx` | 512 passed, 28 files (final combined UI run) |
+| `pnpm exec vitest run apps/web/src/pages/recruiting apps/web/src/features/recruiting/RecruitingPanel.test.tsx apps/web/src/features/recruiting/RecruitingCorrespondence.test.tsx` | 512 passed, 28 files (final combined UI run) |
 | Shell plus canonical Inbox worker run | 232 passed: 208 Shell and 24 Inbox tests |
 | `pnpm exec vitest run apps/api/src/recruiting.test.ts apps/api/src/recruiting-reply-outcomes.test.ts apps/api/src/scheduling-linked-offline.test.ts packages/adapters/src/calendar-preflight.test.ts packages/adapters/src/mcp-crm-scope.test.ts` | 416 passed, 5 files; subsequent narrow campaign-setup regression independently passed |
 | `pnpm exec vitest run apps/api/src/recruiting.test.ts apps/api/src/recruiting-reply-outcomes.test.ts packages/adapters/src/mcp-connector.test.ts packages/adapters/src/executor.test.ts` | 686 passed, 4 files (final combined API/connector/executor run) |

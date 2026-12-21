@@ -45,7 +45,7 @@ pnpm --filter @rakazo/web check
 pnpm --filter @rakazo/web test
 node apps/web/scripts/check-component-size.mjs
 RAKAZO_ALLOW_DEV_SECRETS=1 VITE_DEFAULT_UI_LOCALE=zh-CN pnpm --filter @rakazo/web exec vite build --manifest
-pnpm exec biome check apps/web/scripts/check-component-size.mjs apps/web/src/pages/Shell.test.tsx apps/web/src/pages/RecruitingPanel.tsx apps/web/src/pages/recruiting/RecruitingRoleTab.tsx
+pnpm exec biome check apps/web/scripts/check-component-size.mjs apps/web/src/features/chat/Shell.test.tsx apps/web/src/features/recruiting/RecruitingPanel.tsx apps/web/src/features/recruiting/RecruitingRoleTab.tsx
 git diff --check
 ```
 

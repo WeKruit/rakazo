@@ -10,18 +10,10 @@ import type {
 import { routineJobKey } from "@rakazo/adapter-kit";
 import { type Actor, type Bot, type ComputerMode, GROUP_MEMBER_MIN } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
-import {
-  computerScopeKey,
-  createRepos,
-  createThreadMessageInTransaction,
-  deleteRecruitingRoles,
-  expireComputerExecutionLeases,
-  type Prisma,
-  type PrismaClient,
-  submitConversationWakeOnce,
-  type ThreadEvents,
-  withTransactionRetry,
-} from "@rakazo/db";
+import { computerScopeKey, createThreadMessageInTransaction, expireComputerExecutionLeases, type Prisma, type PrismaClient, withTransactionRetry } from "@rakazo/db"
+import { createRepos } from "@rakazo/domain/accounts"
+import { deleteRecruitingRoles } from "@rakazo/domain/roles"
+import { submitConversationWakeOnce, type ThreadEvents } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { ComputerBusyError } from "./computer-lifecycle.js";
 import { BrowserStoppedReleaseError } from "./computer-screens.js";

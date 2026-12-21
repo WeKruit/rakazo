@@ -133,7 +133,7 @@ export default function AiDataSharing() {
               />
             ))}
             <SettingsRow
-              title={t("Rakazo")}
+              title={t("WeKruit")}
               accessibilityRole="link"
               chevron="right"
               onPress={() => Linking.openURL(status.privacyUrl ?? AI_PRIVACY_URL)}

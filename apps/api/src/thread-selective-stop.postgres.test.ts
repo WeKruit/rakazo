@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import { boundDirectApprovalRequest } from "@rakazo/core";
-import { createDb, createThreadEvents, createThreadMessage } from "@rakazo/db";
+import { createDb, createThreadMessage } from "@rakazo/db"
+import { createThreadEvents } from "@rakazo/domain/conversations";
 import { expect, it, vi } from "vitest";
-import type { BuiltinServices } from "../../../packages/adapters/src/agent-session/tools/builtin/services.js";
+import type { BuiltinServices } from "@rakazo/agent/tools/builtin/services";
 import type {
   ToolCall,
   ToolServices,
-} from "../../../packages/adapters/src/agent-session/tools/contract.js";
-import { coordinationTools } from "../../../packages/adapters/src/agent-session/tools/coordination/index.js";
-import { toHarnessTool } from "../../../packages/adapters/src/agent-session/tools/factory.js";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../packages/adapters/src/recruiting/search/people-search-runs.js";
+} from "@rakazo/agent/tools/contract";
+import { coordinationTools } from "@rakazo/agent/tools/coordination/index";
+import { toHarnessTool } from "@rakazo/agent/tools/factory";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 import { createRouter, type RouterDeps } from "./router.js";
 
 it.skipIf(!process.env.VERIFY_DATABASE || !process.env.DATABASE_URL)(

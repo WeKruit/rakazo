@@ -7,8 +7,10 @@ import type {
 import { messagingDeliverJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { botMessageHopExhausted, nextBotMessageHop } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { appendEventInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { createThreadMessageInTransaction } from "@rakazo/db"
+import { appendEventInTransaction } from "@rakazo/domain/conversations";
 
 /**
  * Margin under vendor consecutive-outbound caps (sendblue enforces one hard):

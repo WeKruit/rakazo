@@ -394,8 +394,8 @@ streamedQuery({ streamFn: (ctx) => AsyncIterable<T>, refetchMode?: "append"|"res
 
 **我们怎么对上**
 - 一个接口 = 线程事件流：`apps/api/src/router.ts:2801 threads.subscribe`（现在 handler 只取 `{ context, input }`，没用 `lastEventId`）+ 客户端 `packages/core/src/thread-subscription.ts:11 runThreadSubscription`。改法 17 号 §17：服务端 `withEventMeta(id = seq)`，起点 `lastEventId ?? input.cursor`；客户端重连只续收，删掉重连时的 `refresh()`。
-- 抽屉轮询 `apps/web/src/pages/shell/StackedConversation.tsx:22 REFRESH_MS = 3000`、`:117 setInterval` → 删，改用同一个订阅。
-- 显示缓存：`apps/web/src/lib/recruiting-read-cache.ts`（自己的 `QueryClient` + `dehydrate/hydrate` 到 IndexedDB，`gcTime 5 分钟`）和 `lib/saved-threads.ts`（16 号审计判为 KEEP）。如果要持久化就换成 `PersistQueryClientProvider` + 异步 persister，按 TanStack 规则设 `gcTime ≥ maxAge`、用部署版本做 `buster`；不换也行，但不要再写第三份缓存。文件头已写"Display data never authorizes an action"，保持。
+- 抽屉轮询 `apps/web/src/features/chat/StackedConversation.tsx:22 REFRESH_MS = 3000`、`:117 setInterval` → 删，改用同一个订阅。
+- 显示缓存：`apps/web/src/shared/recruiting-read-cache.ts`（自己的 `QueryClient` + `dehydrate/hydrate` 到 IndexedDB，`gcTime 5 分钟`）和 `lib/saved-threads.ts`（16 号审计判为 KEEP）。如果要持久化就换成 `PersistQueryClientProvider` + 异步 persister，按 TanStack 规则设 `gcTime ≥ maxAge`、用部署版本做 `buster`；不换也行，但不要再写第三份缓存。文件头已写"Display data never authorizes an action"，保持。
 - 不引入 Supabase Realtime 作为前端读的第二条通道；我们已有带序号、可补发的事件流，它更强。
 
 **不许多加**

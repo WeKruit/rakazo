@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
-const player = createRequire(new URL("../../apps/sdk-proto/package.json", import.meta.url));
+const player = createRequire(new URL("../../packages/adapters/package.json", import.meta.url));
 const { Client } = player("pg");
 const string = { type: "string" };
 const integer = { type: "integer" };

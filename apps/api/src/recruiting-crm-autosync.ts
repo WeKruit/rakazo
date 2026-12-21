@@ -1,12 +1,9 @@
 import { indexSavedRecruitingInbox } from "@rakazo/adapters/recruiting-reads";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  IsolationError,
-  indexRecruitingInboxBatch,
-  Prisma,
-  recruitingGlobalGroupId,
-} from "@rakazo/db";
+import { IsolationError, Prisma } from "@rakazo/db"
+import { indexRecruitingInboxBatch } from "@rakazo/domain/mail"
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import type { RecruitingCrmReadDeps } from "./recruiting.js";
 import { syncRecruitingCrm } from "./recruiting-crm-sync.js";

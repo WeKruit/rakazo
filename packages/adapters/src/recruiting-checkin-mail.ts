@@ -11,7 +11,8 @@ import {
   userConnectionAt,
 } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
-import { type PrismaClient, readRecruitingGmailSends } from "@rakazo/db";
+import { type PrismaClient } from "@rakazo/db"
+import { readRecruitingGmailSends } from "@rakazo/domain/mail";
 import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { GMAIL_THREAD_SIGNALS, gmailThreadSignals } from "./gmail-message.js";

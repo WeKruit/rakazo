@@ -1,7 +1,7 @@
-import type { Actor } from "@rakazo/contracts";
 import { RecruitingCandidateSchema } from "@rakazo/contracts";
-import type { PrismaClient, SavedContactLookups } from "@rakazo/db";
-import { foldContactLookups } from "@rakazo/db";
+import type { Actor } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db"
+import { foldContactLookups, type SavedContactLookups } from "@rakazo/domain/candidates";
 import { beforeEach, expect, it, vi } from "vitest";
 import { readRecruitingCandidatePage, readRoleState } from "./candidate-page.js";
 

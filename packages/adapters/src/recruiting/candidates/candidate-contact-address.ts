@@ -1,16 +1,9 @@
 import type { Actor } from "@rakazo/contracts";
-import {
-  humanMessageInclude,
-  IsolationError,
-  isNativeHumanMessage,
-  Prisma,
-  type PrismaClient,
-  readRoleDecisionPeople,
-  reviewedGmailDeliveriesSql,
-  roleContactAddressRows,
-} from "@rakazo/db";
+import { humanMessageInclude, IsolationError, isNativeHumanMessage, Prisma, type PrismaClient } from "@rakazo/db"
+import { readRoleDecisionPeople } from "@rakazo/domain/roles"
+import { reviewedGmailDeliveriesSql, roleContactAddressRows } from "@rakazo/domain/mail";
 
-export { reviewedCandidateAddresses, roleContactAddressRows } from "@rakazo/db";
+export { reviewedCandidateAddresses, roleContactAddressRows } from "@rakazo/domain/mail";
 
 type Owner = Pick<Actor, "spaceId" | "userId">;
 export type ReviewedCandidateAddress = {

@@ -1,4 +1,5 @@
-import { createBotSectionInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
+import { createThreadMessageInTransaction } from "@rakazo/db"
+import { createBotSectionInTransaction } from "@rakazo/domain/accounts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { copyRecruiterMessageToRole, openRoleGroup } from "./role-start.js";
 

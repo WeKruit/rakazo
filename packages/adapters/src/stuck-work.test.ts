@@ -1,6 +1,7 @@
 import type { JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
 import { STUCK_WORK_NOTICE } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { returnChildJob } from "./child-jobs.js";
 import { createJobReconciler } from "./job-reconciler.js";

@@ -6,7 +6,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ResponseTooLargeError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { claimConversationNotification, releaseConversationNotification } from "@rakazo/db";
+import { claimConversationNotification, releaseConversationNotification } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { combineSignals } from "../../connector-safety.js";
 import { readBodyCapped, withAbort } from "../../web/web-ssrf.js";

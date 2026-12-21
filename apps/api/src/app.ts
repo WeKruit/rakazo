@@ -91,25 +91,9 @@ import {
   signupPolicyFromEnv,
 } from "@rakazo/core";
 import type { Pool, PrismaClient } from "@rakazo/db";
-import {
-  closePoolSessions,
-  createActorDb,
-  createBoardEvents,
-  createDb,
-  createPool,
-  createSpaceForMember,
-  createThreadEvents,
-  deleteRecruitingRoles,
-  ensureRecruitingWorkspace,
-  IsolationError,
-  parsePositiveInteger,
-  provisionMessagingIdentity,
-  pushSessionExpiresAt,
-  RECRUITING_PRESET_SOURCE,
-  recruitingPresetId,
-  requireMembership,
-  SESSION_RELEASE_MS,
-} from "@rakazo/db";
+import { closePoolSessions, createActorDb, createBoardEvents, createDb, createPool, IsolationError, parsePositiveInteger, pushSessionExpiresAt, requireMembership, SESSION_RELEASE_MS } from "@rakazo/db"
+import { createSpaceForMember, createThreadEvents, provisionMessagingIdentity } from "@rakazo/domain/conversations"
+import { deleteRecruitingRoles, ensureRecruitingWorkspace, RECRUITING_PRESET_SOURCE, recruitingPresetId } from "@rakazo/domain/roles";
 import type { Logger } from "@rakazo/logging";
 import {
   ANSWERING,
@@ -129,19 +113,19 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createBillingService } from "./billing.js";
 import { readRules } from "./read-budgets.js";
-import { mountBillingRoutes } from "./billing-webhook.js";
+import { mountBillingRoutes } from "./webhooks/billing.js";
 import { createMailboxBillingService } from "./mailbox-billing.js";
 import type { AppEnv } from "./env.js";
 import { loadEnv } from "./env.js";
 import { healthRoutes } from "./health.js";
 import { mountLocalSettings } from "./local-settings.js";
-import { mountMailPush } from "./mail-push-webhook.js";
+import { mountMailPush } from "./webhooks/mail.js";
 import {
   createMessagingInboundHandler,
   teamChatSenderCanWakeMessageRoutines,
   wakeMessageRoutines,
 } from "./messaging-inbound.js";
-import { mountMessagingWebhookRoutes } from "./messaging-webhook.js";
+import { mountMessagingWebhookRoutes } from "./webhooks/messaging.js";
 import { createPoolQuery } from "./admin-pool-query.js";
 import { startRecruitingCrmAutoSync } from "./recruiting-crm-autosync.js";
 import { mountApiRequestBodyLimits } from "./request-body-limit.js";

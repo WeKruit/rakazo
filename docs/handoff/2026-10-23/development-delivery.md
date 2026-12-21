@@ -37,7 +37,7 @@ No new migrations or dependencies in this batch. Raw reasoning exposure requeste
 
 ## Historical checkpoint: first-batch validation
 
-- Combined integration: `vitest run apps/api/src/recruiting.test.ts packages/db/src/scope.test.ts apps/api/src/actor-from-membership.test.ts apps/web/src/components/PaneResizeHandle.test.tsx apps/web/src/lib/preload-recovery.test.ts apps/web/src/pages/shell/RecruitingNavigation.test.tsx apps/web/src/components/AskCard.test.tsx apps/web/src/components/LiveWork.test.tsx packages/adapters/src/turn-end-guard.test.ts`: **327 passed**.
+- Combined integration: `vitest run apps/api/src/recruiting.test.ts packages/db/src/scope.test.ts apps/api/src/actor-from-membership.test.ts apps/web/src/shared/components/PaneResizeHandle.test.tsx apps/web/src/shared/preload-recovery.test.ts apps/web/src/features/chat/RecruitingNavigation.test.tsx apps/web/src/shared/components/AskCard.test.tsx apps/web/src/shared/components/LiveWork.test.tsx packages/adapters/src/turn-end-guard.test.ts`: **327 passed**.
 - Web TypeScript: `tsc --noEmit -p apps/web`: passed. Core/API checks passed in the core worktree.
 - Independent Inbox/authorization suites: 385 passed. Frontend suites: 237 passed. Panel unit suites: 213 passed. These overlap and are not an additive total.
 - Real local Chromium with synthetic fixtures: duplicate-role subtitle 1 passed; resize/persistence/RTL/breakpoints 2 passed. Browser screenshots were inspected locally.

@@ -2,13 +2,10 @@ import type { ArtifactStore, ConnectorProvider, JobPublisher } from "@rakazo/ada
 import type { Actor, GlobalRecruitingInboxInput } from "@rakazo/contracts";
 import { needsInboxAttachmentRead } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  createGroupRepos,
-  createRepos,
-  IsolationError,
-  readGlobalRecruitingInbox,
-  readGlobalRecruitingInboxSummary,
-} from "@rakazo/db";
+import { IsolationError } from "@rakazo/db"
+import { createGroupRepos } from "@rakazo/domain/conversations"
+import { createRepos } from "@rakazo/domain/accounts"
+import { readGlobalRecruitingInbox, readGlobalRecruitingInboxSummary } from "@rakazo/domain/mail";
 import { getLogger } from "@rakazo/logging";
 import {
   authenticated,

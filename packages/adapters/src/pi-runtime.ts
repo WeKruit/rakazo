@@ -31,7 +31,7 @@ export {
   normalizeAgentToolName,
   normalizeAgentToolNames,
   parametersFor,
-} from "./agent-session/tools/parameters.js";
+} from "@rakazo/agent/tools/parameters";
 
 import { supplementPiModels } from "./pi-current-models.js";
 import { registerLocalProvider } from "./pi-local-provider.js";

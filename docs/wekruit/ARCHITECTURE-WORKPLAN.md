@@ -357,7 +357,7 @@ pnpm --filter @rakazo/web test
 RAKAZO_ALLOW_DEV_SECRETS=1 VITE_DEFAULT_UI_LOCALE=zh-CN pnpm --filter @rakazo/web exec vite build --manifest
 PLAYWRIGHT_BROWSERS_PATH=/tmp/rakazo-c6-browsers D3_BASE_REF=5e99915aa pnpm --filter @rakazo/web exec playwright test -c playwright.candidates.config.ts
 PLAYWRIGHT_BROWSERS_PATH=/tmp/rakazo-c6-browsers pnpm --filter @rakazo/web exec playwright test -c playwright.candidates.config.ts
-pnpm exec biome check apps/web/src/pages/recruiting/CandidateDirectory.tsx apps/web/src/pages/recruiting/CandidateWindow.tsx apps/web/src/pages/recruiting/latency.test.tsx apps/web/e2e/candidate-virtualization.spec.ts apps/web/e2e/fixtures/candidates.tsx apps/web/playwright.candidates.config.ts apps/web/package.json
+pnpm exec biome check apps/web/src/features/recruiting/CandidateDirectory.tsx apps/web/src/features/recruiting/CandidateWindow.tsx apps/web/src/features/recruiting/latency.test.tsx apps/web/e2e/candidate-virtualization.spec.ts apps/web/e2e/fixtures/candidates.tsx apps/web/playwright.candidates.config.ts apps/web/package.json
 git diff --check
 ```
 
@@ -370,13 +370,13 @@ git diff --check
 - 范围边界：整项 D3 仍未标完成。旧 RecruitingPanel 和真实 Transcript 的后续本地实现依赖 D1/D4，保留在独立 followup 提交中，由主线程在这些依赖合入后串行集成；不能夹带进本候选列表 PR。线上、其他浏览器、CPU降速、人工辅助技术仍未测。
 
 ```sh
-pnpm exec vitest run apps/web/src/pages/recruiting/latency.test.tsx --maxWorkers=2
+pnpm exec vitest run apps/web/src/features/recruiting/latency.test.tsx --maxWorkers=2
 pnpm --filter @rakazo/web test
 pnpm --filter @rakazo/web check
 RAKAZO_ALLOW_DEV_SECRETS=1 VITE_DEFAULT_UI_LOCALE=zh-CN pnpm --filter @rakazo/web exec vite build --manifest
 D3_BASE_REF=168fcaacc pnpm --filter @rakazo/web exec playwright test -c playwright.candidates.config.ts
 pnpm --filter @rakazo/web exec playwright test -c playwright.candidates.config.ts
-pnpm exec biome check apps/web/src/pages/recruiting/CandidateDirectory.tsx apps/web/src/pages/recruiting/CandidateWindow.tsx apps/web/e2e/candidate-virtualization.spec.ts apps/web/e2e/fixtures/candidates.tsx apps/web/playwright.candidates.config.ts
+pnpm exec biome check apps/web/src/features/recruiting/CandidateDirectory.tsx apps/web/src/features/recruiting/CandidateWindow.tsx apps/web/e2e/candidate-virtualization.spec.ts apps/web/e2e/fixtures/candidates.tsx apps/web/playwright.candidates.config.ts
 git diff --check
 ```
 

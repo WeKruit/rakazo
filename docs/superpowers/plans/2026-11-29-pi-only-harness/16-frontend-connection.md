@@ -53,7 +53,7 @@
 - 采用：WHATWG Last-Event-ID 续传；Workloop §10.3 一个共享 store。
 - 删除：`apps/mobile/lib/refresh.ts` 的定时读、`thread.tsx:1466-1620` 的自写循环和定时器、`settlePendingUserMessage` 的按文字配对、`RoutineRunHistory` 的 15 秒循环、`FilesApp` 的 interval。
 - 风险：低。和 4-queue F 类同一批文件，放同一个 PR 或排在它后面。
-- 文件：`apps/mobile/app/thread.tsx`、`apps/mobile/lib/refresh.ts`、`apps/mobile/lib/api.ts`、`packages/core/src/thread-reducer.ts`、`apps/api/src/thread-target.ts`（事件 payload 加 nonce）、`apps/web/src/pages/RoutineRunHistory.tsx`、`apps/web/src/components/computer/FilesApp.tsx`。
+- 文件：`apps/mobile/app/thread.tsx`、`apps/mobile/lib/refresh.ts`、`apps/mobile/lib/api.ts`、`packages/core/src/thread-reducer.ts`、`apps/api/src/thread-target.ts`（事件 payload 加 nonce）、`apps/web/src/features/routines/RoutineRunHistory.tsx`、`apps/web/src/shared/components/computer/FilesApp.tsx`。
 
 ### H. 卡的状态只有服务端写的一个字段（第 16、17 行）
 - 改动：服务端在卡块上维护 `status`：open（那次调用挂着，或服务端认为按下会被收下）/ answered / closed，随 `thread.message.updated` 推下来。前端只按这个字段显示按钮，按下一律发 `threads.answer`，结果由服务端决定（交给调用或当成普通消息）。校准轮的卡带 round id。
@@ -61,25 +61,25 @@
 - 删除：web/mobile 对 `answerableAskMessageIds`、`timedOutAskMessageId`、`reopenedAskMessageIds` 的使用，`useShellMessages.ts:196-205` 的提前 return，`ShellConversation.tsx:270-275` 按位置找校准卡。服务端自己的用途（`session-seed.ts:152`、`api/thread-message-pages.ts:280,306`）留着，或改读同一个字段。
 - 和 PR B 的重叠：`answerableAskMessageIds` 里 `answerTarget`（复制到主聊天的卡）那个分支（`answerable-ask.ts:200-204`）和 `closeEndedAsks` 的 `answerTarget` 条件归 PR B 删，这里不动；不改 `RoleLinkCard`（`ShellMessage.tsx:723-856`）。H 在 PR B 合并之后做。
 - 风险：中。卡的显示面广（连接卡、密钥卡、邮件回复卡）。eval：卡超时后再按、run 停了再按、抽屉里按，三种情况都要被收下。
-- 文件：`packages/core/src/answerable-ask.ts`、`packages/db/src/events.ts`（卡状态写入）、`apps/web/src/pages/shell/{Transcript,ShellConversation,StackedConversation,useShellMessages,useShellController}.tsx/.ts`、`apps/web/src/components/AskCard.tsx`、`apps/mobile/app/thread.tsx`。
+- 文件：`packages/core/src/answerable-ask.ts`、`packages/db/src/events.ts`（卡状态写入）、`apps/web/src/pages/shell/{Transcript,ShellConversation,StackedConversation,useShellMessages,useShellController}.tsx/.ts`、`apps/web/src/shared/components/AskCard.tsx`、`apps/mobile/app/thread.tsx`。
 
 ### I. 一个发送函数，路由归服务端（第 18、19 行）
 - 改动：web 主输入框、停靠/抽屉、mobile 都调用 core 里同一个发送函数（nonce、重发、回显）。服务端对正文不再找 `@名字`，只认结构化提及；去掉 `addressing`。
 - 采用：Workloop `submit_input{agent_id}`（§10.2/§2.7）；P9。
 - 删除：`addressing` 契约和 `thread-target.ts:880-886` 的分支、`resolveGroupTargetBotIds` 里按文本找名字的部分（`group-mentions.ts:44-50`）、`StackedConversation` 自己的 send 和 30 秒 pending。
 - 风险：开发者视图里有人习惯打 `@Name`：结构化 chip 仍可用。和交接线程 PR A 的 delegate_work 无关（那是模型的工具，不是输入框）。
-- 文件：`apps/web/src/pages/shell/useShellMessages.ts`、`StackedConversation.tsx`、`apps/mobile/lib/thread-feedback.ts`、`packages/core/src/composer-mentions.ts`、`packages/core/src/group-mentions.ts`、`packages/contracts/src/rpc.ts`、`apps/api/src/thread-target.ts`。
+- 文件：`apps/web/src/features/chat/useShellMessages.ts`、`StackedConversation.tsx`、`apps/mobile/lib/thread-feedback.ts`、`packages/core/src/composer-mentions.ts`、`packages/core/src/group-mentions.ts`、`packages/contracts/src/rpc.ts`、`apps/api/src/thread-target.ts`。
 
 ### J. 删没人读的 `interrupt`（第 20 行）
 - 改动：从契约、`db/events.ts` 类型、web 和 mobile 的调用里删掉。可以和 I 同一个 PR。
-- 文件：`packages/contracts/src/rpc.ts`、`packages/db/src/events.ts`、`apps/api/src/thread-target.ts`、`apps/web/src/pages/shell/useShellMessages.ts`、`apps/mobile/lib/thread-feedback.ts`。
+- 文件：`packages/contracts/src/rpc.ts`、`packages/db/src/events.ts`、`apps/api/src/thread-target.ts`、`apps/web/src/features/chat/useShellMessages.ts`、`apps/mobile/lib/thread-feedback.ts`。
 
 ### K. 一条账户级变化流，由数据层发（第 24、25、26 行）
 - 改动：每个招聘写操作在同一事务里追加一条数据变化事件（roleId + 数据类别），走一条账户级流；把 `spaces.subscribe` 扩展成这条流，同时发 bot、角色和“在干活/等你”（读 dup 第 3 类的那一个读法）。客户端按 roleId 让缓存失效。
 - 采用：Supabase postgres_changes（变化由数据行发出，按行过滤）；Workloop Loom/环境 feed 走同一条连接（PRD 1524，§10.2）。
 - 删除：`eventChangesRecruitingPanel` 清单、`useGlobalRecruitingChanges`、`recruiting-global-` 前缀判断的这处用法、`useShellRoster` 15 秒轮询、按事件整表 `refreshBots`、`bot-run-status.ts` 的 BroadcastChannel。
 - 风险：中。依赖 dup 第 3 类先落地“在干活”的单一读法；事件量要合并（现有 1 秒合并窗口可以留在客户端）。
-- 文件：`packages/db/src/recruiting.ts`（`recordRecruitingChange` 推广到所有写入）、`packages/db/src/events.ts`（followSidebar）、`apps/api/src/router.ts:1219-1260`、`packages/contracts/src/rpc.ts`、`apps/web/src/pages/shell/{useShellRecruitingRefresh,useShellRoster,useShellThreads}.ts`、`apps/web/src/pages/recruiting/{useGlobalRecruitingChanges,AccountRecruitingView,MailReplyCards}.tsx/.ts`、`apps/web/src/lib/bot-run-status.ts`、mobile 侧栏（`apps/mobile/app/index.tsx`）。
+- 文件：`packages/db/src/recruiting.ts`（`recordRecruitingChange` 推广到所有写入）、`packages/db/src/events.ts`（followSidebar）、`apps/api/src/router.ts:1219-1260`、`packages/contracts/src/rpc.ts`、`apps/web/src/pages/shell/{useShellRecruitingRefresh,useShellRoster,useShellThreads}.ts`、`apps/web/src/pages/recruiting/{useGlobalRecruitingChanges,AccountRecruitingView,MailReplyCards}.tsx/.ts`、`apps/web/src/shared/bot-run-status.ts`、mobile 侧栏（`apps/mobile/app/index.tsx`）。
 
 ### L. 删界面上的第二个人数（第 27 行）
 - 改动：删“N 人已加入”。如果要进度，就用工具结果里给模型的那个数（P5 的那个），随进度事件带下来，界面只显示它。

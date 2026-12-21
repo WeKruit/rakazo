@@ -4,13 +4,11 @@ import {
   RecruitingCorrespondenceSchema,
 } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, recruitingBotKey, recruitingMailSourceRead } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import {
-  candidateMailDispatchLock,
-  projectRecruitingInboxInTransaction,
-  recruitingGlobalGroupId,
-  submitConversationWakeOnce,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { candidateMailDispatchLock, projectRecruitingInboxInTransaction } from "@rakazo/domain/mail"
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles"
+import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import addressparser from "nodemailer/lib/addressparser";
 import { matchingCandidateMailRoles, roleMayReadCandidateMail } from "./candidate-mail-role-matches.js";
 export { matchingCandidateMailRoles, roleMayReadCandidateMail };

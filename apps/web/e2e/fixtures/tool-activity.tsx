@@ -6,18 +6,18 @@ import { MemoryRouter } from "react-router-dom";
 import {
   StandaloneToolActivity,
   ToolOnlyNarration,
-} from "../../src/components/ToolActivityDisclosure";
-import { bootstrapI18n, i18n } from "../../src/lib/i18n";
+} from "../../src/shared/components/ToolActivityDisclosure";
+import { bootstrapI18n, i18n } from "../../src/shared/i18n";
 import {
   getToolActivityEnabled,
   subscribeToolActivity,
-} from "../../src/lib/tool-activity-preference";
+} from "../../src/shared/tool-activity-preference";
 import {
   isToolOnlyNarration,
   renderableMessageBlocks,
   toolStepCount,
-} from "../../src/lib/tool-activity-view";
-import { SettingsOverlay } from "../../src/pages/SettingsOverlay";
+} from "../../src/shared/tool-activity-view";
+import { SettingsOverlay } from "../../src/features/settings/SettingsOverlay";
 import "../../src/styles.css";
 
 const params = new URLSearchParams(location.search);

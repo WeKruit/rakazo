@@ -1,19 +1,19 @@
 // Must run before any module that builds a zod schema.
-import "./lib/zod-jitless";
+import "./shared/zod-jitless";
 import { StrictMode, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { App, preloadFirstPage, usesSession } from "./App";
-import { I18nBootstrap } from "./components/I18nBootstrap";
-import { PlatformDesktopUpdates } from "./components/PlatformDesktopUpdates";
-import { UnsavedChangesGuard } from "./components/UnsavedChangesGuard";
-import { applyUiDirection } from "./lib/apply-ui-direction";
-import { authClient } from "./lib/auth";
-import { installClientErrorReporting } from "./lib/client-errors";
-import { markAfterPaint, markOnce } from "./lib/performance";
-import { installPreloadRecovery } from "./lib/preload-recovery";
-import { applyUiAppearance, watchSystemAppearance } from "./lib/ui-appearance";
-import { resolveUiLocale } from "./lib/ui-locale";
+import { I18nBootstrap } from "./shared/components/I18nBootstrap";
+import { PlatformDesktopUpdates } from "./shared/components/PlatformDesktopUpdates";
+import { UnsavedChangesGuard } from "./shared/components/UnsavedChangesGuard";
+import { applyUiDirection } from "./shared/apply-ui-direction";
+import { authClient } from "./shared/auth";
+import { installClientErrorReporting } from "./shared/client-errors";
+import { markAfterPaint, markOnce } from "./shared/performance";
+import { installPreloadRecovery } from "./shared/preload-recovery";
+import { applyUiAppearance, watchSystemAppearance } from "./shared/ui-appearance";
+import { resolveUiLocale } from "./shared/ui-locale";
 import "./styles.css";
 
 markOnce("rk:renderer:module-evaluated");

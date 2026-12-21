@@ -1,4 +1,5 @@
-import type { OtherRoleReferent, PrismaClient, RoleReferent } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { OtherRoleReferent, RoleReferent } from "@rakazo/domain/candidates";
 
 /** Instantly writes that change what a role's campaign sends: they belong to that role's own conversation. */
 const ROLE_CAMPAIGN_WRITES = new Set([

@@ -1,6 +1,7 @@
 import { inboxMessagePath, inboxThreadKey } from "@rakazo/contracts";
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { IsolationError, type PrismaClient, recruitingGlobalGroupId } from "@rakazo/db";
+import { IsolationError, type PrismaClient } from "@rakazo/db"
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles";
 
 export const accountGmailOriginalTools: ReadonlyMap<string, string> = new Map([
   [

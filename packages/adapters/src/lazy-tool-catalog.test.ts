@@ -1,7 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
-import { recruitingToolText } from "./agent-session/tools/recruiting/definition.js";
-import { createToolSearch } from "./agent-session/tool-search.js";
+import { recruitingToolText } from "@rakazo/agent/tools/recruiting/definition";
+import { createToolSearch } from "@rakazo/agent/runtime/tool-search";
 import {
   assertConnectorToolArgs,
   parseConnectorToolArgs,

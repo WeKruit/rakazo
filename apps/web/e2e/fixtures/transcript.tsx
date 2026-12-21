@@ -2,11 +2,11 @@ import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import type { ThreadMessage } from "@rakazo/contracts";
 import { messages as translations } from "../../src/locales/en/messages.po";
-import { Transcript } from "../../src/pages/shell/Transcript";
+import { Transcript } from "../../src/features/chat/Transcript";
 import "../../src/styles.css";
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { TranscriptWindow } from "../../src/pages/shell/TranscriptWindow";
+import { TranscriptWindow } from "../../src/features/chat/TranscriptWindow";
 
 function Fixture() {
   const scrollRef = useRef<HTMLDivElement>(null);

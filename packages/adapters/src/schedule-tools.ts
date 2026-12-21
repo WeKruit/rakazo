@@ -8,7 +8,8 @@ import {
   ONCE_ROUTINE_CRON,
   routineIntervalError,
 } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
 import {
   createRoutine,
   RoutineUpdateError,

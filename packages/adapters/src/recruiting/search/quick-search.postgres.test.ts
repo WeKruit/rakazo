@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import * as recruiting from "@rakazo/db";
+import { createDb, createThreadMessage } from "@rakazo/db";
+import * as recruiting from "@rakazo/domain";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocalArtifactStore } from "../../artifacts.js";
 import type { CriterionVerdict } from "../judge/judge.js";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 import { runQuickPeopleSearch } from "./quick-search.js";
 import { gradeSuppliedPeople } from "../candidates/supplied-people.js";
 import { rejudgeSavedPeople, savedProfileTexts } from "../candidates/rejudge-saved.js";
@@ -28,7 +29,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
   let dir: string;
 
   beforeAll(async () => {
-    const db = recruiting.createDb(databaseUrl!);
+    const db = createDb(databaseUrl!);
     prisma = db.prisma;
     close = async () => {
       await prisma.$disconnect();
@@ -55,7 +56,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
       data: { spaceId, userId, name: "Role", members: { create: { botId } } },
     });
     const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
-    const message = await recruiting.createThreadMessage(prisma, {
+    const message = await createThreadMessage(prisma, {
       threadId: thread.id,
       role: "user",
       blocks: [{ kind: "text", text: "Find 20 SREs with Kubernetes" }],
@@ -341,7 +342,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
       data: { spaceId, userId, name: "Role B", members: { create: { botId } } },
     });
     const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
-    const message = await recruiting.createThreadMessage(prisma, {
+    const message = await createThreadMessage(prisma, {
       threadId: thread.id, role: "user", blocks: [{ kind: "text", text: "Find 3 SREs with Kubernetes" }],
     });
     const ref = {
@@ -459,7 +460,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
       data: { spaceId, userId, name: "Supplied", members: { create: { botId } } },
     });
     const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
-    const message = await recruiting.createThreadMessage(prisma, {
+    const message = await createThreadMessage(prisma, {
       threadId: thread.id,
       role: "user",
       blocks: [{ kind: "text", text: "Add this person https://www.linkedin.com/in/zoe-supplied" }],

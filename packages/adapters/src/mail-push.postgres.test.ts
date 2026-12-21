@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { createDb } from "@rakazo/db";
 import { expect, it } from "vitest";
-import { InstantlyEmulator } from "./instantly-emulator.js";
+import { InstantlyEmulator } from "@rakazo/providers/instantly";
 import { reconcileInstantlyReplyWebhooks } from "./mail-push.js";
 
 const url = process.env.DATABASE_URL;

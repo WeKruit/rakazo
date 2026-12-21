@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   completionNotificationPreview,
   runSendsFinishNotification,
-} from "./agent-session/run-projection.js";
-import { runIdentityInstruction } from "./agent-session/system-prompt.js";
+} from "@rakazo/agent/runtime/run-projection";
+import { runIdentityInstruction } from "@rakazo/agent/prompts/system-prompt";
 import { isExactNoResponse, NO_RESPONSE, stripNoResponseReply } from "./executor.js";
 
 describe("completionNotificationPreview", () => {

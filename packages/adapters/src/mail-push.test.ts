@@ -1,7 +1,7 @@
-import { recruitingGlobalGroupId } from "@rakazo/db";
+import { recruitingGlobalGroupId } from "@rakazo/domain/roles";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { InstantlyEmulator } from "./instantly-emulator.js";
+import { InstantlyEmulator } from "@rakazo/providers/instantly";
 import { gmailListed } from "./testing/gmail-user-connection.js";
 import {
   INSTANTLY_PUSH_PATH,

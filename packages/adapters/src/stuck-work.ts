@@ -10,8 +10,11 @@ import {
   stuckWorkReminder,
   stuckWorkStoppedNotification,
 } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { appendEventInTransaction, expireStuckRun, withTransactionRetry } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db"
+import type { ThreadEvents } from "@rakazo/domain/conversations";
+import { withTransactionRetry } from "@rakazo/db"
+import { appendEventInTransaction } from "@rakazo/domain/conversations"
+import { expireStuckRun } from "@rakazo/domain/jobs";
 import { getLogger } from "@rakazo/logging";
 import { returnChildJob } from "./child-jobs.js";
 import { ExpoPushProvider } from "./messaging/expo-push/expo-push.js";

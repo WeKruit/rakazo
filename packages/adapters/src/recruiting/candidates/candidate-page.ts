@@ -1,15 +1,10 @@
 import type { Actor, RecruitingCandidate } from "@rakazo/contracts";
-import type { PrismaClient, SavedContactLookups } from "@rakazo/db";
-import {
-  countRolePeople,
-  listRecruitingCandidates,
-  readRoleCrmDecisionPeople,
-  readRolePeople,
-  roleRequestState,
-  readSnapshot,
-  savedEmailJudgement,
-  selectRolePeople,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db"
+import type { SavedContactLookups } from "@rakazo/domain/candidates";
+import { readSnapshot } from "@rakazo/db"
+import { countRolePeople, listRecruitingCandidates, readRolePeople, selectRolePeople } from "@rakazo/domain/roles"
+import { readRoleCrmDecisionPeople, savedEmailJudgement } from "@rakazo/domain/candidates"
+import { roleRequestState } from "@rakazo/domain/search";
 import { bestLookedUpEmail, lookedUpContacts } from "../search/research.js";
 import { linkedinPersonKey } from "./profiles.js";
 
