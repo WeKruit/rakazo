@@ -144,6 +144,12 @@ function rerenderComposer(overrides: Partial<ComponentProps<typeof Composer>>) {
   act(() => root?.render(<Composer {...composerProps} />));
 }
 
+function renderRecruiterResults() {
+  return renderFeedbackShell("group", undefined, {
+    isDeploymentOwner: false, openFeedback: false, initialPath: "/app/g/group-1?view=results",
+  });
+}
+
 async function renderFeedbackShell(
   kind: "bot" | "group" = "bot",
   runStatuses?: readonly ("queued" | "leased" | "running" | "waiting_input")[],
@@ -1047,9 +1053,7 @@ it("allows shortlisting when a recruiter opens the profile while saved results r
   vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
     await options.loadInitial();
   });
-  const view = await renderFeedbackShell("group", undefined, {
-    openFeedback: false, isDeploymentOwner: false, initialPath: "/app/g/group-1?view=results",
-  });
+  const view = await renderRecruiterResults();
   const read = shellApi.recruiting.listCandidates.getMockImplementation()!;
   const current = await shellApi.recruiting.listCandidates({ roleId: view.candidate.roleId });
   let release!: () => void;
@@ -1106,11 +1110,7 @@ it("keeps an open profile working after a shortlist save refreshes the role", as
   vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
     await options.loadInitial();
   });
-  const view = await renderFeedbackShell("group", undefined, {
-    openFeedback: false,
-    isDeploymentOwner: false,
-    initialPath: "/app/g/group-1?view=results",
-  });
+  const view = await renderRecruiterResults();
   const page = await shellApi.recruiting.listCandidates({ roleId: view.candidate.roleId });
   let saved = view.candidate;
   shellApi.recruiting.listCandidates.mockImplementation(async () => ({ ...page, items: [saved] }));
@@ -1160,11 +1160,7 @@ it("keeps the role on screen when a shortlist save lands during its re-read", as
   vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
     await options.loadInitial();
   });
-  const view = await renderFeedbackShell("group", undefined, {
-    openFeedback: false,
-    isDeploymentOwner: false,
-    initialPath: "/app/g/group-1?view=results",
-  });
+  const view = await renderRecruiterResults();
   const page = await shellApi.recruiting.listCandidates({ roleId: view.candidate.roleId });
   let saved = view.candidate;
   shellApi.recruiting.listCandidates.mockImplementation(async () => ({ ...page, items: [saved] }));
@@ -2857,11 +2853,7 @@ it("opens the requested mobile role inbox with its pending approval available in
 
 it("replaces role chat with candidate detail and restores the same draft on return", async () => {
   setToolActivityPreference("off");
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-    initialPath: "/app/g/group-1?view=results",
-  });
+  const view = await renderRecruiterResults();
   const composer = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
   const chat = composer.closest<HTMLElement>('section[aria-label="Role conversation"]')!;
   const draft = "Keep this unsent note.";
@@ -2937,11 +2929,7 @@ it("keeps one native chat, draft, attachment and pending card through full-width
 
 it("keeps the same role chat widget, draft and native card across direct role pages without creating another thread", async () => {
   setToolActivityPreference("off");
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-    initialPath: "/app/g/group-1?view=results",
-  });
+  const view = await renderRecruiterResults();
   shellApi.recruiting.correspondence.mockResolvedValue({
     roleId: "internal-role",
     status: "ready",
@@ -3106,11 +3094,7 @@ it("reuses each image upload nonce when the second upload fails and the draft is
 });
 
 it("resends the same message after a network failure instead of handing the draft back", async () => {
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-    initialPath: "/app/g/group-1?view=results",
-  });
+  const view = await renderRecruiterResults();
   await view.openRoleChat();
   const composer = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
   shellApi.send
@@ -3128,11 +3112,7 @@ it("resends the same message after a network failure instead of handing the draf
 });
 
 it("never drops a message typed while the role chat is closed", async () => {
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-    initialPath: "/app/g/group-1?view=results",
-  });
+  const view = await renderRecruiterResults();
   await view.collapseRoleChat();
   const composer = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
   const chat = composer.closest<HTMLElement>('section[aria-label="Role conversation"]')!;
@@ -3357,11 +3337,7 @@ it("uses the narrow role column without the desktop metadata gutter and preserve
 });
 
 it("follows the latest messages on role chat reveal while preserving a manually chosen scroll position", async () => {
-  const view = await renderFeedbackShell("group", undefined, {
-    isDeploymentOwner: false,
-    openFeedback: false,
-    initialPath: "/app/g/group-1?view=results",
-  });
+  const view = await renderRecruiterResults();
   await view.collapseRoleChat();
   const transcript = container!.querySelector<HTMLDivElement>('[data-testid="transcript"]')!;
   const card = transcript.querySelector('[data-message-id="pending-main"]');
