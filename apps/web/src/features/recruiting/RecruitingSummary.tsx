@@ -188,6 +188,11 @@ export function RecruitingSummary({ model }: { model: ReturnType<typeof useRecru
               labels={briefFieldLabels}
               onSaved={saved}
             />
+            {model.roleQuestions.map((question) => (
+              <p key={question} className="text-sm text-muted-foreground">
+                {question}
+              </p>
+            ))}
           </BriefSection>
           {brief?.searchFilters.length ? (
             <BriefSection title={<Trans>Where to search</Trans>}>

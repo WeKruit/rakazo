@@ -460,6 +460,10 @@ export function useRecruitingWorkspace({
         // ponytail: arbitrary keys have no display label; only saved prose identifies the question.
         return showDiagnostics ? [question] : [];
       }),
+      // A saved open question stays visible even when its detail does not change who fits.
+      ...(brief?.questions ?? [])
+        .filter((item) => !item.answeredBySourceRefId)
+        .map((item) => item.question),
       ...(workspace?.revision.definitionQuestions ?? []),
       ...criteria.flatMap((criterion) => criterion.definitionQuestions),
     ]),

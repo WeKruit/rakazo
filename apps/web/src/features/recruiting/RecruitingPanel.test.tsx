@@ -7165,6 +7165,65 @@ it("shows sourced brief prose and unresolved confirmation questions in Role and 
   expect(view.container.textContent).toContain("sourcing_quantity_scope");
 });
 
+it("keeps a saved open question for a detail that does not change who fits", async () => {
+  const pending = "What are the on-call expectations? Confirm with the client after the meeting.";
+  const answered = "Is the salary stated in the job description?";
+  api.getWorkspace.mockResolvedValue({
+    role,
+    revision: {
+      ...revision,
+      definitionQuestions: [],
+      criteria: revision.criteria.map((criterion) => ({ ...criterion, definitionQuestions: [] })),
+      brief: {
+        fields: [
+          {
+            key: "salary_range",
+            value: "USD 180,000 to 220,000",
+            state: "known",
+            origin: "jd",
+            consequential: false,
+            sourceRefIds: [source.id],
+          },
+          {
+            key: "on_call",
+            value: null,
+            state: "missing",
+            origin: "user_instruction",
+            consequential: false,
+            sourceRefIds: [],
+          },
+        ],
+        questions: [
+          { id: "on-call", fieldKey: "on_call", question: pending, answeredBySourceRefId: null },
+          {
+            id: "salary",
+            fieldKey: "salary_range",
+            question: answered,
+            answeredBySourceRefId: source.id,
+          },
+        ],
+        rules: [],
+        searchFilters: [],
+      },
+    },
+  });
+  const view = await mounted("thread-1", undefined, false);
+  expect(view.container.textContent).toContain(pending);
+  expect(view.container.textContent).not.toContain(answered);
+  await view.click("Missing info");
+  const definition = [...view.container.querySelectorAll("h3")].find(
+    (item) => item.textContent === "Role definition",
+  )!.parentElement!;
+  expect([...definition.querySelectorAll("p")].map((item) => item.textContent)).toEqual([pending]);
+  await view.render("thread-1", 0, false, undefined, {
+    presentation: "workspace",
+    summary: "brief",
+  });
+  const brief = view.container.querySelector('section[aria-label="Job brief"]')!;
+  expect(brief.textContent).toContain(pending);
+  expect(brief.textContent).not.toContain(answered);
+});
+
 it("names known brief details and asks their missing question without requesting another question", async () => {
   api.getWorkspace.mockResolvedValue({
     role,
