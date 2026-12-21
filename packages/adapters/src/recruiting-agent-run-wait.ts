@@ -728,9 +728,9 @@ export async function reconcileRecruitingSearchDispatches(
   lookup = lookupPeopleSearchCreations,
 ) {
   const pending = await prisma.$queryRaw<
-    Array<{ id: string; token: string; binding: unknown }>
+    Array<{ id: string; status: string; updatedAt: Date; token: string; binding: unknown }>
   >(Prisma.sql`
-    SELECT id, result #>> '{pendingRecruitingSearch,token}' AS token,
+    SELECT id, status, "updatedAt", result #>> '{pendingRecruitingSearch,token}' AS token,
            result #> '{pendingRecruitingSearch,binding}' AS binding
     FROM external_effects WHERE status IN ('executing','uncertain') AND result ? 'pendingRecruitingSearch'
       AND COALESCE(result->>'recruitingDispatchCheckedAt','') < ${new Date(now.getTime() - 120_000).toISOString()}
@@ -743,16 +743,24 @@ export async function reconcileRecruitingSearchDispatches(
   if (!valid.length) return;
   // A dead worker cannot establish whether its POST landed. Even if the provider list is
   // unavailable, role progress must report that uncertainty until a receipt resolves it.
-  await prisma.externalEffect.updateMany({
-    where: { id: { in: valid.map((row) => row.id) }, status: "executing" },
+  const claimed = await prisma.externalEffect.updateManyAndReturn({
+    where: {
+      OR: valid.map(({ id, status, updatedAt, token }) => ({
+        id, status, updatedAt, result: { path: ["pendingRecruitingSearch", "token"], equals: token },
+      })),
+    },
     data: { status: "uncertain" },
+    select: { id: true },
   });
-  const earliest = Math.min(...valid.map((row) => Date.parse(row.binding.createdAt)));
+  if (!claimed.length) return;
+  const ids = new Set(claimed.map((row) => row.id));
+  const current = valid.filter((row) => ids.has(row.id));
+  const earliest = Math.min(...current.map((row) => Date.parse(row.binding.createdAt)));
   const found = await lookup(
-    valid.map((row) => row.token),
+    current.map((row) => row.token),
     new Date(earliest - 300_000),
   );
-  for (const row of valid) {
+  for (const row of current) {
     const run = found.get(row.token);
     if (!run) {
       await prisma.$executeRaw`UPDATE external_effects SET status='uncertain',

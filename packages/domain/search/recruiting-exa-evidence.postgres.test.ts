@@ -4405,14 +4405,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     });
     const token = `token-${binding.creationKey}`;
     expect(storedDispatch.result).toMatchObject({ pendingRecruitingSearch: { token, binding } });
-    // Simulate a crash after Exa accepted the POST, before the native create result was written.
-    const lookup = vi.fn(async () => new Map([[token, originalCreate]]));
-    await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, lookup);
-    await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, lookup);
-    expect(lookup).toHaveBeenCalledTimes(1);
-    await recruiting.failRecruitingSearch(prisma, storedDispatch.id, { error: "late timeout" });
     const unidentified = `lost-${suffix}`;
-    await prisma.externalEffect.create({
+    const { id } = await prisma.externalEffect.create({
       data: {
         spaceId,
         runId: f.run.id,
@@ -4426,14 +4420,36 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         ) as Prisma.InputJsonValue,
       },
     });
-    await recruiting.recordPendingRecruitingSearch(prisma, f.run.id, spaceId, "unmatched-token", {
-      ...binding,
-      creationKey: unidentified,
+    const retry = { ...binding, creationKey: unidentified };
+    await recruiting.recordPendingRecruitingSearch(prisma, f.run.id, spaceId, "old-token", retry);
+    // Two scans read the same token before a 429. One resumes after release, one after readmission.
+    const staleDispatch = {
+      id, status: "executing", updatedAt: storedDispatch.updatedAt, token: "old-token", binding: retry,
+    };
+    await recruiting.releaseRefusedRecruitingSearch(prisma, retry, staleDispatch.token, {
+      userId, spaceId, reason: "HTTP 429", retryable: true,
     });
+    const scan = vi.spyOn(prisma, "$queryRaw");
+    scan.mockResolvedValueOnce([staleDispatch, { ...storedDispatch, token, binding }]);
+    // Simulate a crash after Exa accepted the POST, before the native create result was written.
+    const lookup = vi.fn(async () => new Map([[token, originalCreate]]));
+    await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, lookup);
+    expect(lookup).toHaveBeenCalledExactlyOnceWith([token], expect.any(Date));
+    await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, lookup);
+    expect(await prisma.externalEffect.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      status: "executing", result: { retryableRecruitingDiscovery: retry },
+    });
+    await recruiting.failRecruitingSearch(prisma, storedDispatch.id, { error: "late timeout" });
+    await recruiting.recordPendingRecruitingSearch(prisma, f.run.id, spaceId, "unmatched-token", retry);
     await prisma.externalEffect.update({
       where: { idempotencyKey: unidentified },
-      data: { updatedAt: new Date(Date.now() - 180_000) },
+      data: { updatedAt: storedDispatch.updatedAt },
     });
+    scan.mockResolvedValueOnce([staleDispatch]);
+    await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, lookup);
+    scan.mockRestore();
+    expect(lookup).toHaveBeenCalledOnce();
+    expect((await prisma.externalEffect.findUniqueOrThrow({ where: { id } })).status).toBe("executing");
     const missing = vi.fn(async () => new Map());
     await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, missing);
     await reconcileRecruitingSearchDispatches(prisma, new Date(), 50, missing);
