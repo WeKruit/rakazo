@@ -6,11 +6,11 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import "./fixtures/handoff-loopback-only.mjs";
 import { createApp } from "../../apps/api/src/app.ts";
-import { adapterContextFor } from "@rakazo/agent/tools/adapter-context";
-import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
-import { createEffectLedger } from "@rakazo/agent/tools/effects";
-import { buildToolSet } from "@rakazo/agent/tools/factory";
-import { recruitingCatalog } from "@rakazo/agent/tools/recruiting/catalog";
+import { adapterContextFor } from "../../packages/agent/src/tools/adapter-context.ts";
+import { createSendConfirmation } from "../../packages/agent/tools/_kit/confirmation.ts";
+import { createEffectLedger } from "../../packages/domain/approvals/index.ts";
+import { buildToolSet } from "../../packages/agent/src/runtime/pi-tool-set.ts";
+import { recruitingCatalog } from "../../packages/agent/src/tools/recruiting/catalog.ts";
 import { admitCandidateArrival } from "../../packages/adapters/src/candidate-mail-arrival.ts";
 import {
   ComposioEmulator,

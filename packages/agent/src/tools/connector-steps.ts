@@ -20,7 +20,7 @@ import {
 } from "@rakazo/adapters/modules/work-estimate";
 import { emailLookupFailure } from "@rakazo/core";
 import type { ToolCall } from "../../tools/_kit/contract.js";
-import { effectKey } from "../../tools/_kit/effects.js";
+import { effectKey } from "@rakazo/domain/approvals";
 
 // The executor's recruiting steps around a connector call (applyToolNow), moved beside the
 // connector catalog: the role's next people for an email lookup and its countdown before the

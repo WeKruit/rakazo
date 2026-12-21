@@ -5,7 +5,7 @@ import { IsolationError } from "@rakazo/db"
 import { candidateMailDispatchLock } from "@rakazo/domain/mail"
 import { roleMaterialCandidateIdentities } from "@rakazo/domain/candidates";
 import type { ToolCall } from "@rakazo/agent/tools/contract";
-import { effectKey } from "@rakazo/agent/tools/effects";
+import { effectKey } from "@rakazo/domain/approvals";
 import type { RecruitingToolDeps, RecruitingTurn } from "@rakazo/agent/tools/recruiting/turn";
 import { lockMailDisposition, reopenMailDisposition } from "./candidate-mail-disposition.js";
 import {

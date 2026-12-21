@@ -16,7 +16,7 @@ import type {
   SendToolDefinition,
   ToolCall,
 } from "@rakazo/agent/tools/contract";
-import { createEffectLedger, effectKey } from "@rakazo/agent/tools/effects";
+import { createEffectLedger, effectKey } from "@rakazo/domain/approvals";
 import { buildToolSet } from "@rakazo/agent/runtime/pi-tool-set";
 import { LocalArtifactStore } from "./artifacts.js";
 import { McpConnector } from "./mcp-connector.js";

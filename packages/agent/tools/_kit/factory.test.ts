@@ -10,7 +10,7 @@ import type {
   ToolScope,
   ToolServices,
 } from "./contract.js";
-import { effectKey } from "./effects.js";
+import { effectKey } from "@rakazo/domain/approvals";
 import { buildOperations, dispatchApproved } from "./factory.js";
 import { buildToolSet } from "../../src/runtime/pi-tool-set.js";
 

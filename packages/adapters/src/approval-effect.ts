@@ -131,15 +131,6 @@ export type DuplicateEffectGate =
   | { action: "paused" }
   | { action: "uncertain"; toolName: string };
 
-export type ExternalEffectStore = {
-  externalEffect: {
-    updateMany: (args: {
-      where: { id: string; status: string };
-      data: { status: string };
-    }) => Promise<{ count: number }>;
-  };
-};
-
 const DENIED_ACTION = "The user denied this action on its card; nothing was done.";
 
 /** The send card's own subject beside the reading of a new title, when the card was a send. */
@@ -210,17 +201,6 @@ function uncertainEffectResult(toolName: string): UncertainEffectResult {
     error: `The ${toolName} outcome could not be verified. It was not replayed to avoid a duplicate side effect. Verify the destination before proposing another action.`,
     uncertain: true,
   };
-}
-
-export async function claimIntendedEffect(
-  store: ExternalEffectStore,
-  effectId: string,
-): Promise<boolean> {
-  const claimed = await store.externalEffect.updateMany({
-    where: { id: effectId, status: "intended" },
-    data: { status: "executing" },
-  });
-  return claimed.count === 1;
 }
 
 export async function completeExternalEffect(

@@ -9,7 +9,7 @@ import type {
   ToolOutput,
   ToolServices,
 } from "./contract.js";
-import { effectKey, unknownOutcome } from "./effects.js";
+import { effectKey, unknownOutcome } from "@rakazo/domain/approvals";
 
 /** A tool's result as Pi stores it: our own result shape, or the output as JSON text. */
 export function toToolResult(output: ToolOutput): ToolResult<unknown> {

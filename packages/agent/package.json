@@ -14,11 +14,6 @@
       "development": "./tools/_kit/contract.ts",
       "default": "./tools/_kit/contract.ts"
     },
-    "./tools/effects": {
-      "types": "./tools/_kit/effects.ts",
-      "development": "./tools/_kit/effects.ts",
-      "default": "./tools/_kit/effects.ts"
-    },
     "./tools/parameters": {
       "types": "./tools/_kit/parameters.ts",
       "development": "./tools/_kit/parameters.ts",

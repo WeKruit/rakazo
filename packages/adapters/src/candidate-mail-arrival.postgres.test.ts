@@ -19,7 +19,7 @@ import {
   readRoleReplyApprovalEvidence,
 } from "@rakazo/agent/runtime/role-mail-evidence";
 import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
-import { createEffectLedger } from "@rakazo/agent/tools/effects";
+import { createEffectLedger } from "@rakazo/domain/approvals";
 import { feedbackTool } from "@rakazo/agent/tools/recruiting/feedback";
 import { recordTools } from "@rakazo/agent/tools/recruiting/records";
 import { readActorArtifact } from "./artifact-read.js";

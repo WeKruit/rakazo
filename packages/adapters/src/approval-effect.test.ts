@@ -1,10 +1,10 @@
+import { beginExternalEffect } from "@rakazo/domain/approvals";
 import { catalogApprovalDetails, catalogApprovalRequest } from "@rakazo/core";
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
   catalogApprovalConnectorId,
-  claimIntendedEffect,
   completeExternalEffect,
   deniedCardsSince,
   inputPausedToolResult,
@@ -120,7 +120,7 @@ describe("resolveDuplicateEffectGate", () => {
   });
 });
 
-describe("claimIntendedEffect", () => {
+describe("beginExternalEffect", () => {
   it("claims intended effects exactly once", async () => {
     const store = {
       externalEffect: {
@@ -128,8 +128,8 @@ describe("claimIntendedEffect", () => {
       },
     };
 
-    await expect(claimIntendedEffect(store, "effect-1")).resolves.toBe(true);
-    await expect(claimIntendedEffect(store, "effect-1")).resolves.toBe(false);
+    await expect(beginExternalEffect(store, "effect-1", "intended")).resolves.toBe(true);
+    await expect(beginExternalEffect(store, "effect-1", "intended")).resolves.toBe(false);
     expect(store.externalEffect.updateMany).toHaveBeenCalledWith({
       where: { id: "effect-1", status: "intended" },
       data: { status: "executing" },

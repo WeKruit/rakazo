@@ -12,7 +12,7 @@ import { boundDirectApprovalRequest, catalogApprovalRequest } from "@rakazo/core
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
 import { connectorDefinitions } from "@rakazo/agent/tools/connector/catalog";
-import { createEffectLedger, effectKey } from "@rakazo/agent/tools/effects";
+import { createEffectLedger, effectKey } from "@rakazo/domain/approvals";
 import { feedbackTool } from "@rakazo/agent/tools/recruiting/feedback";
 import {
   peopleSearchReturned,

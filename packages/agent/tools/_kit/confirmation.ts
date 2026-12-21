@@ -8,16 +8,14 @@ import {
   sendRequestHash,
   takeCardConfirmation,
 } from "@rakazo/adapters/modules/send-confirmation";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
-import { boundDirectApprovalDetails, isApprovalAskBlock } from "@rakazo/core";
+import { boundDirectApprovalDetails } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { createThreadMessageInTransaction } from "@rakazo/db"
-import { appendEventInTransaction } from "@rakazo/domain/conversations";
+import { publishApprovalCard } from "@rakazo/domain/conversations";
 import { showSenderNames } from "../../src/tools/card-sender-names.js";
 import { standingSendRule } from "../../src/tools/standing-send-approval.js";
 import type { ConfirmationDecision, SendConfirmation, ToolCall } from "./contract.js";
-import type { Ledger } from "./effects.js";
-import { effectKey, storedOutcome } from "./effects.js";
+import { approvedEffectRequest, effectKey, type Ledger } from "@rakazo/domain/approvals";
+import { storedOutcome } from "./effects.js";
 
 // Send confirmation for the runner (plan step 5, workstream C), over R1's send-confirmation.ts.
 // A send tool's `execute` calls `decide` (factory.ts); the confirmation is never in Pi's
@@ -100,6 +98,10 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
         idempotencyKey: effectKey(call.invocationId),
         request: send.request,
       });
+      const approved = async () => ({
+        kind: "confirmed" as const, effectId: claimed.effectId,
+        request: await approvedEffectRequest(deps.prisma, scope, claimed.effectId),
+      });
       if (claimed.duplicate) {
         const stored = storedOutcome(claimed.duplicate, toolName);
         if ("result" in stored) return { kind: "settled", result: stored.result };
@@ -108,16 +110,7 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
           if (send.ownerRule && (!isObject(evidence) || evidence.ownerRule !== true ||
               evidence.promptMessageId !== call.promptMessageId))
             throw new Error("The approved action belongs to a different prompt.");
-          return {
-            kind: "confirmed",
-            effectId: claimed.effectId,
-            request: (
-              await deps.prisma.externalEffect.findUniqueOrThrow({
-                where: { id: claimed.effectId },
-                select: { request: true },
-              })
-            ).request as JsonValue,
-          };
+          return approved();
         }
         if (
           stored.open === "intended" &&
@@ -144,15 +137,7 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
           ruleId: standing.id,
           chosenAt: standing.createdAt.toISOString(),
         });
-        const approved = await deps.prisma.externalEffect.findUniqueOrThrow({
-          where: { id: claimed.effectId },
-          select: { request: true },
-        });
-        return {
-          kind: "confirmed",
-          effectId: claimed.effectId,
-          request: approved.request as JsonValue,
-        };
+        return approved();
       }
 
       if (!(await showCard(deps.prisma, call, toolName, claimed.effectId, send, secrets)))
@@ -232,63 +217,8 @@ async function showCard(
     block.status = "answered";
     block.answer = "always";
   }
-  const blocks = [block, ...(send.card.files ?? [])];
-  return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${scope.threadId} FOR NO KEY UPDATE`;
-    if (standing)
-      await tx.externalEffect.update({
-        where: { id: effectId, runId, status: "intended" },
-        data: {
-          status: "approved",
-          result: { ...(isObject(send.evidence) ? send.evidence : {}), standingApproval: standing },
-        },
-      });
-    const waiting = standing
-      ? []
-      : await tx.message.findMany({
-          where: { threadId: scope.threadId, runId, botId: scope.botId, role: "bot" },
-          select: { blocks: true },
-        });
-    const another = waiting.some((message) => {
-      const blocks = MessageBlockSchema.array().safeParse(message.blocks);
-      return (
-        blocks.success &&
-        blocks.data.some(
-          (other) =>
-            other.kind === "ask" &&
-            other.status === "pending" &&
-            other.approvalEffectId !== effectId &&
-            isApprovalAskBlock(other),
-        )
-      );
-    });
-    if (another) {
-      await tx.externalEffect.update({
-        where: { id: effectId, runId, status: "intended" },
-        data: { result: { queuedApproval: { blocks, evidence: send.evidence ?? null } } },
-      });
-      return false;
-    }
-    if (send.evidence !== undefined && !standing)
-      await tx.externalEffect.updateMany({
-        where: { id: effectId, status: "intended" },
-        data: { result: send.evidence as never },
-      });
-    const message = await createThreadMessageInTransaction(tx, {
-      threadId: scope.threadId,
-      role: "bot",
-      blocks,
-      botId: scope.botId,
-      runId,
-    });
-    await appendEventInTransaction(tx, {
-      spaceId: scope.spaceId,
-      threadId: scope.threadId,
-      botId: scope.botId,
-      type: "thread.message.created",
-      runId,
-      payload: { messageId: message.id, role: "bot", blocks },
-    });
-    return true;
+  return publishApprovalCard(prisma, {
+    spaceId: scope.spaceId, threadId: scope.threadId, botId: scope.botId, runId, effectId,
+    blocks: [block, ...(send.card.files ?? [])], evidence: send.evidence, standing,
   });
 }

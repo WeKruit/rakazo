@@ -64,8 +64,8 @@ import type {
   ToolOutput,
   ToolScope,
 } from "../../../tools/_kit/contract.js";
-import type { Ledger } from "../../../tools/_kit/effects.js";
-import { effectKey, failureText, storedOutcome } from "../../../tools/_kit/effects.js";
+import { effectKey, type Ledger } from "@rakazo/domain/approvals";
+import { failureText, storedOutcome } from "../../../tools/_kit/effects.js";
 import { normalizeAgentToolNames, parametersFor } from "../../../tools/_kit/parameters.js";
 import type { ReplySteps } from "../connector-reply.js";
 import { standingSendKind } from "../standing-send-approval.js";

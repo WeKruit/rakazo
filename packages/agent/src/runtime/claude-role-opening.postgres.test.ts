@@ -9,7 +9,7 @@ import { expect, it } from "vitest";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { typedRoleQuestion } from "./claude-role-opening.js";
 import { roleTool } from "../tools/recruiting/role.js";
-import { createEffectLedger } from "../../tools/_kit/effects.js";
+import { createEffectLedger } from "@rakazo/domain/approvals";
 
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
   "saves the consumed correction as evidence without changing the role run's opening request",

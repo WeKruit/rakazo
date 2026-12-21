@@ -173,7 +173,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
 
   it("shares shortlist revisions and receipts between page and agent without undoing later choices", async () => {
     const { recordTools } = await import("../../agent/src/tools/recruiting/records.js");
-    const { createEffectLedger } = await import("../../agent/tools/_kit/effects.js");
+    const { createEffectLedger } = await import("../approvals/index.js");
     const { thread, role, run } = await roleRunFixture("Shortlist Ada");
     const roleId = role.role.id;
     const candidateKey = "linkedin:/in/ada";
@@ -263,7 +263,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     });
     const { researchTool } = await import("../../agent/src/tools/recruiting/research.js");
     const { candidatesTool } = await import("../../agent/src/tools/recruiting/candidates.js");
-    const { createEffectLedger } = await import("../../agent/tools/_kit/effects.js");
+    const { createEffectLedger } = await import("../approvals/index.js");
     const notify = vi.fn(async () => {});
     const deps = { prisma, artifacts: {}, events: { notify } } as never;
     const call = () => ({

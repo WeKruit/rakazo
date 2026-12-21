@@ -1,3 +1,4 @@
+import { effectKey } from "@rakazo/domain/approvals";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { AgentToolCompletion, ConnectorTool } from "@rakazo/adapter-kit";
 import { AskUserInputSchema, disabledBuiltinToolSet } from "@rakazo/contracts";
@@ -596,7 +597,7 @@ function toPlainAgentTool(
       const rawCallId =
         toolCallId || `${host.request.runId}:${tool.name}:${host.toolCallSeq.value++}`;
       // Backend idempotency keys on this id; Pi wire IDs remain untouched.
-      const executionId = JSON.stringify(["pi-tool", "main", rawCallId]);
+      const executionId = effectKey(rawCallId);
       if (!beginToolCall(host)) {
         return {
           content: [{ type: "text", text: "Skipped: tool-call limit reached." }],

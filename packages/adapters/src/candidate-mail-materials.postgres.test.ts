@@ -12,7 +12,7 @@ import { adapterContextFor } from "@rakazo/agent/tools/adapter-context";
 import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
 import { gmailBatchDefinition } from "@rakazo/agent/tools/connector/gmail-batch";
 import type { ToolCall } from "@rakazo/agent/tools/contract";
-import { createEffectLedger } from "@rakazo/agent/tools/effects";
+import { createEffectLedger } from "@rakazo/domain/approvals";
 import { recordTools } from "@rakazo/agent/tools/recruiting/records";
 import type { RecruitingToolDeps } from "@rakazo/agent/tools/recruiting/turn";
 import { readActorArtifact } from "./artifact-read.js";

@@ -14,12 +14,11 @@ import { parseConnectorToolArgs } from "@rakazo/adapters/modules/lazy-tool-catal
 import { executeRecruitingRoleTool } from "@rakazo/adapters/modules/recruiting-tools";
 import type {
   ActionToolDefinition,
-  EffectLedger,
   SendToolDefinition,
   ToolCall,
   ToolScope,
 } from "../../../tools/_kit/contract.js";
-import { effectKey } from "../../../tools/_kit/effects.js";
+import { effectKey, type EffectLedger } from "@rakazo/domain/approvals";
 import { recruitingCatalog } from "./catalog.js";
 import { personalSkillsTool } from "./personal-skills.js";
 import { schedulingTool } from "./scheduling.js";

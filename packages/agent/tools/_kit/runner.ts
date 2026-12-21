@@ -23,7 +23,7 @@ import { showSavedRoleEmails } from "../../src/tools/recruiting/show-role-emails
 import { boundToolResult } from "../../src/tools/results.js";
 import { createSendConfirmation } from "./confirmation.js";
 import type { ToolCall } from "./contract.js";
-import { createEffectLedger } from "./effects.js";
+import { createEffectLedger } from "@rakazo/domain/approvals";
 import { createRunOperations } from "./operation.js";
 
 // The runner's tools for one worker (plan step 5, workstream D): every family's catalog built

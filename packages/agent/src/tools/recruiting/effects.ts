@@ -1,15 +1,13 @@
 import type { JsonValue } from "@rakazo/contracts";
-import type { ExternalEffectStore } from "@rakazo/adapters/modules/approval-effect";
-import { claimIntendedEffect } from "@rakazo/adapters/modules/approval-effect";
 import type { ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
-import { effectKey } from "../../../tools/_kit/effects.js";
+import { effectKey, beginExternalEffect, type ExternalEffectStore } from "@rakazo/domain/approvals";
 
 // One effect row per recruiting write, as the executor recorded it (`recordEffect` before the
 // call, `completeEffect` after it), now through the contract's ledger keyed by Pi's invocation
 // id (Stripe `Idempotency-Key`). A write whose domain service completes the row in its own
 // transaction (role save, candidate decision, shortlist, CRM binding, research saves) passes
 // `atomic`, the store its row is in: the row is taken (`intended` → `executing`, as the executor's
-// `claimIntendedEffect`), then its service locks the row, checks the stored request and writes the
+// `beginExternalEffect`), then its service locks the row, checks the stored request and writes the
 // receipt with the records, so running it again over a row left `executing` by a crash can never
 // act twice.
 
@@ -54,7 +52,7 @@ export async function withEffect(
   // A fresh row is taken before its service runs; one left `executing` by a crash is the
   // service's to settle against its own receipt.
   if (options.atomic && !claimed.duplicate)
-    await claimIntendedEffect(options.atomic, effect.effectId);
+    await beginExternalEffect(options.atomic, effect.effectId, "intended");
   let result: ToolOutput;
   try {
     result = await work(effect);

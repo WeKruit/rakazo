@@ -8,6 +8,7 @@ import type {
   AskFormResponse,
   BotSecretDestination,
   ConnectionAskAnswer,
+  JsonValue,
   MessageBlock,
   ProductEvent,
 } from "@rakazo/contracts";
@@ -662,10 +663,66 @@ async function routineInputReceipt(
   });
 }
 
-export async function publishNextQueuedApproval(
-  tx: Prisma.TransactionClient,
-  input: { spaceId: string; threadId: string; runId: string; botId: string },
+type ApprovalScope = { spaceId: string; threadId: string; runId: string; botId: string };
+
+async function writeApprovalCard(tx: Prisma.TransactionClient, scope: ApprovalScope, blocks: MessageBlock[]) {
+  const { spaceId, threadId, runId, botId } = scope;
+  const message = await createThreadMessageInTransaction(tx, { threadId, role: "bot", botId, runId, blocks });
+  await appendEventInTransaction(tx, {
+    spaceId, threadId, botId, runId, type: "thread.message.created",
+    payload: { messageId: message.id, role: "bot", blocks },
+  });
+}
+
+/** A second pending send in this run waits for the first card's answer. */
+export async function publishApprovalCard(
+  prisma: Pick<PrismaClient, "$transaction">,
+  input: ApprovalScope & {
+    effectId: string;
+    blocks: MessageBlock[];
+    evidence?: JsonValue;
+    standing?: { ruleId: string; chosenAt: string };
+  },
 ) {
+  const { threadId, runId, botId, effectId, blocks, evidence, standing } = input;
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
+    if (standing) {
+      const details = evidence && typeof evidence === "object" && !Array.isArray(evidence) ? evidence : {};
+      await tx.externalEffect.update({
+        where: { id: effectId, runId, status: "intended" },
+        data: { status: "approved", result: { ...details, standingApproval: standing } },
+      });
+    } else {
+      const waiting = await tx.message.findMany({
+        where: { threadId, runId, botId, role: "bot" },
+        select: { blocks: true },
+      });
+      const another = waiting.some((message) =>
+        MessageBlockSchema.array().safeParse(message.blocks).data?.some(
+          (other) => other.kind === "ask" && other.status === "pending" &&
+            other.approvalEffectId !== effectId && isApprovalAskBlock(other),
+        ),
+      );
+      if (another) {
+        await tx.externalEffect.update({
+          where: { id: effectId, runId, status: "intended" },
+          data: { result: { queuedApproval: { blocks, evidence: evidence ?? null } } },
+        });
+        return false;
+      }
+      if (evidence !== undefined)
+        await tx.externalEffect.updateMany({
+          where: { id: effectId, status: "intended" },
+          data: { result: evidence as Prisma.InputJsonValue },
+        });
+    }
+    await writeApprovalCard(tx, input, blocks);
+    return true;
+  });
+}
+
+export async function publishNextQueuedApproval(tx: Prisma.TransactionClient, input: ApprovalScope) {
     // The thread row lock covers both creating individual cards and advancing this queue.
     const [next] = await tx.$queryRaw<Array<{ id: string; queued: { blocks: unknown; evidence: Prisma.InputJsonValue | null } }>>`
       SELECT id, result->'queuedApproval' AS queued FROM external_effects
@@ -676,13 +733,7 @@ export async function publishNextQueuedApproval(
       if (!nextBlocks.some(b => b.kind === "ask" && b.approvalEffectId === next.id && b.status === "pending"))
         throw new Error("Queued approval does not match its original request.");
       await tx.$executeRaw`UPDATE external_effects SET result=result->'queuedApproval'->'evidence' WHERE id=${next.id}`;
-      const published = await createThreadMessageInTransaction(tx, {
-        threadId: input.threadId, role: "bot", botId: input.botId, runId: input.runId, blocks: nextBlocks,
-      });
-      await appendEventInTransaction(tx, {
-        spaceId: input.spaceId, threadId: input.threadId, botId: input.botId, runId: input.runId,
-        type: "thread.message.created", payload: { messageId: published.id, role: "bot", blocks: nextBlocks },
-      });
+      await writeApprovalCard(tx, input, nextBlocks);
     }
 }
 

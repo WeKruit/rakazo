@@ -41,7 +41,7 @@ import { recruitingRoundDelivery, roundOrder } from "@rakazo/adapters/modules/tu
 import { withWorkNote, workEstimateAfterAgentRun } from "@rakazo/adapters/modules/work-estimate";
 import { persistMessageInTransaction } from "../../runtime/run-projection.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
-import { effectKey } from "../../../tools/_kit/effects.js";
+import { effectKey } from "@rakazo/domain/approvals";
 import { savedCandidateKeyForm } from "./candidate-keys.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";

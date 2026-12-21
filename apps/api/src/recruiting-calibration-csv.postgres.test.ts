@@ -10,7 +10,7 @@ import { saveExaAssessment } from "@rakazo/domain/search";
 import { expect, it } from "vitest";
 import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
 import type { ToolCall } from "@rakazo/agent/tools/contract";
-import { createEffectLedger } from "@rakazo/agent/tools/effects";
+import { createEffectLedger } from "@rakazo/domain/approvals";
 import { researchTool } from "@rakazo/agent/tools/recruiting/research";
 import { recruitingRoundCsv } from "../../../packages/adapters/src/turn-end-guard.js";
 import { LocalArtifactStore } from "../../../packages/adapters/src/artifacts.js";

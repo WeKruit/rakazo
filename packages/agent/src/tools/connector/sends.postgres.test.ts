@@ -35,7 +35,7 @@ import {
 import { offerCardConfirmation, sendRequestHash } from "@rakazo/adapters/modules/send-confirmation";
 import { createSendConfirmation } from "../../../tools/_kit/confirmation.js";
 import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../../../tools/_kit/contract.js";
-import { createEffectLedger, effectKey } from "../../../tools/_kit/effects.js";
+import { approvedEffectRequest, createEffectLedger, effectKey } from "@rakazo/domain/approvals";
 import { buildOperations, dispatchApproved } from "../../../tools/_kit/factory.js";
 import { buildToolSet } from "../../runtime/pi-tool-set.js";
 import { createReplySteps, type ReplyStepsDeps } from "../connector-reply.js";
@@ -1687,6 +1687,36 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       status ? { status: "completed", result } : { status: "uncertain", result: { providerResult } },
     );
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("claims a shared effect once across retries and never exposes a different workspace's receipt", async () => {
+    const effects = createEffectLedger(p);
+    const input = {
+      scope, runId: (await run()).id, kind: "send_message",
+      idempotencyKey: effectKey(randomUUID()), request: { body: "pending" },
+    };
+    const claims = await Promise.all([effects.claim(input), effects.claim(input)]);
+    expect(claims.filter(c => !c.duplicate)).toHaveLength(1);
+    const effectId = claims[0]!.effectId;
+    expect(claims[1]!.effectId).toBe(effectId);
+    expect((await Promise.all(claims.map(c => effects.begin(c.effectId, "intended")))).filter(Boolean)).toHaveLength(1);
+    await effects.complete(effectId, "succeeded", { sent: true });
+    await expect(effects.claim({ ...input, scope: { ...scope, spaceId: randomUUID() } })).rejects.toThrow("space");
+    await expect(effects.claim(input)).resolves.toMatchObject({ duplicate: { status: "completed", result: { sent: true } } });
+  });
+
+  it("reads the approved version only from the originating conversation", async () => {
+    const ledger = createEffectLedger(p);
+    const { effectId } = await ledger.claim({
+      scope, runId: (await run()).id, kind: "send_message",
+      idempotencyKey: effectKey(randomUUID()), request: { body: "draft" },
+    });
+    await expect(approvedEffectRequest(p, scope, effectId)).rejects.toThrow();
+    await p.externalEffect.update({
+      where: { id: effectId }, data: { status: "approved", request: { body: "edited" } },
+    });
+    await expect(approvedEffectRequest(p, scope, effectId)).resolves.toEqual({ body: "edited" });
+    await expect(approvedEffectRequest(p, { ...scope, threadId: randomUUID() }, effectId)).rejects.toThrow();
   });
 
   it("a provider answer that arrives after another caller stored unknown is kept", async () => {

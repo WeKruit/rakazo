@@ -1,3 +1,4 @@
+import type { EffectLedger } from "@rakazo/domain/approvals";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { SendCardDisplay } from "@rakazo/adapters/modules/approval-ask";
 import type { JsonValue, MailReply, MessageBlock, ToolResult } from "@rakazo/contracts";
@@ -203,26 +204,6 @@ export interface SendToolDefinition<TArgs = Record<string, unknown>>
 export type ToolDefinition<TArgs = Record<string, unknown>> =
   | ActionToolDefinition<TArgs>
   | SendToolDefinition<TArgs>;
-
-/**
- * The effect ledger (`external_effects`, existing `recordEffect` / `completeEffect`, moved out of
- * executor.ts): one row per idempotency key, so a call that runs twice never acts twice
- * (Stripe / Nylas `Idempotency-Key`).
- */
-export interface EffectLedger {
-  claim(input: {
-    scope: ToolScope;
-    runId: string;
-    kind: string;
-    idempotencyKey: string;
-    request: JsonValue;
-  }): Promise<{ effectId: string; duplicate?: { status: string; result: JsonValue } }>;
-  complete(
-    effectId: string,
-    status: "succeeded" | "failed" | "unknown",
-    result: JsonValue,
-  ): Promise<void>;
-}
 
 /**
  * The model's structured claim that a waiting card was confirmed by the recruiter's typed message
