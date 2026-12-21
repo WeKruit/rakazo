@@ -580,11 +580,7 @@ try {
       select: { sourceThread: { select: { groupId: true, id: true } } },
     });
     const roleGroup = role.sourceThread.groupId;
-    await rpc("threads/send", {
-      groupId: roleGroup,
-      addressing: "coordinator",
-      text: "Which role schedule should we use?",
-    });
+    // new_role forwards the original request. A second typed message would answer its card.
     const child = await until("second independent native card", async () => {
       const c = await getCard(roleGroup, "toolu_role_card");
       return c?.status === "pending" && c;
@@ -916,10 +912,24 @@ try {
       }
     }
     if (mode === "refuse") {
-      const failure = await until("visible failed role turn", () =>
-        app.prisma.run.findFirst({ where: { trigger: "bot_message", status: "failed" } }),
+      // A role answer remains visible there even if the model never sends it back to Kruit.
+      const target = await until("role created", () =>
+        app.prisma.recruitingRole.findFirst({
+          where: { title: "Platform Product" },
+          select: { sourceThread: { select: { groupId: true, id: true } } },
+        }),
       );
-      assert.match(JSON.stringify(failure.error), /confirm|delivery/);
+      const roleRun = await until("forwarded role turn completed", () =>
+        app.prisma.run.findFirst({
+          where: { threadId: target.sourceThread.id, trigger: "user", status: "completed" },
+        }),
+      );
+      const roleChat = await rpc("threads/get", { groupId: target.sourceThread.groupId });
+      const parent = await rpc("threads/get", { groupId: global.id });
+      assert.equal(roleChat.messages.filter((m) =>
+        m.runId === roleRun.id && m.blocks.some((b) => b.text === decision)).length, 1);
+      assert.equal(JSON.stringify(parent.messages).includes(decision), false);
+      assert.equal(supervisorAnswersRequested, 0);
       assert.equal(
         await app.prisma.sessionEntry.count({
           where: {
@@ -932,7 +942,7 @@ try {
         }),
         0,
       );
-      console.log("Role refusal was visible without a fabricated supervisor reply", failure.id);
+      console.log("PASS ROLE ANSWER WITHOUT FABRICATED RECEIPT", roleRun.id);
     } else if (mode !== "uncertain") {
       await until("peer return", async () =>
         (await app.prisma.message.findMany({ where: { threadId, role: "bot" } })).some((m) =>
