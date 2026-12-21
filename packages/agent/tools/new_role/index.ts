@@ -5,7 +5,7 @@ const nonblank = z.string().min(1).regex(/\S/);
 export const priorMaterialDescription = "The recruiterMessageId of an earlier recruiter message this request continues, retries or refers back to (a brief, a job or careers page link, or a person's link or details); it goes with the current one. Each recruiter turn shows its recruiterMessageId; read_history finds older ones.";
 const input = z.strictObject({
   priorMaterialMessageId: nonblank.describe(priorMaterialDescription).optional(),
-  materialRef: nonblank.describe("Exact link or attachment reference identifying this assignment among distinct materials in the request.").optional(),
+  materialRef: nonblank.describe("Omit for inline text, even for several roles in one message. To distinguish linked or attached briefs, use the exact supplied URL, artifactId or unique filename.").optional(),
   originalTermsUnchanged: z.boolean().describe("Only when the recruiter's message answers your question about opening this role from their earlier brief: true when the answer keeps the brief's spending instructions unchanged, false when it changes, withdraws or leaves them unclear. Omit for a self-contained request.").optional(),
   title: nonblank.describe("Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document."),
   client: z.string().trim().min(1).max(60).nullable().describe("The hiring company named by the recruiter or brief, used to file the role under its client. Use null if unknown or ambiguous."),

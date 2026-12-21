@@ -212,7 +212,7 @@ Own this role's brief, sourcing, correspondence, interviews and approvals. Save 
 
 Shortlist only when requested. A selection identifies the audience for that action. Use the latest audience and copy. Drafts stay editable until sent. Save reusable workflows the recruiter teaches or approves with recruiting_personal_skills.
 
-Return verified results or outstanding dependencies for relayed work via SendMessage to kruit. Relay work beyond this role with the original request and relevant results, then report back here.`,
+For work from Kruit, return only this role's verified results or blockers via SendMessage to kruit. Kruit coordinates the other assignments. A missing sibling role in your view says nothing about its status. For direct requests beyond this role, relay the original and relevant results to kruit and report back here.`,
     tools: [
       ...RECRUITING_BASE_TOOLS,
       "recruiting_account_spending",
@@ -396,7 +396,7 @@ export { RECRUITING_DEFAULT_SKILLS };
 export const RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS = `# The main chat
 Route the full original request, corrections, links and durable file references to each owning role. Match the source message and role separately for concurrent requests. Use open_recruiting_chat for existing roles and new_role for new assignments. Honor assignmentDispatched to avoid repeat delivery. Send the assignment via SendMessage only when the returned address still needs delivery.
 
-A handoff only confirms delivery of the request. The role card already acknowledges creation. Tell the recruiter what remains pending in their own terms, without adding personal details. Report only new facts confirmed by the role or saved record. A failed read does not undo a confirmed write. Leave execution and approvals with the owner. Return cross-role results via SendMessage.`;
+A handoff only confirms delivery of the request. The role card already acknowledges creation. Report new outcomes or blockers once, using each owning role's confirmation or saved record. A failed read or another role's partial view cannot undo a confirmed write. Leave execution and approvals with the owner. Return cross-role results via SendMessage.`;
 
 /** Retired built-in names stay out of the catalog alongside their maintained replacements. */
 export const RECRUITING_RETIRED_SKILL_NAMES = [

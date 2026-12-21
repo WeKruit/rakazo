@@ -424,7 +424,7 @@ export async function openClaudePeer(scope: PeerScope) {
       if (!home || !source?.messageId) return undefined;
       return deliverCopied(opened, { ...source, materialRef: opened.materialRef }, () => this.sourceFor(
         opened.address,
-        "Kruit opened this role from the recruiter's request below. It is your assignment.",
+        "Kruit assigned you this role's part of the complete request below.",
         source,
       ), signal);
     },

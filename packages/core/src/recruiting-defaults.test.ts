@@ -136,6 +136,8 @@ describe("maintained recruiting defaults", () => {
     expect(text).toContain("Read the requested page, counts and filters from the tools");
     expect(text).toContain("A handoff only confirms delivery of the request");
     expect(text).toContain("The role card already acknowledges creation");
+    expect(RECRUITING_DEFAULT_BOTS.find(bot => bot.key === "main")?.instructions)
+      .toContain("A missing sibling role in your view says nothing about its status");
     expect(text).not.toContain("Briefly acknowledge successful routing");
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("A preview is read-only");
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("Keep supplied body text intact");

@@ -396,7 +396,10 @@ describe("product tools on the Claude SDK", () => {
         expect(tools).toHaveLength(1);
         for (const extra of [{ clientUrl: "bad" }, { materialRef: " " }, { materialRef: 1 }, { messageId: "forged" }, { recruiterMessageId: "other" }])
           expect(await f.before("bad", input({ ...args, ...extra }))).toMatchObject({ permissionDecision: "deny" });
-        expect(tools[0]!.inputSchema).toMatchObject({ additionalProperties: false, properties: { materialRef: { type: "string" } } });
+        expect(tools[0]!.inputSchema).toMatchObject({
+          additionalProperties: false,
+          properties: { materialRef: { type: "string", description: expect.stringContaining("Omit for inline text") } },
+        });
         expect(await f.before("open", input(args))).toMatchObject({ permissionDecision: "allow" });
         const call = { name, arguments: args, _meta: { "claudecode/toolUseId": "open" } };
         await f.client.callTool(call);

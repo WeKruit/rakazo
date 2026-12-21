@@ -458,5 +458,6 @@ it("hands a newly opened role the recruiter's original request at once (round G 
   expect(scope).toEqual({ spaceId: "space", userId: "recruiter", threadId: "role-thread", botId: "bot" });
   expect(input).toMatchObject({ kind: "message", trigger: "user", messageId: "copied-words" });
   expect((input as { payload: { text: string } }).payload.text).toContain("原话");
+  expect((input as { payload: { text: string } }).payload.text).toContain("this role's part");
   expect(f.wake).toHaveBeenCalledWith("role-session");
 });
