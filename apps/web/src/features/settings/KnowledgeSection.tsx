@@ -286,7 +286,7 @@ function MemoryDocumentList({
             </div>
           )}
           {(rendered || doc.scope === "user") && openId !== doc.id ? (
-            <div className="px-2.5 pb-3 text-sm break-words" dir="auto">
+            <div className="px-2.5 pb-3 text-sm break-words [&_p]:whitespace-pre-wrap" dir="auto">
               {doc.content.trim() ? (
                 <ChatMarkdown>{doc.content}</ChatMarkdown>
               ) : (

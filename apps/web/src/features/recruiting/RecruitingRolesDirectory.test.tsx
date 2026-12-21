@@ -229,7 +229,7 @@ it("shows each role's pipeline and next step, and opens its record with requirem
       scope: "group",
       botId: null,
       path: "MEMORY.md",
-      content: "Visa sponsorship: yes.",
+      content: "Visa sponsorship: yes.\nLocation: remote.",
       revision: 2,
       updatedAt: "2026-12-08T00:00:00.000Z",
     },
@@ -256,7 +256,10 @@ it("shows each role's pipeline and next step, and opens its record with requirem
   expect(record.textContent).toContain("Requirements of thread-1");
   expect(record.textContent).toContain("Role memory");
   expect(record.textContent).toContain("MEMORY.md");
-  expect(record.textContent).toContain("Visa sponsorship: yes.");
+  await act(async () => vi.dynamicImportSettled());
+  const paragraph = record.querySelector('[data-testid="role-memory-list"] .rk-chat-markdown p');
+  expect(paragraph?.textContent).toBe("Visa sponsorship: yes.\nLocation: remote.");
+  expect(paragraph?.parentElement?.parentElement?.classList).toContain("[&_p]:whitespace-pre-wrap");
   expect([...record.querySelectorAll("button")].some((b) => b.textContent === "Edit")).toBe(true);
   const open = [...record.querySelectorAll("a")].find((a) => a.textContent === "Open role")!;
   expect(open.getAttribute("href")).toBe("/app/g/group-1?view=conversation");
