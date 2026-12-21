@@ -1507,6 +1507,12 @@ describe("the role's emails", () => {
 });
 
 describe("test emails from the role's saved emails", () => {
+  it("identifies the actual route before the agent requests a test card", () => {
+    const tool = nativeInstantlyWrites.find((entry) => entry.name === "send_test_email");
+    expect(tool?.description).toContain("outreach_mailbox");
+    expect(tool?.description).toContain("personal inbox");
+  });
+
   const campaign = {
     sequences: [
       {
