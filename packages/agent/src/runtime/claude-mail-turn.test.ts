@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import type { SkillRecord } from "@rakazo/core";
 import { afterEach, expect, it, vi } from "vitest";
+import * as attachments from "../input/message-attachments.js";
 import { driveClaudeRecruitingSession } from "./claude-driver.js";
 import { openClaudePeer } from "./claude-peers.js";
 import { createClaudeToolServer } from "./claude-tool-server.js";
@@ -60,7 +61,9 @@ vi.mock("./role-mail-evidence.js", async (load) => ({
 vi.mock("@rakazo/adapters/modules/candidate-mail-disposition", () => ({
   roleMailDispositionProgress: native.unresolved,
 }));
-vi.mock("@rakazo/adapters/modules/send-confirmation", () => ({ closeUnusedCardConfirmations: vi.fn() }));
+vi.mock("@rakazo/adapters/modules/send-confirmation", () => ({
+  closeUnusedCardConfirmations: vi.fn(), offerCardConfirmation: vi.fn(),
+}));
 vi.mock("@rakazo/adapters/modules/deployment-model", () => ({
   RECRUITING_CLAUDE_MODEL: { id: "fake", provider: "anthropic", acceptsImages: true },
 }));
@@ -1581,6 +1584,43 @@ it("replaces the stale native checkpoint with the exact second card after an int
   expect(new Set(native.delivered.mock.calls.map((c) => c[2]))).toEqual(
     new Set([first.id, second.id]),
   );
+});
+
+it.each(["skipped", "replayed", "interrupted"])("delivers the recruiter's own attachment and answer when a paused call is %s", async (mode) => {
+  const input = { ...human, messageId: "question", payload: { text: "Is that the right date? Don't send." } };
+  const state = new Map<string, unknown>([["deferred", {
+    id: "original-call", effectId: "original-effect", runId: "earlier", mailInputId: mail.id,
+    name: "mcp__recruiting__mail__reply_to_email", cursor: "native-pause",
+    interruptedBeforeDeferral: mode === "interrupted",
+  }]]);
+  const file = { type: "text" as const, text: "Attached calendar: Thursday" };
+  const read = vi.spyOn(attachments, "messageAttachmentContent").mockResolvedValue([file]);
+  native.unresolved.mockResolvedValue({ missing: [], pendingClarification: true });
+  try {
+    await worker([input], async function* (_stop, next, readInput) {
+      if (mode === "skipped") {
+        yield { ...success("earlier"), result: "Old tool result" };
+        expect(native.delivered).not.toHaveBeenCalled();
+      }
+      const active = vi.mocked(createClaudeToolServer).mock.lastCall![3];
+      const written = mode === "replayed" ? (await active()).recordRecruiterDecision() : undefined;
+      const uuid = await next();
+      if (written) void readInput();
+      await written;
+      expect(uuid).toBe(input.id);
+      yield { ...success(uuid), result: "Thursday." };
+    }, state);
+    expect(native.post.mock.calls).toEqual([[input.id, "Thursday.", "result"]]);
+    expect(native.dispatch).not.toHaveBeenCalled();
+    expect(new Set(native.delivered.mock.calls.map((call) => call[2]))).toEqual(new Set([input.id]));
+    expect(native.capturedInput).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(),
+      { messageId: input.messageId, threadId: key.threadId });
+    const blocks = native.capturedInput.mock.calls[0]![0].message.content;
+    expect(blocks).toEqual([{ type: "text", text: input.payload.text }, file]);
+  } finally {
+    read.mockRestore();
+  }
 });
 
 it("completes the approved action when native resume returns without replaying the card", async () => {

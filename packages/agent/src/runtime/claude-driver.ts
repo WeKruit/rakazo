@@ -933,30 +933,40 @@ async function runClaudeQuery(
         input,
         effectId,
       );
+    const attachmentsFor = (input: Input) =>
+      messageAttachmentContent(
+        { prisma: db, ...(deps.load.artifacts ? { artifacts: deps.load.artifacts } : {}) },
+        key,
+        { threadId: key.threadId, messageId: input.messageId },
+      ).catch((): AttachmentContentBlock[] => [
+        { type: "text", text: "The files attached to this message could not be read from storage." },
+      ]);
+    const typedMessage = async (input: Input) =>
+      claudeUserInput(input, endpoint.nativeSessionId, [], await attachmentsFor(input));
     let outcomeInputId: string | undefined;
-    async function submitCardOutcome(decision: Input, toolCallId: string, answer: ClaudeCardAnswer) {
-      const resolution = withdrawn
-        ? { unavailable: withdrawn.reason }
-        : answer.effectId && answer.approved
-          ? await runApproved(decision.id, decision, answer.effectId)
-          : { text: answer.text, result: answer.result, approved: answer.approved };
-      queue.push(
-        claudeUserInput(decision, endpoint.nativeSessionId, [
-          {
-            type: "text",
-            text: JSON.stringify({
-              resolvedCard: {
-                scope: "The recorded decision settles this card. Other tasks retain their own decisions and notifications.",
-                toolCallId,
-                outcome: resolution,
-                roleInbox: answer.roleInbox,
-                recruiterHistory: answer.recruiterHistory,
-              },
-            }),
-          },
-        ]),
-      );
+    async function submitResumeInput(decision: Input, toolCallId: string, answer: ClaudeCardAnswer) {
       humanDecisionSent = true;
+      if (answer.typed) {
+        queue.push(await typedMessage(decision));
+      } else {
+        const resolution = withdrawn
+          ? { unavailable: withdrawn.reason }
+          : answer.effectId && answer.approved
+            ? await runApproved(decision.id, decision, answer.effectId)
+            : { text: answer.text, result: answer.result, approved: answer.approved };
+        queue.push(claudeUserInput(decision, endpoint.nativeSessionId, [{
+          type: "text",
+          text: JSON.stringify({
+            resolvedCard: {
+              scope: "The recorded decision settles this card. Other tasks retain their own decisions and notifications.",
+              toolCallId,
+              outcome: resolution,
+              roleInbox: answer.roleInbox,
+              recruiterHistory: answer.recruiterHistory,
+            },
+          }),
+        }]));
+      }
       outcomeInputId = decision.id;
       wake?.();
     }
@@ -1110,7 +1120,7 @@ async function runClaudeQuery(
         });
       }
       if (deferred.interruptedBeforeDeferral)
-        await submitCardOutcome(first, deferred.id, answer);
+        await submitResumeInput(first, deferred.id, answer);
     }
     // Native peer deliveries can reach the verified journal without an SDK user echo.
     // A hook needs that same turn before the result, even for parallel reads.
@@ -1193,34 +1203,29 @@ async function runClaudeQuery(
         answer: current.answer,
         async recordRecruiterDecision() {
           if (humanDecisionSent || !current.input || !current.answer) return;
-          const answer = current.answer;
-          const text = answer.typed
-            ? answer.text
-            : JSON.stringify({
+          const { input, answer } = current;
+          humanDecisionSent = true;
+          const written = new Promise<void>((resolve) => inputWritten.set(input.id, resolve));
+          // A typed reply is a new human prompt. A button press is already the tool's result.
+          if (answer.typed) {
+            queue.push(await typedMessage(input));
+          } else {
+            queue.push({
+              type: "user",
+              uuid: input.id as UUID,
+              session_id: endpoint.nativeSessionId,
+              parent_tool_use_id: null,
+              origin: { kind: "human" },
+              shouldQuery: false,
+              client_composed: true,
+              message: { role: "user", content: JSON.stringify({
                 source: "recruiter_card",
                 approved: answer.approved === true,
                 originalToolCallId: answer.toolCallId,
                 ...(answer.approvedDraft ? { draft: answer.approvedDraft } : {}),
-              });
-          if (!text) return;
-          humanDecisionSent = true;
-          const written = new Promise<void>((resolve) =>
-            inputWritten.set(current.input!.id, resolve),
-          );
-          queue.push({
-            type: "user",
-            uuid: current.input.id as UUID,
-            session_id: endpoint.nativeSessionId,
-            parent_tool_use_id: null,
-            origin: { kind: "human" },
-            // A typed reply reaches the model as the recruiter's own message, read in this turn
-            // once the paused tool's result is in (streaming input, priority "next"); the tool
-            // result states only that they replied in chat. A card press is the tool's result
-            // itself, so its record does not start a query.
-            ...(answer.typed ? {} : { shouldQuery: false }),
-            client_composed: true,
-            message: { role: "user", content: text },
-          });
+              }) },
+            });
+          }
           wake?.();
           await written;
         },
@@ -1379,13 +1384,7 @@ async function runClaudeQuery(
       // The run's opening and the input's context reads do not depend on each other: run them
       // together so the model starts after the slower of the two, not after both in turn.
       // What the person attached goes to the model whole, as the message's own content blocks.
-      const attached = messageAttachmentContent(
-        { prisma: db, ...(deps.load.artifacts ? { artifacts: deps.load.artifacts } : {}) },
-        key,
-        { threadId: key.threadId, messageId: i.messageId },
-      ).catch((): AttachmentContentBlock[] => [
-        { type: "text", text: "The files attached to this message could not be read from storage." },
-      ]);
+      const attached = attachmentsFor(i);
       const reads = Promise.all([
         getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
           messageId: i.messageId,
@@ -2176,7 +2175,7 @@ async function runClaudeQuery(
           }
         }
         if (m.type === "assistant" && !m.parent_tool_use_id && !m.error && run) {
-          if (resumeInput?.kind === "message" && humanDecisionSent && !humanDecisionConsumed) {
+          if (resumeInput?.kind === "message" && !humanDecisionConsumed) {
             humanDecisionConsumed =
               m.user_message_uuid === resumeInput.id ||
               Boolean(m.user_message_uuids?.includes(resumeInput.id));
@@ -2305,11 +2304,11 @@ async function runClaudeQuery(
           );
           incoming.push(...pending.filter((i) => folded.includes(i.payload.nativePeer!.prompt)));
         }
-        // Some SDK restores finish without replaying the paused tool. Settle the
-        // recruiter's exact approved effect and let the SDK consume its real outcome.
-        if (!held && !error && deferred && resumeInput?.kind === "cardAnswer" &&
-          run.answer?.approved && run.answer.effectId === deferred.effectId && !humanDecisionSent) {
-          await submitCardOutcome(resumeInput, deferred.id, run.answer);
+        // A restored tool may finish before the SDK ever receives the new question.
+        if (!held && !error && deferred && resumeInput && run.answer && !humanDecisionSent &&
+          ((resumeInput.kind === "message" && !consumed.includes(resumeInput.id)) ||
+            (resumeInput.kind === "cardAnswer" && run.answer.approved && run.answer.effectId === deferred.effectId))) {
+          await submitResumeInput(resumeInput, deferred.id, run.answer);
           settling = false;
           continue;
         }
@@ -2332,16 +2331,9 @@ async function runClaudeQuery(
         const answerId = stoppedEntry ??
           (m.subtype === "success" && lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid);
         if (!held && !error) {
-          const answeredSteer = consumed.some((uuid) => {
-            const input = submitted.get(uuid);
-            return (
-              input?.kind === "message" &&
-              input.trigger === "user" &&
-              input.messageId &&
-              !input.payload.internal &&
-              input.id !== resumeInput?.id
-            );
-          });
+          const answeredSteer = consumed.some((uuid) =>
+            isRecruiterMessage(uuid === resumeInput?.id ? resumeInput : submitted.get(uuid)),
+          );
           const resolvedMail = mailSettled &&
             (!mailProgress?.pendingClarification || answeredSteer || m.origin?.kind === "peer");
           const answeredCard = run.input?.kind === "cardAnswer" && run.input.payload.effectId;
