@@ -254,9 +254,10 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           const body = await peer.sourceFor(role.address, "retry", source);
           return peer.deliverRecruiterMessage(role.address, body, source);
         };
-        const ids = role === attachment ? [await retry()] : await Promise.all([deliver(), deliver()]);
+        const ids = role === attachment ? [(await retry())?.inputId] : await Promise.all([deliver(), deliver()]);
         expect(ids[0]).toBeTruthy();
         expect(new Set(ids).size).toBe(1);
+        expect(await retry()).toEqual({ inputId: ids[0], submitted: false });
         const inputs = await p.sessionInput.findMany({ where: { session: { threadId: role.threadId } } });
         expect(inputs).toHaveLength(1);
         expect(wakes.has(inputs[0]!.sessionId)).toBe(true);
@@ -303,6 +304,23 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         search: null,
       });
       expect(await p.recruitingSearchRequest.count({ where: { roleId: manual.roleId } })).toBe(0);
+      const word = (text: string) => createThreadMessage(p, {
+        threadId, role: "user", blocks: [{ kind: "text", text }],
+      });
+      const draft = await word("The first draft.");
+      const revision = await word("Replace the ending.");
+      await word("Another role's note.");
+      const request = await word("Prepare the updated version.");
+      const old = { messageId: request.id, materialMessageIds: [draft.id] };
+      const updated = { ...old, materialMessageIds: [draft.id, revision.id] };
+      const stale = await peer.sourceFor(manual.address, "draft", old);
+      const ready = await peer.sourceFor(manual.address, "revision", updated);
+      await expect(peer.deliverRecruiterMessage(manual.address, stale, old)).rejects.toThrow(/material/i);
+      const result = await peer.deliverRecruiterMessage(manual.address, ready, updated);
+      expect(result?.submitted).toBe(true);
+      const delivered = await p.sessionInput.findUniqueOrThrow({ where: { id: result!.inputId } });
+      expect(delivered.payload).toMatchObject({ text: expect.stringContaining("The first draft.\n\nReplace the ending.\n\nPrepare the updated version.") });
+      expect(JSON.stringify(delivered.payload)).not.toContain("Another role's note.");
     } finally {
       await rm(dataDir, { recursive: true, force: true });
       await p.messagingIdentity.deleteMany({ where: { address } });

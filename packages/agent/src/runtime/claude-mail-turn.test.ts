@@ -837,6 +837,27 @@ it("keeps the agent's notes after a tool result out of the chat, showing its ope
   expect(posted).not.toContain("Try adding as a lead directly.");
 });
 
+it("tells Kruit that a second SendMessage for a delivered request did not forward the new note", async () => {
+  native.title = "kruit";
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    const peer = await vi.mocked(openClaudePeer).mock.results.at(-1)!.value;
+    peer.prepareSend = async () => true;
+    peer.deliverRecruiterMessage = async () => ({ inputId: "opening", submitted: false });
+    const hooks = native.query.mock.lastCall![0].options.hooks;
+    const send = hooks.PreToolUse.find((rule: { matcher: string }) => rule.matcher === "SendMessage");
+    const result = await send.hooks[0]({
+      hook_event_name: "PreToolUse", session_id: "native", tool_name: "SendMessage",
+      tool_use_id: "follow-up", tool_input: { to: "role-one", message: "Use the revised draft." },
+    });
+    expect(result.hookSpecificOutput).toMatchObject({
+      permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("note was not sent"),
+    });
+    yield success(id);
+  });
+});
+
 it("preserves a delegated template in the final final reply across separate responses", async () => {
   native.title = "kruit";
   const input = { ...human, messageId: "typed", payload: { text: "帮我写一封面试后跟进邮件的模板" } };

@@ -2,9 +2,11 @@ import { RECRUITING_CALIBRATION_ROUND_SIZE, RECRUITING_SEARCH_TARGET_MAX } from 
 import { z } from "zod";
 
 const nonblank = z.string().min(1).regex(/\S/);
-export const priorMaterialDescription = "The recruiterMessageId of an earlier recruiter message this request continues, retries or refers back to (a brief, a job or careers page link, or a person's link or details); it goes with the current one. Each recruiter turn shows its recruiterMessageId; read_history finds older ones.";
+export const priorMaterialMessageIds = z.array(nonblank).min(1).describe(
+  "Earlier recruiterMessageIds needed for this request, including the original material and all relevant corrections. Only these selected messages and the current request reach the role. Omit unrelated messages. Use read_history for older IDs.",
+).optional();
 const input = z.strictObject({
-  priorMaterialMessageId: nonblank.describe(priorMaterialDescription).optional(),
+  priorMaterialMessageIds,
   materialRef: nonblank.describe("Omit for inline text, even for several roles in one message. To distinguish linked or attached briefs, use the exact supplied URL, artifactId or unique filename.").optional(),
   originalTermsUnchanged: z.boolean().describe("Only when the recruiter's message answers your question about opening this role from their earlier brief: true when the answer keeps the brief's spending instructions unchanged, false when it changes, withdraws or leaves them unclear. Omit for a self-contained request.").optional(),
   title: nonblank.describe("Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document."),
@@ -32,7 +34,7 @@ export const newRole = {
     raw: unknown,
     source: (id?: string) => Source | undefined,
     active: () => Promise<Run>,
-    withMaterial: (run: Run, current: Source, earlier?: string) => Promise<Source>,
+    withMaterial: (run: Run, current: Source, earlier?: string[]) => Promise<Source>,
   ) {
     const parsed = input.safeParse(raw);
     if (!parsed.success) return z.prettifyError(parsed.error);
@@ -42,7 +44,7 @@ export const newRole = {
     const run = await active();
     let material: Source;
     try {
-      material = await withMaterial(run, original, args.priorMaterialMessageId);
+      material = await withMaterial(run, original, args.priorMaterialMessageIds);
     } catch (error) {
       return error instanceof Error ? error.message : "Invalid material message ID.";
     }

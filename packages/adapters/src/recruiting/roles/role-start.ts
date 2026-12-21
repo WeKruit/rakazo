@@ -11,7 +11,8 @@ import { RECRUITING_ROLE_ACCESS, recruitingGlobalGroupId, editRecruitingRequirem
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "../../executor.js";
 
-export type RoleSource = { messageId: string; clientUrl?: string; materialMessageId?: string; materialRef?: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean };
+export type RoleSource = { messageId: string; clientUrl?: string; materialMessageIds?: string[]; materialRef?: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean };
+type RequestSource = Pick<RoleSource, "materialMessageIds" | "materialRef" | "originalRequestId"> & { messageId?: string | null };
 
 /** The parts of a recruiter's own message that a new role conversation starts from. */
 function recruiterBlocks(message: {
@@ -38,12 +39,13 @@ async function recruiterMessages(
   /** The newest message to count from; messages written after it are left out. */
   upToId: string,
   owner?: Pick<Actor, "spaceId" | "userId">,
+  selected?: Set<string>,
 ): Promise<{ id: string; seq: number; blocks: MessageBlock[] }[]> {
   const recent = await prisma.message.findMany({
-    where: { threadId, role: "user", botId: null, thread: owner },
+    where: { threadId, role: "user", botId: null, thread: owner, ...(selected && { id: { in: [...selected] } }) },
     orderBy: { seq: "desc" },
     cursor: { id: upToId },
-    take: 10 + count,
+    take: selected?.size ?? 10 + count,
     select: {
       id: true,
       seq: true,
@@ -59,7 +61,7 @@ async function recruiterMessages(
     return blocks ? [{ id: message.id, seq: message.seq, blocks }] : [];
   });
   const from = own.findIndex((message) => message.id === upToId);
-  return from < 0 ? [] : own.slice(from, from + count);
+  return from < 0 ? [] : own.slice(from, from + (selected?.size ?? count));
 }
 
 /** Resolve a unique attachment name to its immutable id, or verify an exact recruiter URL. */
@@ -83,22 +85,24 @@ function bindMaterial(messages: { blocks: MessageBlock[] }[], ref: string) {
 export async function requestMessages(
   prisma: Pick<PrismaClient, "message">,
   threadId: string,
-  request: { messageId?: string | null; materialMessageId?: string; materialRef?: string; originalRequestId?: string | null },
+  request: RequestSource,
   earlierCount: number,
   owner?: Pick<Actor, "spaceId" | "userId">,
 ) {
   if (!request.messageId) return [];
-  const messages = await recruiterMessages(prisma, threadId, earlierCount + 1, request.messageId, owner);
+  // Explicit material replaces a count of adjacent messages. A single missing source invalidates the selection.
+  const selected = request.materialMessageIds && new Set(request.materialMessageIds);
+  if (selected?.has(request.messageId)) throw new Error("The selected earlier material is unavailable.");
+  selected?.add(request.messageId);
+  if (request.originalRequestId) selected?.add(request.originalRequestId);
+  const messages = await recruiterMessages(prisma, threadId, earlierCount + 1, request.messageId, owner, selected);
+  if (selected && messages.length !== selected.size)
+    throw new Error("The selected earlier material is unavailable.");
   if (!messages.length) return [];
   if (request.originalRequestId && !messages.some(({ id }) => id === request.originalRequestId)) {
-    const [original] = await recruiterMessages(prisma, threadId, 1, request.originalRequestId);
-    if (!original) throw new Error("The original recruiter request is unavailable.");
+    const [original] = await recruiterMessages(prisma, threadId, 1, request.originalRequestId, owner);
+    if (!original || original.seq >= messages[0]!.seq) throw new Error("The original recruiter request is unavailable.");
     messages.push(original);
-  }
-  if (request.materialMessageId && !messages.some(({id}) => id === request.materialMessageId)) {
-    const [material] = await recruiterMessages(prisma, threadId, 1, request.materialMessageId);
-    if (!material) throw new Error("The selected earlier material is unavailable.");
-    messages.push(material);
   }
   if (request.materialRef !== undefined) bindMaterial(messages, request.materialRef);
   return messages.sort((a, b) => b.seq - a.seq);
@@ -108,7 +112,7 @@ export async function requestMessages(
 export async function roleRequestParts(
   prisma: Pick<PrismaClient, "message">,
   threadId: string,
-  request: { words: string; messageId?: string | null; materialMessageId?: string; materialRef?: string; originalRequestId?: string | null },
+  request: RequestSource & { words: string },
   earlierCount: number,
 ) {
   const [latest, ...previous] = await requestMessages(prisma, threadId, request, earlierCount);
@@ -160,7 +164,7 @@ export async function openRoleGroup(
     askedMessageId: string;
     /** The recruiter's input the caller has actually consumed. */
     decisionMessageId?: string;
-    materialMessageId?: string;
+    materialMessageIds?: string[];
     materialRef?: string;
     botIds: string[];
   },
@@ -170,10 +174,10 @@ export async function openRoleGroup(
       await lockSpaceForContentCreation(tx, input);
       const messageId = input.decisionMessageId ?? input.askedMessageId;
       const messages = await requestMessages(tx, input.threadId, {
-        messageId, originalRequestId: input.askedMessageId, materialMessageId: input.materialMessageId,
+        messageId, originalRequestId: input.askedMessageId, materialMessageIds: input.materialMessageIds,
       }, 0, { spaceId: input.spaceId, userId: input.userId });
       const asked = messages.find(m => m.id === input.askedMessageId);
-      if (!asked || messages[0]?.id !== messageId || input.materialMessageId === messageId)
+      if (!asked || messages[0]?.id !== messageId)
         throw new Error("The request that opened this role is no longer in this conversation.");
       const { clientUrl } = input;
       if (clientUrl !== undefined) {
@@ -187,11 +191,11 @@ export async function openRoleGroup(
       }
       // A bound brief survives a revised title. Without one, a single request can still name several roles.
       const material = input.materialRef === undefined ? undefined : bindMaterial(messages, input.materialRef);
-      const prior = input.materialMessageId === asked.id ? undefined : input.materialMessageId;
+      const prior = messages.slice(1).reverse().map(m => m.id).filter(id => id !== asked.id);
       const title = input.title.trim().toLowerCase();
       const roleKey = material
         ? JSON.stringify([asked.id, material])
-        : prior ? JSON.stringify([asked.id, prior, title]) : `${asked.id}:${title}`;
+        : prior.length ? JSON.stringify([asked.id, ...prior, title]) : `${asked.id}:${title}`;
       const actor = {
         spaceId: input.spaceId,
         userId: input.userId,
@@ -270,7 +274,7 @@ export async function openRoleGroup(
  */
 export async function copyRecruiterMessageToRole(
   deps: { prisma: ExecutorDeps["prisma"]; events: Pick<ExecutorDeps["events"], "notify"> },
-  run: { spaceId: string; threadId: string; sourceMessageId?: string | null },
+  run: { spaceId: string; userId?: string; threadId: string; sourceMessageId?: string | null },
   role: {
     threadId: string;
     botId: string;
@@ -285,7 +289,7 @@ export async function copyRecruiterMessageToRole(
     earlierMessages?: number;
     /** The recruiter message the role was opened from; later messages are not copied. */
     askedMessageId: string;
-    materialMessageId?: string; materialRef?: string; originalRequestId?: string | null;
+    materialMessageIds?: string[]; materialRef?: string; originalRequestId?: string | null;
     /** Only from the native review of a plain-language role-opening confirmation. */
     confirmedOriginalTerms?: boolean;
   },
@@ -293,8 +297,9 @@ export async function copyRecruiterMessageToRole(
   const own = await requestMessages(
     deps.prisma,
     run.threadId,
-    { messageId: role.askedMessageId, originalRequestId: role.originalRequestId, materialMessageId: role.materialMessageId, materialRef: role.materialRef },
+    { ...role, messageId: role.askedMessageId },
     role.earlierMessages ?? 0,
+    run.userId ? { spaceId: run.spaceId, userId: run.userId } : undefined,
   );
   const blocks = own.reverse().flatMap((message) => message.blocks);
   if (!blocks.length) return undefined;
@@ -330,12 +335,21 @@ export async function copyRecruiterMessageToRole(
         select: { id: true, blocks: true },
       });
       if (already) {
-        if (!role.materialMessageId || !Array.isArray(already.blocks)) return null;
-        const previous = already.blocks;
-        const material = own.find(m => m.id === role.materialMessageId)?.blocks;
-        if (!material?.length || previous.some((_, i) =>
-          isDeepStrictEqual(previous.slice(i, i + material.length), material))) return null;
-        const amended = [...material, ...previous] as Prisma.InputJsonValue;
+        if (!Array.isArray(already.blocks) || isDeepStrictEqual(already.blocks, blocks)) return null;
+        // Delivery takes this same thread lock. Its input and the history copy must stay in sync.
+        const delivered = await tx.sessionInput.findFirst({
+          where: { messageId: already.id, session: { threadId: role.threadId } },
+          select: { id: true },
+        });
+        if (delivered) return null;
+        // A retry can insert missing material, never silently omit a previously selected part.
+        let matched = 0;
+        for (const block of blocks)
+          if (isDeepStrictEqual(block, already.blocks[matched])) matched++;
+        if (matched !== already.blocks.length)
+          throw new Error("The retry must select all earlier material already included in this request.");
+        if (!role.materialMessageIds?.length) return null;
+        const amended = blocks as Prisma.InputJsonValue;
         await tx.message.update({where:{id:already.id},data:{blocks:amended}});
         const event = await appendEventInTransaction(tx,{
           spaceId:run.spaceId,threadId:role.threadId,botId:role.botId,type:"thread.message.updated",
@@ -499,7 +513,7 @@ export async function openRoleAssignment(
     clientUrl: source.clientUrl,
     askedMessageId: source.originalRequestId ?? source.messageId,
     decisionMessageId: source.messageId,
-    materialMessageId: source.materialMessageId,
+    materialMessageIds: source.materialMessageIds,
     materialRef: source.materialRef,
     botIds: team.map((b) => b.botId),
   });

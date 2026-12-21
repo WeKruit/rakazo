@@ -9,8 +9,20 @@ describe("native role handoff", () => {
     expect(handoffs.source("role-a")).toEqual(source);
     handoffs.submitting("role-a", "call");
     handoffs.acknowledge("call", "receipt");
-    handoffs.prepare("role-a", { ...source, materialMessageId: "background" }, true);
+    handoffs.prepare("role-a", { ...source, materialMessageIds: ["background"] }, true);
     expect(handoffs.beforeStop()).toBeUndefined();
+  });
+
+  it("reuses the receipt for the same verified draft and corrections", () => {
+    const handoffs = new RoleHandoffs();
+    const source = () => ({ messageId: "request", materialMessageIds: ["draft", "edit"] });
+    handoffs.prepare("role-a", source());
+    handoffs.submitting("role-a", "call");
+    handoffs.acknowledge("call", "receipt");
+    handoffs.prepare("role-a", source());
+    expect(handoffs.source("role-a")).toBeUndefined();
+    handoffs.prepare("role-a", { messageId: "request", materialMessageIds: ["another"] });
+    expect(handoffs.source("role-a")?.materialMessageIds).toEqual(["another"]);
   });
 
   it("keeps two independent requests to the same role until each gets its own receipt", () => {

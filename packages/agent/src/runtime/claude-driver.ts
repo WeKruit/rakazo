@@ -1228,7 +1228,7 @@ async function runClaudeQuery(
             return previous;
           }),
         signal: current.signal,
-        earlierMaterial: (currentId, earlierId) => earlierRoleMaterial(db, key, currentId, earlierId),
+        earlierMaterial: (currentId, earlierIds) => earlierRoleMaterial(db, key, currentId, earlierIds),
         openingBrief: (original) => openingQuestionBrief(db, key, original),
         pauseApproval: async (effectId) => {
           const paused = await deps.load.events.pauseRunForInput({
@@ -2032,13 +2032,14 @@ async function runClaudeQuery(
                       : undefined;
                   if (delivered) {
                     intendedRun?.handoffs?.submitting(target!, event.tool_use_id);
-                    intendedRun?.handoffs?.acknowledge(event.tool_use_id, delivered);
+                    intendedRun?.handoffs?.acknowledge(event.tool_use_id, delivered.inputId);
                     return {
                       hookSpecificOutput: {
                         hookEventName: "PreToolUse",
                         permissionDecision: "deny",
-                        permissionDecisionReason:
-                          "The recruiter's message and your note were delivered to this role. No additional native message was sent.",
+                        permissionDecisionReason: delivered.submitted
+                          ? "The recruiter's message and your note were delivered to this role. No additional native message was sent."
+                          : "This role already received the recruiter's message. Your new note was not sent.",
                       },
                     };
                   }

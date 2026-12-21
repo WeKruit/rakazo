@@ -336,6 +336,14 @@ describe("a builtin's failure", () => {
 });
 
 describe("ask_user", () => {
+  it("returns the posted card ID for a later resolve_questions call", async () => {
+    const set = buildToolSet(builtinDefinitions(builtinServices()), { services: toolServices });
+    const tool = set.tools.find((candidate) => candidate.name === "ask_user")!;
+    const args = tool.prepareArguments!({ question: "When?", options: ["Today", "Tomorrow"], keepWorking: true });
+    const result = await tool.execute("call", args, () => undefined, scope, invocation, context);
+    expect(result.content).toMatchObject([{ type: "text", text: expect.stringContaining('"cardId":"message"') }]);
+  });
+
   it.each(["user", "recruiting_research"] as const)(
     "retains the agent's question, options and wait on a %s turn",
     async (trigger) => {

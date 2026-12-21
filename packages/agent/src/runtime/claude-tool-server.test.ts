@@ -144,7 +144,7 @@ async function fixture(
     answer,
     started: vi.fn(),
     pauseApproval: vi.fn(async () => {}),
-    earlierMaterial: vi.fn(async (): Promise<string | undefined> => undefined),
+    earlierMaterial: vi.fn(async (): Promise<string[] | undefined> => undefined),
     openingBrief: vi.fn(async (): Promise<string | undefined> => undefined),
     ended: vi.fn(),
     resolveQuestions: vi.fn(async () => true),
@@ -164,7 +164,7 @@ async function fixture(
   }));
   const selected = vi.fn((id?: string) => id && id !== "human" ? undefined : { messageId: "human" });
   const prepareSend = vi.fn(async (_address: string) => true);
-  const deliverRecruiterMessage = vi.fn(async () => "forward-1");
+  const deliverRecruiterMessage = vi.fn(async () => ({ inputId: "forward-1", submitted: true }));
   const deliverOpening = vi.fn(async () => "delivery-1");
   const endpoint = createClaudeToolServer(
     config,
@@ -545,7 +545,7 @@ describe("product tools on the Claude SDK", () => {
       expect(role.inputSchema.properties?.client).toMatchObject({ anyOf: [{ type: "string" }, { type: "null" }] });
       const input = (tool_input: Record<string, unknown>) => ({ tool_name: "mcp__recruiting__new_role", tool_input });
       expect(await f.before("untitled", input({ title: " " }))).toMatchObject({ permissionDecision: "deny" });
-      expect(await f.before("bad-material", input({ title: "Seattle", client: null, peopleWanted: 10, priorMaterialMessageId: "elsewhere" }))).toMatchObject({
+      expect(await f.before("bad-material", input({ title: "Seattle", client: null, peopleWanted: 10, priorMaterialMessageIds: ["brief-file", "elsewhere"] }))).toMatchObject({
         permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("not an earlier recruiter message"),
       });
       expect(await f.before("no-question", input({ title: "Seattle", client: null, peopleWanted: 10, originalTermsUnchanged: true }))).toMatchObject({
@@ -585,22 +585,22 @@ describe("product tools on the Claude SDK", () => {
       expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, "Creatify", { peopleWanted: 8 });
 
       f.selected.mockReturnValue({ messageId: "human" });
-      f.run.earlierMaterial.mockResolvedValueOnce("brief-file");
+      f.run.earlierMaterial.mockResolvedValueOnce(["brief-file", "correction"]);
       f.run.openingBrief.mockResolvedValueOnce("original-brief");
-      const answer = { title: "Research Engineer", client: "Cedar QA", priorMaterialMessageId: "brief-file", originalTermsUnchanged: false, peopleWanted: 25 };
+      const answer = { title: "Research Engineer", client: "Cedar QA", priorMaterialMessageIds: ["correction", "brief-file"], originalTermsUnchanged: false, peopleWanted: 25 };
       expect(await f.before("answer", input(answer))).toMatchObject({ permissionDecision: "allow" });
-      expect(f.run.earlierMaterial).toHaveBeenLastCalledWith("human", "brief-file");
+      expect(f.run.earlierMaterial).toHaveBeenLastCalledWith("human", ["correction", "brief-file"]);
       await f.client.callTool({ name: "new_role", arguments: answer, _meta: { "claudecode/toolUseId": "answer" } });
       expect(f.openRole).toHaveBeenLastCalledWith("Research Engineer", {
-        messageId: "human", materialMessageId: "brief-file", originalRequestId: "original-brief", confirmedOriginalTerms: false,
+        messageId: "human", materialMessageIds: ["brief-file", "correction"], originalRequestId: "original-brief", confirmedOriginalTerms: false,
       }, f.run.showRole, "Cedar QA", { peopleWanted: 25 });
     } finally {
       await f.client.close();
     }
   });
 
-  it("records answers only for a real recruiter message and separate question cards", async () => {
-    const f = await fixture();
+  it.each(["kruit", "role-test"])("requires real recruiter answers and limits reports to superseding Kruit questions (%s)", async owner => {
+    const f = await fixture(undefined, undefined, owner);
     try {
       const resolve = async (id: string, args: Record<string, unknown>) => {
         await f.before(id, { tool_name: "mcp__recruiting__resolve_questions", tool_input: args });
@@ -611,6 +611,18 @@ describe("product tools on the Claude SDK", () => {
       const result = await resolve("valid", { recruiterMessageId: "human", answered: ["q"], superseded: ["s"] });
       expect(result.isError).not.toBe(true);
       expect(f.run.resolveQuestions).toHaveBeenCalledExactlyOnceWith({ messageId: "human", cardIds: ["q"], superseded: ["s"] });
+      f.run.resolveQuestions.mockClear();
+      f.selected.mockReturnValue(undefined);
+      expect((await resolve("answer", { answered: ["q"] })).isError).toBe(true);
+      expect((await resolve("foreign", { recruiterMessageId: "foreign", superseded: ["q"] })).isError).toBe(true);
+      const report = await resolve("report", { superseded: ["q"] });
+      if (owner === "kruit") {
+        expect(report.isError).not.toBe(true);
+        expect(f.run.resolveQuestions).toHaveBeenCalledExactlyOnceWith({ peerRunId: f.run.id, cardIds: [], superseded: ["q"] });
+      } else {
+        expect(report.isError).toBe(true);
+        expect(f.run.resolveQuestions).not.toHaveBeenCalled();
+      }
     } finally {
       await f.client.close();
     }
@@ -686,12 +698,14 @@ describe("product tools on the Claude SDK", () => {
   it("delivers the selected recruiter message when Kruit opens an existing role's chat", async () => {
     const f = await fixture(undefined, undefined, "kruit");
     try {
-      const input = { tool_name: "mcp__recruiting__open_recruiting_chat", tool_input: { address: "role-1" } };
+      const priorMaterialMessageIds = ["draft", "edit"];
+      f.run.earlierMaterial.mockResolvedValueOnce(priorMaterialMessageIds);
+      const input = { tool_name: "mcp__recruiting__open_recruiting_chat", tool_input: { address: "role-1", priorMaterialMessageIds } };
       expect(await f.before("forward", input)).toMatchObject({ permissionDecision: "allow" });
       const opened = await f.client.callTool({ name: "open_recruiting_chat", arguments: input.tool_input, _meta: { "claudecode/toolUseId": "forward" } });
       expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({ address: "role-1", deliveryId: "forward-1", assignmentDispatched: true, roleRequestNow: { target: 5, counted: 4, remaining: 1, searching: false, stopped: false } }) }]);
       expect(f.deliverRecruiterMessage).toHaveBeenCalledExactlyOnceWith(
-        "role-1", expect.any(String), { messageId: "human" }, f.run.signal,
+        "role-1", expect.any(String), { messageId: "human", materialMessageIds: priorMaterialMessageIds }, f.run.signal,
       );
       // Stage 12-15: the role answered a forwarded tag request where the recruiter had no way in.
       expect(f.run.showRole).toHaveBeenCalledExactlyOnceWith({ groupId: "group-1", title: "Role 1" }, "forward-role:forward-1");

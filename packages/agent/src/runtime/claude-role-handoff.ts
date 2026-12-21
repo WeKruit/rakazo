@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { RecruitingCandidateNoteSchema, RecruitingCandidateSubsetResultSchema, type RecruitingCandidateSubsetResult } from "@rakazo/contracts";
 import { z } from "zod";
 import type { RoleSource } from "@rakazo/adapters/modules/recruiting/roles/role-start";
@@ -25,7 +26,7 @@ export class RoleHandoffs {
       item.source.originalRequestId === source.originalRequestId &&
       (source.materialRef || item.source.materialRef
         ? item.source.materialRef === source.materialRef
-        : item.source.materialMessageId === source.materialMessageId),
+        : isDeepStrictEqual(item.source.materialMessageIds, source.materialMessageIds)),
     );
     const previous = index < 0 ? undefined : this.requests.splice(index, 1)[0];
     this.requests.push(previous ?? { address, source, opening });

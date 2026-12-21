@@ -60,16 +60,17 @@ export async function openingQuestionBrief(
   return preceding?.originalId;
 }
 
-/** The earlier recruiter message Kruit named as material for this request, when it is one. */
+/** Forward only explicitly selected sources, oldest first. A missing revision invalidates the selection. */
 export async function earlierRoleMaterial(
-  db: PrismaClient, key: ConversationSessionKey, currentId: string, earlierId: string,
-): Promise<string | undefined> {
-  const [earlier] = await db.$queryRaw<{ id: string }[]>`
+  db: PrismaClient, key: ConversationSessionKey, currentId: string, earlierIds: string[],
+): Promise<string[] | undefined> {
+  const earlier = await db.$queryRaw<{ id: string }[]>`
     SELECT earlier.id FROM messages current
     JOIN threads t ON t.id=current."threadId" AND t."spaceId"=${key.spaceId} AND t."userId"=${key.userId}
-    JOIN messages earlier ON earlier."threadId"=t.id AND earlier.seq < current.seq AND earlier.id=${earlierId}
+    JOIN messages earlier ON earlier."threadId"=t.id AND earlier.seq < current.seq AND earlier.id=ANY(${earlierIds}::text[])
     WHERE t.id=${key.threadId} AND current.id=${currentId}
       AND current.role='user' AND earlier.role='user' AND current."botId" IS NULL AND earlier."botId" IS NULL
-      AND NOT EXISTS (SELECT 1 FROM external_messages WHERE "threadMessageId" IN (earlier.id,current.id))`;
-  return earlier?.id;
+      AND NOT EXISTS (SELECT 1 FROM external_messages WHERE "threadMessageId" IN (earlier.id,current.id))
+    ORDER BY earlier.seq`;
+  return earlier.length && earlier.length === new Set(earlierIds).size ? earlier.map(row => row.id) : undefined;
 }

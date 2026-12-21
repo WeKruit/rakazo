@@ -70,28 +70,23 @@ function waitedOn(block: MessageBlock): boolean {
   return isOpenAskBlock(block) && !(block.kind === "ask" && block.heldOpen);
 }
 
-/**
- * The held-open questions the agent says the recruiter's message answered: the agent reads the
- * message and names the cards with resolve_questions; only those close,
- * recording the words the recruiter typed (Claude Code AskUserQuestion takes typed text as the
- * answer). A message that answers none closes none. Returns the last event's seq, or null when no
- * card changed.
- */
+export type QuestionResolution =
+  | { messageId: string; cardIds: readonly string[]; superseded?: readonly string[] }
+  | { peerRunId: string; cardIds: readonly []; superseded: readonly string[] };
+
+/** Only a recruiter's message can answer a card. A role report can retire its own open questions. */
 export async function answerHeldOpenQuestions(
   prisma: Pick<PrismaClient, "$transaction">,
   key: { spaceId: string; threadId: string },
-  input: {
-    cardIds: readonly string[];
-    messageId: string;
-    /** Cards the agent says the recruiter moved past or settled otherwise: they close as expired. */
-    superseded?: readonly string[];
-  },
+  input: QuestionResolution,
 ): Promise<number | null> {
-  const superseded = new Set((input.superseded ?? []).filter((id) => !input.cardIds.includes(id)));
+  const superseded = new Set<string>(input.superseded);
+  for (const id of input.cardIds) superseded.delete(id);
   if (!input.cardIds.length && !superseded.size) return null;
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR NO KEY UPDATE`;
-    const typed = await tx.message.findFirst({
+    const peer = "peerRunId" in input;
+    const typed = peer ? null : await tx.message.findFirst({
       where: { id: input.messageId, threadId: key.threadId, role: "user" },
       select: { blocks: true },
     });
@@ -102,9 +97,26 @@ export async function answerHeldOpenQuestions(
           .join("\n\n")
       : "";
     if (!text && !superseded.size) return null;
+    // recordSupervisorInput journals the verified sender. The live run uses the native prompt
+    // as its ID before delivery writes operationId. Never infer the sender from report text.
+    const ids = peer ? (await tx.$queryRaw<{ id: string }[]>`
+      SELECT m.id FROM messages m
+      JOIN conversation_sessions s ON s."threadId"=m."threadId" AND s."botId"=m."botId"
+      JOIN runs r ON r.id=${input.peerRunId} AND r."threadId"=s."threadId" AND r."botId"=s."botId"
+        AND r."spaceId"=s."spaceId" AND r."userId"=s."userId" AND r.trigger='bot_message' AND r.status='running'
+      JOIN session_inputs posted ON posted."sessionId"=s.id AND posted."operationId"=m."runId"
+        AND posted.payload#>>'{nativePeer,prompt}'=m."runId"
+      JOIN session_inputs report ON report."sessionId"=s.id AND report.seq>posted.seq
+        AND report.payload#>>'{nativePeer,prompt}'=r.id
+        AND report.payload#>>'{nativePeer,sender}'=posted.payload#>>'{nativePeer,sender}'
+      WHERE s."spaceId"=${key.spaceId} AND s."threadId"=${key.threadId} AND m.id=ANY(${[...superseded]}::text[])
+        AND report.kind='followUp' AND posted.kind='followUp'
+        AND report.trigger='bot_message' AND posted.trigger='bot_message'
+        AND report.payload#>>'{nativePeer,sender}' LIKE 'role-%'`).map(row => row.id)
+      : [...input.cardIds, ...superseded];
     const cards = await tx.message.findMany({
       where: {
-        id: { in: [...input.cardIds, ...superseded] },
+        id: { in: ids },
         threadId: key.threadId,
         role: "bot",
         blocks: { array_contains: [{ kind: "ask", heldOpen: true, status: "pending" }] },
@@ -118,6 +130,8 @@ export async function answerHeldOpenQuestions(
       let changed = false;
       const blocks: MessageBlock[] = parsed.data.map((block) => {
         if (block.kind !== "ask" || !block.heldOpen || !isOpenAskBlock(block)) return block;
+        if (peer && (block.approvalEffectId || block.mailReply || block.connection || block.credential ||
+          block.input || block.requestedSchema || block.answerTarget || !block.actions?.length)) return block;
         if (superseded.has(card.id)) {
           changed = true;
           return { ...block, status: "expired" as const };

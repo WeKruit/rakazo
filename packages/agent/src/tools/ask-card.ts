@@ -132,7 +132,7 @@ export async function postHeldOpenQuestion(
   services: BuiltinServices,
   env: BuiltinOperation,
   card: AskCard & { actions: AskAction[] },
-): Promise<boolean> {
+): Promise<string | undefined> {
   const { deps } = services;
   const { run, bot, thread, secrets } = env;
   const safeText = redactSecrets(card.text, secrets.values);
@@ -148,7 +148,7 @@ export async function postHeldOpenQuestion(
       ...(card.multiple ? { multiple: true } : {}),
     },
   ]);
-  if (!message) return false;
+  if (!message) return;
   await notifyRun(deps, run, {
     kind: "help",
     title: `${bot.name} needs an answer`,
@@ -156,5 +156,5 @@ export async function postHeldOpenQuestion(
     botId: bot.id,
     threadId: thread.id,
   });
-  return true;
+  return message.id;
 }

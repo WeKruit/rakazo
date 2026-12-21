@@ -1,4 +1,4 @@
-import { newRole, priorMaterialDescription } from "../../tools/new_role/index.js";
+import { newRole, priorMaterialMessageIds } from "../../tools/new_role/index.js";
 import { toToolResult } from "../../tools/_kit/factory.js";
 import { sanitizeConnectorError } from "@rakazo/adapters/modules/connector-safety";
 import type { RoleSource } from "@rakazo/adapters/modules/recruiting/roles/role-start";
@@ -26,7 +26,7 @@ import { toolOperations, type JsonValue, type ToolResult } from "@rakazo/contrac
 import type { PrismaClient } from "@rakazo/db";
 import { readSentPeople } from "@rakazo/domain/outreach"
 import { recruitingSendReceipts } from "@rakazo/domain/mail"
-import { reserveSessionSeqs } from "@rakazo/domain/conversations";
+import { reserveSessionSeqs, type QuestionResolution } from "@rakazo/domain/conversations";
 import { formatAgentSkillsListing, skillAtLocation, skillNameAtLocation, skillsForAgent } from "@rakazo/adapters/modules/agent-skills";
 import { pausedApprovalEffectId } from "@rakazo/adapters/modules/approval-effect";
 import { parseConnectorToolArgs } from "@rakazo/adapters/modules/lazy-tool-catalog";
@@ -143,7 +143,7 @@ const receiptQuery = z.strictObject({
 });
 const chatRequest = z.strictObject({
   address: z.string(),
-  priorMaterialMessageId: z.string().describe(priorMaterialDescription).optional(),
+  priorMaterialMessageIds,
   recruiterMessageId: z.string().describe("The original request to forward to this address. Select its recruiterMessageId from the conversation when multiple requests are active.").optional(),
 });
 const restoreRole = z.strictObject({
@@ -167,11 +167,11 @@ export interface ClaudeToolRun {
     clientNonce?: string,
   ): Promise<unknown>;
   answer?: ClaudeCardAnswer;
-  /** The earlier recruiter message Kruit named, when it is one in this conversation before the current one. */
-  earlierMaterial(currentId: string, earlierId: string): Promise<string | undefined>;
+  /** All selected recruiter messages in conversation order, or none if any is invalid. */
+  earlierMaterial(currentId: string, earlierIds: string[]): Promise<string[] | undefined>;
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
   recordRecruiterDecision(): Promise<void>;
-  resolveQuestions(input: { messageId: string; cardIds: string[]; superseded: string[] }): Promise<boolean>;
+  resolveQuestions(input: QuestionResolution): Promise<boolean>;
   pauseApproval(effectId: string): Promise<void>;
   started(name: string, id: string, args: Record<string, unknown>): Promise<void>;
   ended(name: string, id: string, output: ToolResult<unknown>, error: boolean, args?: Record<string, unknown>): Promise<void>;
@@ -264,11 +264,11 @@ export function createClaudeToolServer(
       result?: CallToolResult;
     }
   >();
-  const withMaterial = async <T extends {messageId:string}>(run: ClaudeToolRun, current: T, earlier?: string): Promise<T & {materialMessageId?: string}> => {
-    if (earlier === undefined) return current;
-    const materialMessageId = await run.earlierMaterial(current.messageId, earlier);
-    if (!materialMessageId) throw new Error("priorMaterialMessageId is not an earlier recruiter message in this conversation.");
-    return {...current, materialMessageId};
+  const withMaterial = async <T extends { messageId: string }>(run: ClaudeToolRun, current: T, earlier?: string[]) => {
+    if (!earlier) return current;
+    const materialMessageIds = await run.earlierMaterial(current.messageId, earlier);
+    if (!materialMessageIds) throw new Error("A selected source is not an earlier recruiter message in this conversation.");
+    return { ...current, materialMessageIds };
   };
   const openChat = peer.title === "kruit" ? chatRequest : chatRequest.pick({ address: true });
   const catalog = {
@@ -290,7 +290,7 @@ export function createClaudeToolServer(
             {
               name: "resolve_questions",
               description:
-                "Close open question cards in this chat when a recruiter message answers them (answered) or makes them irrelevant (superseded). Use question card IDs from current facts. Select recruiterMessageId if several messages are active. Cannot approve or cancel a send.",
+                "Close open questions in this chat by cardId from ask_user or current facts. A recruiter message can answer (answered) or replace (superseded) a question. Select recruiterMessageId when several are active. A later report from the same role can only supersede questions posted on its earlier report. Cannot approve or cancel a send.",
               inputSchema: { ...z.toJSONSchema(questionResolution), type: "object" as const },
             },
             {
@@ -651,12 +651,15 @@ export function createClaudeToolServer(
       if (!parsed.success) return { isError: true, content: [{ type: "text", text: parsed.error.message }] };
       const { answered = [], superseded = [], recruiterMessageId } = parsed.data;
       const original = (await sources())(recruiterMessageId);
-      if (!original || (!answered.length && !superseded.length) || answered.some((id) => superseded.includes(id))) {
+      const report = peer.title === "kruit" && !recruiterMessageId && !answered.length;
+      if ((!original && !report) || (!answered.length && !superseded.length) || answered.some((id) => superseded.includes(id))) {
         return { isError: true, content: [{ type: "text", text: original
           ? "At least one open question ID is required. Answered and superseded IDs must be disjoint."
           : "No matching recruiter message in this turn." }] };
       }
-      const changed = await item.run.resolveQuestions({ messageId: original.messageId, cardIds: answered, superseded });
+      const changed = await item.run.resolveQuestions(original
+        ? { messageId: original.messageId, cardIds: answered, superseded }
+        : { peerRunId: item.run.id, cardIds: [], superseded });
       return { content: [{ type: "text", text: JSON.stringify({ changed }) }] };
     }
     if (item.name === "read_send_receipts") {
@@ -707,7 +710,7 @@ export function createClaudeToolServer(
       }) }] };
     }
     if (item.name === "open_recruiting_chat") {
-      const { address: to, recruiterMessageId, priorMaterialMessageId }: z.infer<typeof chatRequest> = openChat.parse(item.args);
+      const { address: to, recruiterMessageId, priorMaterialMessageIds }: z.infer<typeof chatRequest> = openChat.parse(item.args);
       const target = (await peer.addresses()).find((entry) => entry.address === to);
       if (!target) {
         return {
@@ -724,18 +727,18 @@ export function createClaudeToolServer(
       let delivered: string | undefined;
       let forwarded: RoleSource | undefined;
       if (peer.title === "kruit") {
-        const chosen = recruiterMessageId !== undefined || priorMaterialMessageId !== undefined;
+        const chosen = recruiterMessageId !== undefined || priorMaterialMessageIds !== undefined;
         const original = (await sources())(recruiterMessageId);
         if (!original && chosen) throw new Error("Choose the recruiterMessageId of a request in this turn.");
         if (original) {
-          forwarded = await withMaterial(item.run, original, priorMaterialMessageId);
+          forwarded = await withMaterial(item.run, original, priorMaterialMessageIds);
           // The recruiter's message reaches the role as it opens, the way new_role delivers the
           // opening request, instead of after two more model steps (ToolSearch for the deferred
           // SendMessage, then SendMessage) whose hook delivered the same copy (round AH 12-10:
           // forwards answered 10.6–13.5 s after the message).
           try {
             const body = await peer.sourceFor(to, "Kruit forwarded the recruiter's message below to this role.", forwarded);
-            delivered = await peer.deliverRecruiterMessage(to, body, forwarded, item.run.signal);
+            delivered = (await peer.deliverRecruiterMessage(to, body, forwarded, item.run.signal))?.inputId;
           } catch (error) {
             getLogger().warn("recruiting.forward.failed", { address: to, error: String(error) });
             return { isError: true, content: [{ type: "text", text: JSON.stringify({

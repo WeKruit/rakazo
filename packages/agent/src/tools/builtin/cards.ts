@@ -59,19 +59,19 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             : {};
         const env = await services.operation(call);
         if ("keepWorking" in parsed.data && parsed.data.keepWorking && options) {
-          const posted = await postHeldOpenQuestion(services, env, {
+          const cardId = await postHeldOpenQuestion(services, env, {
             toolCallId: call.toolCallId,
             text: question,
             actions: askActions(options),
             ...prediction,
             ...(parsed.data.multiple ? { multiple: true } : {}),
           });
-          if (!posted) throw new Error("The card was not shown: this run is no longer live.");
+          if (!cardId) throw new Error("The card was not shown: this run is no longer live.");
           return {
             content: [
               {
                 type: "text",
-                text: "The card is posted and stays open until the user answers. Their answer arrives as their message.",
+                text: JSON.stringify({ cardId, status: "pending", heldOpen: true }),
               },
             ],
             details: { ...args, heldOpen: true },

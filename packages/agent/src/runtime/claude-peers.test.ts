@@ -77,12 +77,12 @@ async function fixture() {
     },
     message: {
       findMany: vi.fn(async () => [message]),
-      findFirst: vi.fn(async () => ({ id: "local-source" })),
+      findFirst: vi.fn(async (): Promise<Pick<typeof message, "id" | "blocks"> | null> => ({ id: "local-source", blocks: message.blocks })),
     },
     $transaction: vi.fn(async (fn) =>
       fn({
         $queryRaw: vi.fn(async () => []),
-        message: { findUnique: vi.fn(async () => ({ id: "local-source" })) },
+        message: { ...prisma.message, findUnique: vi.fn(async () => ({ id: "local-source" })) },
         sessionInput: { findFirst: earlierInput },
       }),
     ),
@@ -197,7 +197,7 @@ it("does not submit or wake a role when stopped while waiting for its thread loc
 it("gives every recruiter message Kruit forwards to a role as the recruiter's own message, like the opening (round J 12-09)", async () => {
   const f = await fixture();
   const lead = await f.open("lead-thread");
-  const source = { messageId: "recruiter-words" };
+  const source = { messageId: f.message.id };
   vi.mocked(submitConversationInput).mockClear();
   // No copy of the recruiter's words in the role: nothing is delivered this way.
   f.prisma.message.findFirst.mockResolvedValueOnce(null as never);
@@ -205,16 +205,16 @@ it("gives every recruiter message Kruit forwards to a role as the recruiter's ow
   expect(submitConversationInput).not.toHaveBeenCalled();
   // Working or idle (no card waiting): the role's copy of the recruiter's words is its input, so
   // the role's turn acts for that message, as for the opening request.
-  f.prisma.message.findFirst.mockResolvedValueOnce({ id: "copied-words" });
-  expect(await lead.deliverRecruiterMessage("role-pl", "handoff", source)).toBe("in");
+  f.prisma.message.findFirst.mockResolvedValueOnce({ id: "copied-words", blocks: f.message.blocks });
+  expect(await lead.deliverRecruiterMessage("role-pl", "handoff", source)).toEqual({ inputId: "in", submitted: true });
   expect(f.prisma.message.findFirst).toHaveBeenLastCalledWith({
     where: {
       threadId: "role-thread",
-      clientNonce: expect.stringContaining("recruiter-words"),
+      clientNonce: expect.stringContaining(f.message.id),
       role: "user",
       botId: null,
     },
-    select: { id: true },
+    select: { id: true, blocks: true },
   });
   expect(submitConversationInput).toHaveBeenCalledWith(
     expect.anything(),
@@ -224,9 +224,9 @@ it("gives every recruiter message Kruit forwards to a role as the recruiter's ow
   expect(f.wake).toHaveBeenCalledWith("role-session");
   // A repeated send of the same message is the delivery already made.
   vi.mocked(submitConversationInput).mockClear();
-  f.prisma.message.findFirst.mockResolvedValueOnce({ id: "copied-words" });
+  f.prisma.message.findFirst.mockResolvedValueOnce({ id: "copied-words", blocks: f.message.blocks });
   f.earlierInput.mockResolvedValueOnce({ id: "in", sessionId: "role-session" });
-  expect(await lead.deliverRecruiterMessage("role-pl", "handoff", source)).toBe("in");
+  expect(await lead.deliverRecruiterMessage("role-pl", "changed note", source)).toEqual({ inputId: "in", submitted: false });
   expect(f.earlierInput).toHaveBeenLastCalledWith({
     where: { messageId: "copied-words", session: { threadId: "role-thread", botId: "bot" } },
     select: { id: true, sessionId: true },
@@ -447,7 +447,7 @@ it("binds the role receipt to the original in the receiving conversation only", 
 it("hands a newly opened role the recruiter's original request at once (round G 12-09)", async () => {
   const f = await fixture();
   const lead = await f.open("lead-thread");
-  f.prisma.message.findFirst.mockResolvedValue({ id: "copied-words" });
+  f.prisma.message.findFirst.mockResolvedValue({ id: "copied-words", blocks: f.message.blocks });
   vi.mocked(submitConversationInput).mockClear();
   const delivered = await lead.deliverOpening(
     { address: "role-pl", threadId: "role-thread", groupId: "role-group" },

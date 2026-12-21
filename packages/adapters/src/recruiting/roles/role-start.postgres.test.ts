@@ -82,6 +82,9 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         expect(saved.revisions[0]?.criteria).toEqual([]);
       }
       // Asking again for one of them finds the same role.
+      const correction = await createThreadMessage(p, {
+        threadId: id, role: "user", blocks: [{ kind: "text", text: "Correction to the brief: remote is fine." }],
+      });
       await p.$transaction((tx) =>
         createThreadMessageInTransaction(tx, {
           threadId: id,
@@ -121,24 +124,45 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       const roleForRetry = opened[2]!.group;
       const retry = await createThreadMessage(p, {threadId:id,role:"user",blocks:[{kind:"text",text:"Retry the search using the supplied brief."}]});
       const key = {...actor,threadId:id,botId:id+"-main"};
-      // Kruit names the earlier message (priorMaterialMessageId); code checks only that it is an
-      // earlier recruiter message in this conversation.
-      const materialMessageId = await earlierRoleMaterial(p,key,retry.id,original.id);
-      expect(materialMessageId).toBe(original.id);
-      expect(await earlierRoleMaterial(p,{...key,threadId:teamThreadId},retry.id,original.id)).toBeUndefined();
-      expect(await earlierRoleMaterial(p,key,original.id,retry.id)).toBeUndefined();
+      const selected = [correction.id, original.id, correction.id];
+      const retryInput = {threadId:roleForRetry.thread!.id,botId:key.botId,deliveryKey:"retry",askedMessageId:retry.id};
+      const retryDeps = {prisma:p,events:{notify:async()=>{}}};
+      const resend = (materialMessageIds?: string[]) =>
+        copyRecruiterMessageToRole(retryDeps, key, { ...retryInput, materialMessageIds });
+      await resend();
+      await resend([original.id]);
+      await resend(selected);
+      await resend([original.id, correction.id]);
+      const retried = await p.message.findMany({where:{threadId:retryInput.threadId,role:"user"}});
+      expect(retried).toHaveLength(1);
+      expect(retried[0]?.blocks).toEqual([original, correction, retry].flatMap(m => m.blocks as object[]));
+      await expect(resend([correction.id])).rejects.toThrow("already included");
+      const { late } = await p.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${retryInput.threadId} FOR NO KEY UPDATE`;
+        const late = resend([original.id, correction.id, consumed.id]);
+        await submitConversationInput(tx, { ...key, threadId: retryInput.threadId }, {
+          kind: "message", trigger: "user", messageId: retried[0]!.id,
+          payload: { text: "Original brief, correction and retry", forwarded: true },
+        });
+        return { late };
+      });
+      await late;
+      expect((await p.message.findUniqueOrThrow({ where: { id: retried[0]!.id } })).blocks).toEqual(retried[0]!.blocks);
+      const foreign = receipts[0]!.id;
+      await expect(resend([original.id, foreign])).rejects.toThrow("earlier material");
+      await expect(copyRecruiterMessageToRole(retryDeps, { ...key, userId: "other" }, {
+        ...retryInput, materialMessageIds: selected,
+      })).rejects.toThrow("earlier material");
+      expect(await earlierRoleMaterial(p,key,retry.id,selected)).toEqual([original.id, correction.id]);
+      expect(await earlierRoleMaterial(p,key,retry.id,[original.id, foreign])).toBeUndefined();
+      expect(await earlierRoleMaterial(p,{...key,threadId:teamThreadId},retry.id,[original.id])).toBeUndefined();
+      expect(await earlierRoleMaterial(p,key,original.id,[retry.id])).toBeUndefined();
       // Sample play 12-12: "mark Daniel not a fit in Junior" reached Junior without the link the
       // recruiter gave earlier in text; Kruit names that message and it travels along.
       const linkGiven = await createThreadMessage(p,{threadId:id,role:"user",blocks:[{kind:"text",text:"Daniel Kim https://www.linkedin.com/in/sim-daniel"}]});
       const notFit = await createThreadMessage(p,{threadId:id,role:"user",blocks:[{kind:"text",text:"Mark Daniel not a fit here: too senior"}]});
-      expect(await earlierRoleMaterial(p,key,notFit.id,linkGiven.id)).toBe(linkGiven.id);
-      const retryInput = {threadId:roleForRetry.thread!.id,botId:key.botId,deliveryKey:"retry",askedMessageId:retry.id};
-      const retryDeps = {prisma:p,events:{notify:async()=>{}}};
-      await copyRecruiterMessageToRole(retryDeps,{spaceId:id,threadId:id},retryInput);
-      for (let n=0;n<2;n++) await copyRecruiterMessageToRole(retryDeps,{spaceId:id,threadId:id},{...retryInput,materialMessageId});
-      const retried = await p.message.findMany({where:{threadId:retryInput.threadId,role:"user"}});
-      expect(retried).toHaveLength(1);
-      expect(retried[0]?.blocks).toEqual([...(original.blocks as object[]), ...(retry.blocks as object[])]);
+      expect(await earlierRoleMaterial(p,key,notFit.id,[linkGiven.id])).toEqual([linkGiven.id]);
+      await expect(resend([original.id, linkGiven.id])).rejects.toThrow("earlier material");
       const grant = (threadId: string, groupId: string) =>
         roleArtifactAccess(p, actor, {id:threadId, groupId})({groupId:null,runId:null}, "synthetic-brief");
       await createThreadMessage(p,{threadId: teamThreadId, role:"user", blocks:[{kind:"text",text:"Please reread the original attachment."}]});
@@ -147,25 +171,30 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       await createThreadMessage(p,{threadId:other.thread!.id,role:"user",blocks:[{kind:"text",text:"synthetic-brief"}]});
       expect(await grant(other.thread!.id,other.id)).toBe(false);
       expect(await p.recruitingRole.count({ where: { spaceId: id } })).toBe(3);
-      const fromEarlier = (materialMessageId: string, materialRef?: string, title = "Engineer") =>
+      const fromEarlier = (materialMessageIds: string[], materialRef?: string, title = "Engineer") =>
         openRoleGroup(p, {
           ...actor, threadId: id, title, askedMessageId: retry.id,
-          materialMessageId, materialRef, botIds: [key.botId, id + "-reviewer"],
+          materialMessageIds, materialRef, botIds: [key.botId, id + "-reviewer"],
         });
-      await expect(fromEarlier(linkGiven.id)).rejects.toThrow();
-      await expect(fromEarlier(original.id, "foreign.pdf")).rejects.toThrow("materialRef");
+      await expect(fromEarlier([linkGiven.id])).rejects.toThrow();
+      await expect(fromEarlier([original.id], "foreign.pdf")).rejects.toThrow("materialRef");
       expect(await p.recruitingRole.count({ where: { spaceId: id } })).toBe(3);
-      const file = await fromEarlier(original.id, "brief.pdf");
-      expect((await fromEarlier(original.id, "synthetic-brief")).roleId).toBe(file.roleId);
-      const old = await fromEarlier(original.id);
-      expect.soft((await fromEarlier(original.id, undefined, "Designer")).roleId).not.toBe(old.roleId);
-      const fromLink = (materialMessageId?: string) => openRoleGroup(p, {
+      const file = await fromEarlier([original.id], "brief.pdf");
+      expect((await fromEarlier(selected, "synthetic-brief")).roleId).toBe(file.roleId);
+      const old = await fromEarlier([original.id]);
+      expect(old.roleKey).toBe(JSON.stringify([retry.id, original.id, "engineer"]));
+      expect.soft((await fromEarlier([original.id], undefined, "Designer")).roleId).not.toBe(old.roleId);
+      const revised = await fromEarlier(selected);
+      expect(revised.roleId).not.toBe(old.roleId);
+      expect((await fromEarlier([original.id, correction.id])).roleId).toBe(revised.roleId);
+      expect((await fromEarlier(selected, undefined, "Designer")).roleId).not.toBe(revised.roleId);
+      const fromLink = (materialMessageIds?: string[]) => openRoleGroup(p, {
         ...actor, threadId: id, title: "Engineer", askedMessageId: linkGiven.id,
-        materialMessageId, materialRef: "https://www.linkedin.com/in/sim-daniel", botIds: [key.botId, id + "-reviewer"],
+        materialMessageIds, materialRef: "https://www.linkedin.com/in/sim-daniel", botIds: [key.botId, id + "-reviewer"],
       });
-      expect((await fromLink(original.id)).roleId).toBe((await fromLink()).roleId);
-      expect((await fromEarlier(consumed.id)).roleId).not.toBe(old.roleId);
-      expect((await fromEarlier(original.id)).roleId).toBe(old.roleId);
+      expect((await fromLink([original.id])).roleId).toBe((await fromLink()).roleId);
+      expect((await fromEarlier([consumed.id])).roleId).not.toBe(old.roleId);
+      expect((await fromEarlier([original.id])).roleId).toBe(old.roleId);
 
       const owner = { ...actor, email: "", isDeploymentOwner: false };
       const openFor = async (client: string, title: string, clientUrl: string) => {

@@ -127,6 +127,44 @@ postgres("held-open questions (PostgreSQL)", () => {
     expect(await heldOpenQuestions(prisma, "thread")).toEqual([]);
   });
 
+  it("lets only a later report from the same role supersede its selected ordinary question", async () => {
+    await pool.query(`
+      CREATE TEMP TABLE conversation_sessions (LIKE public.conversation_sessions INCLUDING DEFAULTS);
+      CREATE TEMP TABLE session_inputs (LIKE public.session_inputs INCLUDING DEFAULTS);
+      INSERT INTO conversation_sessions (id, "spaceId", "userId", "threadId", "botId")
+        VALUES ('home', 'space', 'user', 'thread', 'role'), ('other', 'space', 'user', 'elsewhere', 'role');
+      INSERT INTO runs (id, "spaceId", "userId", "botId", "threadId", trigger, status, "updatedAt") VALUES
+        ('first', 'space', 'user', 'role', 'thread', 'bot_message', 'completed', now()),
+        ('report', 'space', 'user', 'role', 'thread', 'bot_message', 'running', now());
+      INSERT INTO session_inputs (id, "sessionId", seq, kind, trigger, "operationId", payload) VALUES
+        ('post', 'home', 1, 'followUp', 'bot_message', 'first',
+          '{"internal":true,"nativePeer":{"id":"p1","prompt":"first","sender":"role-a"}}'),
+        ('second', 'home', 2, 'followUp', 'bot_message', NULL,
+          '{"internal":true,"nativePeer":{"id":"p2","prompt":"report","sender":"role-b"}}'),
+        ('foreign', 'other', 1, 'followUp', 'bot_message', NULL,
+          '{"internal":true,"nativePeer":{"id":"p3","prompt":"report","sender":"role-a"}}');
+    `);
+    await prisma.message.createMany({ data: [
+      { id: "time", seq: 21, threadId: key.threadId, role: "bot", botId: key.botId, runId: "first", blocks: [question("When?")] },
+      { id: "unselected", seq: 22, threadId: key.threadId, role: "bot", botId: key.botId, runId: "first", blocks: [question("Where?")] },
+      { id: "send", seq: 23, threadId: key.threadId, role: "bot", botId: key.botId, runId: "first", blocks: [{ ...question("Send?"), approvalEffectId: "send" }] },
+      { id: "local", seq: 24, threadId: key.threadId, role: "bot", botId: key.botId, runId: "run-2", blocks: [question("Local?")] },
+      { id: "secret", seq: 25, threadId: key.threadId, role: "bot", botId: key.botId, runId: "first", blocks: [{ ...question("Key?"), input: "secret" }] },
+    ] });
+    const retire = () => answerHeldOpenQuestions(prisma, key, {
+      peerRunId: "report", cardIds: [], superseded: ["time", "send", "local", "secret"],
+    });
+    expect(await retire()).toBeNull();
+    await pool.query(`UPDATE session_inputs SET payload='{"internal":true,"text":"role-a"}' WHERE id='second'`);
+    expect(await retire()).toBeNull();
+    await pool.query(`UPDATE session_inputs SET payload='{"internal":true,"nativePeer":{"id":"p2","prompt":"report","sender":"role-a"}}' WHERE id='second'`);
+    expect(await retire()).toEqual(expect.any(Number));
+    expect(await blocks("time")).toEqual([{ ...question("When?"), status: "expired" }]);
+    expect((await heldOpenQuestions(prisma, key.threadId)).map(card => card.id)).not.toContain("time");
+    for (const id of ["unselected", "send", "local", "secret"]) expect((await blocks(id))[0]?.status).toBe("pending");
+    expect(await retire()).toBeNull();
+  });
+
   it("keeps two typed answers on their selected cards even when resolved in reverse order", async () => {
     await prisma.message.createMany({ data: [
       { threadId: key.threadId, id: "city", seq: 10, role: "bot", botId: key.botId, runId: "run-2", blocks: [question("City?")] },

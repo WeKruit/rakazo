@@ -40,10 +40,10 @@ function deps(source: unknown, already: unknown = null) {
     deps: {
       prisma: {
         message: {
-          findMany: vi.fn(async ({ cursor }: { cursor: { id: string } }) => {
+          findMany: vi.fn(async ({ cursor, where }: { cursor: { id: string }; where: { id?: { in: string[] } } }) => {
             const rows = (source ? [source].flat() : []) as { id: string }[];
             const at = rows.findIndex((row) => row.id === cursor.id);
-            return at >= 0 ? rows.slice(at) : [];
+            return at < 0 ? [] : rows.slice(at).filter(row => !where.id || where.id.in.includes(row.id));
           }),
         },
         $transaction: (fn: (t: typeof tx) => unknown) => fn(tx),
@@ -176,9 +176,25 @@ describe("copyRecruiterMessageToRole", () => {
     });
     const { deps: d } = deps([message("now", 7), message("file", 4), message("original", 2)]);
     await copyRecruiterMessageToRole(d as never, run, {
-      ...role, askedMessageId: "now", materialMessageId: "file", originalRequestId: "original",
+      ...role, askedMessageId: "now", materialMessageIds: ["file", "original"], originalRequestId: "original",
     });
     expect(copiedBlocks()).toEqual(["original", "file", "now"].map(text => ({ kind: "text", text })));
+  });
+
+  it("forwards only the selected brief and correction before the latest request in one read", async () => {
+    const rows = ["A", "B", "C", "D", "E"].map((id, seq) => ({
+      ...mine, id, seq, blocks: [{ kind: "text", text: id }],
+    }));
+    const { deps: d } = deps(rows.reverse());
+    const copy = (materialMessageIds: string[]) => copyRecruiterMessageToRole(d as never, run, {
+      ...role, askedMessageId: "D", materialMessageIds, earlierMessages: 3,
+    });
+    await copy(["B", "A", "B"]);
+    expect(copiedBlocks()).toEqual(["A", "B", "D"].map(text => ({ kind: "text", text })));
+    expect(d.prisma.message.findMany).toHaveBeenCalledTimes(1);
+    for (const invalid of ["missing", "D", "E"])
+      await expect(copy(["A", invalid])).rejects.toThrow("earlier material");
+    expect(createThreadMessageInTransaction).toHaveBeenCalledTimes(1);
   });
 
   it("does not forward a confirmation alone if its original request is unavailable", async () => {
