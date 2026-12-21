@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { AskAnswer, ThreadMessage } from "@rakazo/contracts";
+import type { AskAnswer, RecruitingCandidateSelection, ThreadMessage } from "@rakazo/contracts";
 import { Button, cn } from "@rakazo/ui-web";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
@@ -7,14 +7,15 @@ import { useState } from "react";
 
 /** An earlier pick of a stack, sent with its last pick as one answer. */
 export type StackPick = { message: ThreadMessage; answer: AskAnswer };
-type Answer = (message: ThreadMessage, answer: AskAnswer, username?: string) => Promise<void>;
 type SendAnswer = (
   message: ThreadMessage,
   answer: AskAnswer,
   username?: string,
   together?: readonly StackPick[],
+  selection?: RecruitingCandidateSelection,
 ) => Promise<void>;
-type Pick = { answer: AskAnswer; username?: string };
+// null marks a single-card answer already accepted before its transcript event arrives.
+type Pick = { answer: AskAnswer; username?: string } | null;
 
 const ask = (message: ThreadMessage) => message.blocks.find((block) => block.kind === "ask");
 const waiting = (message: ThreadMessage) => ask(message)?.status === "pending";
@@ -40,13 +41,13 @@ export function QuestionStack({
 }: {
   messages: ThreadMessage[];
   onAnswer: SendAnswer;
-  renderPage: (message: ThreadMessage, answer: Answer) => ReactNode;
+  renderPage: (message: ThreadMessage, answer: SendAnswer) => ReactNode;
 }) {
   const { t } = useLingui();
   const [picks, setPicks] = useState<Record<string, Pick>>({});
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const open = (message: ThreadMessage) => waiting(message) && !picks[message.id];
+  const open = (message: ThreadMessage) => waiting(message) && picks[message.id] === undefined;
   const chosenIndex = chosenId ? messages.findIndex((message) => message.id === chosenId) : -1;
   const index = chosenIndex >= 0 ? chosenIndex : Math.max(0, messages.findIndex(open));
   const current = messages[index]!;
@@ -64,16 +65,27 @@ export function QuestionStack({
       setSending(false);
     }
   };
-  const answerPage: Answer = async (message, answer, username) => {
-    const next = { ...picks, [message.id]: { answer, ...(username ? { username } : {}) } };
+  const answerPage: SendAnswer = async (message, answer, username, _together, selection) => {
+    // Selection is authorized against one card. It cannot accompany a batch of answers.
+    if (selection) {
+      setSending(true);
+      try {
+        await onAnswer(message, answer, username, undefined, selection);
+      } finally {
+        setSending(false);
+      }
+    }
+    const next = { ...picks, [message.id]: selection ? null : { answer, username } };
     setPicks(next);
     const later = messages.findIndex(
-      (page, at) => at > messages.indexOf(message) && waiting(page) && !next[page.id],
+      (page, at) => at > messages.indexOf(message) && waiting(page) && next[page.id] === undefined,
     );
-    const anyOpen = messages.findIndex((page) => waiting(page) && !next[page.id]);
+    const anyOpen = messages.findIndex((page) => waiting(page) && next[page.id] === undefined);
     if (anyOpen < 0) {
-      setChosenId(null);
-      await sendAll(next);
+      // A review never submits unrelated picks. Return to them for confirmation.
+      const remaining = selection && messages.find((page) => waiting(page) && next[page.id]);
+      setChosenId(remaining?.id ?? null);
+      if (!selection) await sendAll(next);
       return;
     }
     setChosenId(messages[later >= 0 ? later : anyOpen]!.id);
@@ -93,6 +105,7 @@ export function QuestionStack({
         .join(" ")}
       aria-label={t`Questions`}
       aria-busy={sending || undefined}
+      inert={sending}
       className="relative flex flex-col gap-1.5 self-start"
     >
       <div className="flex items-center gap-1 ps-1 text-xs text-muted-foreground">
@@ -130,7 +143,7 @@ export function QuestionStack({
             style={{ zIndex: -1 - layer, bottom: (behind - 1 - layer) * 6, top: (layer + 1) * 6 }}
           />
         ))}
-        <div key={current.id} data-page-id={current.id} className="relative">
+        <div key={current.id} data-page-id={current.id} inert={pick === null && waiting(current)} className="relative">
           {pick && waiting(current) ? (
             <p className="mb-1.5 ps-1 text-xs text-muted-foreground" dir="auto">
               {t`Your pick: ${picked}`}
