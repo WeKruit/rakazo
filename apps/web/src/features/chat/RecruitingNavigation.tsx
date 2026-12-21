@@ -294,7 +294,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
         ? t`Needs confirmation`
         : t`Needs input`
       : group.progress?.limit === "provider"
-        ? t`The search service declined payment`
+        ? t`Search service limit reached`
         : group.progress?.limit === "request_budget"
           ? t`Search budget needs review`
           : group.progress?.limit === "account"

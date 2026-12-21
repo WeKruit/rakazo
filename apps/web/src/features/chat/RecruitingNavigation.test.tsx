@@ -600,6 +600,9 @@ it("gives each role one line of what it is doing, from the same facts as the cha
               progress: { requestId: "a", shortlistedCount: 0, counted: 0, target: 5, remaining: 5, stopped: false },
               needsInput: true,
             }),
+            group("limited", "Lead", {
+              progress: { requestId: "l", shortlistedCount: 0, counted: 4, target: 8, remaining: 4, stopped: false, limit: "provider" },
+            }),
             group("quiet", "Writer", { searching: false }),
           ]}
           archivedGroups={[]}
@@ -638,6 +641,7 @@ it("gives each role one line of what it is doing, from the same facts as the cha
       Designer: "Needs confirmation · 1 counted · target 10",
       Analyst: "Needs input · 0 counted · target 5",
       Engineer: "Searching… · 12 counted · target 20",
+      Lead: "Search service limit reached · 4 counted · target 8",
       Writer: null,
     });
   } finally {

@@ -109,6 +109,18 @@ describe("Exa hard requirement evidence", () => {
       { status: "confirmed", sourceUrls: [profile] },
     ]);
     const foreign = "https://www.linkedin.com/in/someone-else";
+    // Some runs cite the entire list. Only the finding that identifies its own cited profile
+    // can use it. A shared site or another person's URL cannot be assigned to this person.
+    const collection = [sources("structured.people", foreign, directory, profile)];
+    expect(assess(collection)).toMatchObject([
+      { status: "insufficient", sourceUrls: [] },
+      { status: "confirmed", sources: [{ url: profile, scope: "person" }] },
+    ]);
+    expect(assess(collection, [
+      { ...findings[0], source_urls: [foreign] },
+      { ...findings[1], source_urls: [] },
+    ])?.map((x) => x.status)).toEqual(["insufficient", "insufficient"]);
+    expect(assess([sources("structured.people", foreign)])?.[1]?.status).toBe("insufficient");
     expect(
       assess(
         [sources("structured.people[0]", foreign)],

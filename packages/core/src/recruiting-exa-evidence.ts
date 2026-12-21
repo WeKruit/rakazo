@@ -53,7 +53,13 @@ function findingSources(
       fields.get(`${findingPath}.source_urls[${i}]`)?.has(url)
     )
       sources.set(url, "finding");
-    else if (row.has(url) || criteriaSources?.has(url)) sources.set(url, "person");
+    else if (
+      row.has(url) ||
+      criteriaSources?.has(url) ||
+      // A list citation can support only the named finding on its own exact profile.
+      (fields.get("structured.people")?.has(url) && recruitingLinkedinPersonKey(url) === candidateKey)
+    )
+      sources.set(url, "person");
     else return [];
   }
   return [...sources].map(([url, scope]) => ({ url, scope }));

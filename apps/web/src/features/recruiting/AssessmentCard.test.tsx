@@ -20,7 +20,9 @@ const loadFavicon = vi.fn(async (_origin: string) => ({ icon: ICON }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement | null = null;
+let root: ReturnType<typeof createRoot>;
 afterEach(() => {
+  act(() => root.unmount());
   host?.remove();
   host = null;
 });
@@ -31,7 +33,7 @@ const SUMMARY = "A long paragraph of the full assessment.";
 function render(quick: Parameters<typeof AssessmentCard>[0]["quick"]) {
   host = document.createElement("div");
   document.body.append(host);
-  const root = createRoot(host);
+  root = createRoot(host);
   act(() =>
     root.render(
       <LinkFaviconsContext.Provider value={{ load: loadFavicon }}>
@@ -114,7 +116,7 @@ it("shows older candidates' criteria by name with a one-line preview", () => {
 it("starts with three criteria and expands the same saved assessment in place", () => {
   host = document.createElement("div");
   document.body.append(host);
-  const root = createRoot(host);
+  root = createRoot(host);
   act(() =>
     root.render(
       <AssessmentCard
@@ -144,5 +146,4 @@ it("starts with three criteria and expands the same saved assessment in place", 
   expect(expand.getAttribute("aria-expanded")).toBe("true");
   act(() => expand.click());
   expect(host.textContent).not.toContain("Criterion 4");
-  act(() => root.unmount());
 });
