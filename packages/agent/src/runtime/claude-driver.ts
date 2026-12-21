@@ -878,7 +878,8 @@ async function runClaudeQuery(
     // its files). Never enqueue an additional coordinator prompt for that copy.
     const queuedForward = owed?.sourceMessageId && queued.find((input) =>
       input.payload.forwarded && input.messageId === owed?.sourceMessageId);
-    if (queuedForward && !deferred && owed && !owed.callId) await saveReturn(null);
+    if (queuedForward && !deferred && owed && !owed.callId &&
+        !(await inTranscript([queuedForward])).length) await saveReturn(null);
     // A receipt created in this worker is already being processed by the SDK. Only
     // redrive receipts left by a previous worker; never send the peer message a second time.
     const interruptedInbox = new Set(queued.filter((i) => i.payload.nativePeer).map((i) => i.id));
@@ -2389,6 +2390,10 @@ async function runClaudeQuery(
           acknowledgements.push(run.input);
         const settledReturn =
           owed?.runId === id && currentReturnReceipt(owed) && !held ? owed : undefined;
+        // A forwarded request can already have a visible role reply when the
+        // worker dies before sending its result back to Kruit.
+        if (recoveringReturn && settledReturn && queuedForward && !acknowledgements.includes(queuedForward))
+          acknowledgements.push(queuedForward);
         await finish(
           error,
           settledReturn,
