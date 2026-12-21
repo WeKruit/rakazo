@@ -351,16 +351,21 @@ export function readDefinition(
           if (previous?.status === "completed") return after(previous.result);
           const refused = previous?.status === "failed" ? failureText(previous.result) : undefined;
           if (refused !== undefined) throw failure(deps, refused, previous?.result);
-          throw new Error(
+          throw failure(
+            deps,
             "The original search was already dispatched. Check its receipt before starting another.",
+            { uncertain: true },
           );
         }
       }
       const fail = async (result: JsonValue) => {
         if (!paidSearch) return deps.effects.complete(claimed.effectId, "failed", result);
+        // The model reads the provider's status and that the search may have landed as fields.
         if ((await failRecruitingSearch(deps.prisma, claimed.effectId, result)) === "uncertain")
-          throw new Error(
+          throw failure(
+            deps,
             "Search dispatch is unconfirmed. Its original receipt must be reconciled before another attempt.",
+            { ...(result && typeof result === "object" ? result : {}), uncertain: true },
           );
       };
       let result: unknown;

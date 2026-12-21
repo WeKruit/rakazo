@@ -1679,11 +1679,13 @@ export class McpConnector implements ConnectorProvider {
           }
         }
       }
-      if (platformAgentRun && args.runId === undefined && result.isError) {
-        const body = mcpObject(result);
-        const status = body?.status;
-        if (status === 402) {
-          const response = body?.error;
+      const searchFailure = platformAgentRun && result.isError ? mcpObject(result) : undefined;
+      const searchStatus = searchFailure?.status;
+      const searchRefused = searchFailure?.requestSent === false ||
+        (typeof searchStatus === "number" && searchStatus >= 400 && searchStatus < 500 && searchStatus !== 408);
+      if (searchFailure && args.runId === undefined) {
+        if (searchStatus === 402) {
+          const response = searchFailure.error;
           const detail =
             typeof response === "object" && response !== null && "message" in response
               ? response.message
@@ -1703,16 +1705,12 @@ export class McpConnector implements ConnectorProvider {
             }));
           yield {
             type: "error",
-            status,
+            status: searchStatus,
             message: persisted ?? new RecruitingSearchProviderRefusal(reason).message,
           };
           return;
         }
-        if (
-          searchBinding &&
-          (body?.requestSent === false ||
-            (typeof status === "number" && status >= 400 && status < 500 && status !== 408))
-        )
+        if (searchBinding && searchRefused)
           await releaseRefusedRecruitingSearch(this.prisma, searchBinding, dispatchToken);
       }
       if (platformAgentRun && !result.isError) {
@@ -1957,18 +1955,25 @@ export class McpConnector implements ConnectorProvider {
           tool: call.route.toolName,
           errorText: sanitizeConnectorError(mcpErrorText(result), secrets).slice(0, 300),
         });
+        if (typeof searchStatus === "number") {
+          // The REST answer's own HTTP status. A POST not definitely refused may have been accepted.
+          yield {
+            type: "error",
+            status: searchStatus,
+            message: sanitizeConnectorError(peopleSearchRunFailure(searchFailure), secrets),
+            ...(args.runId === undefined && !searchRefused
+              ? { outcome: "uncertain" as const }
+              : {}),
+          };
+          return;
+        }
         yield {
           type: "result",
           data: {
             content: [
               {
                 type: "text",
-                text: sanitizeConnectorError(
-                  platformAgentRun && typeof mcpObject(result)?.status === "number"
-                    ? peopleSearchRunFailure(mcpObject(result))
-                    : platformToolFailure(platform, mcpErrorText(result)),
-                  secrets,
-                ),
+                text: sanitizeConnectorError(platformToolFailure(platform, mcpErrorText(result)), secrets),
               },
             ],
             isError: true,
@@ -2033,6 +2038,7 @@ export class McpConnector implements ConnectorProvider {
       yield {
         type: "error",
         message,
+        ...(error instanceof PeopleSearchRateLimitError ? { status: 429 } : {}),
         ...(callStarted &&
         !signedOut &&
         !(error instanceof PeopleSearchRateLimitError) &&

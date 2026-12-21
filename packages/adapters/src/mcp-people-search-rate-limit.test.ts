@@ -22,7 +22,12 @@ const context = {
 
 function fixture(
   replies: Array<number | Record<string, unknown> | Error>,
-  options: { endpoint?: string; toolName?: string } = {},
+  options: {
+    endpoint?: string;
+    toolName?: string;
+    args?: Record<string, unknown>;
+    prisma?: Record<string, unknown>;
+  } = {},
 ) {
   const server = {
     id: "test-search-server",
@@ -47,7 +52,7 @@ function fixture(
   const calls: Array<{ at: number; name: string; args: unknown }> = [];
   const urls: string[] = [];
   const controller = new AbortController();
-  const connector = new McpConnector({ botMcpServer: { findFirst } } as never, {} as never, {
+  const connector = new McpConnector({ botMcpServer: { findFirst }, ...options.prisma } as never, {} as never, {
     network: {
       resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
       fetch: async (input, init) => {
@@ -97,9 +102,10 @@ function fixture(
           toolName,
         },
         args:
-          toolName === "get_enrichment_results"
+          options.args ??
+          (toolName === "get_enrichment_results"
             ? { enrichment_id: "lookup-1" }
-            : { query: "test role", category: "people", numResults: 25 },
+            : { query: "test role", category: "people", numResults: 25 }),
       },
       { ...context, signal: controller.signal },
     ))
@@ -242,7 +248,11 @@ describe("people search rate limits", () => {
       const pending = f.read();
       await vi.advanceTimersByTimeAsync(120_000);
       expect(await pending).toEqual([
-        { type: "error", message: "People search is rate-limited (HTTP 429); retry later." },
+        {
+          type: "error",
+          status: 429,
+          message: "People search is rate-limited (HTTP 429); retry later.",
+        },
       ]);
       expect(f.calls).toHaveLength(waits.length + 1);
       expect(
@@ -473,5 +483,94 @@ describe("people search agent runs", () => {
     expect(new URL(keyless.urls[0]!).searchParams.get("tools")).toBe(
       "web_search_exa,web_search_advanced_exa",
     );
+  });
+});
+
+describe("people search run statuses", () => {
+  // The status a GET of an existing run actually answered, carried as its own field.
+  const owned = {
+    $queryRaw: async () => [
+      {
+        id: "receipt-1",
+        createdAt: new Date(0),
+        request: [
+          "__rakazoCatalogTool",
+          "direct",
+          {
+            route: {
+              connectorId: "mcp",
+              resourceId: "test-search-server",
+              resourceRevision: 1,
+              toolName: "agent_run",
+            },
+            args: {},
+          },
+        ],
+        result: { content: [{ type: "text", text: '{"id":"agent_run_1","status":"running"}' }] },
+      },
+    ],
+  };
+  const reading = (fetch: (url: string, init?: RequestInit) => Promise<Response>) => {
+    const requests: Array<{ url: string; method?: string }> = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      requests.push({ url: String(input), method: init?.method });
+      return fetch(String(input), init);
+    });
+    const f = fixture([], {
+      toolName: "agent_run",
+      args: { runId: "agent_run_1" },
+      prisma: owned,
+    });
+    return { f, requests };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    { status: 422, body: { message: "Invalid run id mentioning HTTP 402" } },
+    { status: 402, body: { message: "Payment Required" } },
+    { status: 404, body: { message: "Not found" } },
+    { status: 503, body: "Service unavailable with 429 too many requests" },
+  ])("returns GET HTTP $status as the run's own status", async ({ status, body }) => {
+    const { f, requests } = reading(async () =>
+      typeof body === "string"
+        ? new Response(body, { status })
+        : Response.json(body, { status }),
+    );
+    try {
+      const events = await f.read();
+      expect(events).toEqual([
+        {
+          type: "error",
+          status,
+          message: peopleSearchRunFailure({ status, error: body }),
+        },
+      ]);
+      expect(requests).toEqual([
+        { url: "https://api.exa.ai/agent/runs/agent_run_1", method: "GET" },
+      ]);
+      expect(f.calls).toEqual([]);
+    } finally {
+      await f.connector.close();
+    }
+  });
+
+  it("returns an exhausted GET rate limit with its actual 429, on the same backoff", async () => {
+    const { f, requests } = reading(async () =>
+      Response.json({ message: "slow down" }, { status: 429 }),
+    );
+    try {
+      const pending = f.read();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(await pending).toEqual([
+        {
+          type: "error",
+          status: 429,
+          message: "People search is rate-limited (HTTP 429); retry later.",
+        },
+      ]);
+      expect(requests).toHaveLength(12);
+    } finally {
+      await f.connector.close();
+    }
   });
 });

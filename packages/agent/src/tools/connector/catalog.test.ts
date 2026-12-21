@@ -632,6 +632,83 @@ describe("a connector read through the runner", () => {
     expect(world.calls()).toBe(1);
   });
 
+  // A paid POST whose answer may have been accepted stays unconfirmed, and the model reads that
+  // as a field with the provider's actual status, on the call and on its replay.
+  it.each([
+    { event: { status: 503, outcome: "uncertain" as const }, details: { status: 503, uncertain: true } },
+    { event: { outcome: "uncertain" as const }, details: { uncertain: true } },
+  ])("keeps an unconfirmed paid search uncertain on the call and its replay: $details", async ({ event, details }) => {
+    const world = setup();
+    let calls = 0;
+    world.connector.execute = async function* () {
+      calls += 1;
+      yield { type: "error" as const, message: "Search answer lost", ...event };
+    };
+    const definition = readDefinition(
+      {
+        prisma: {
+          ...world.prisma,
+          $queryRaw: async () => [{ status: "uncertain" }],
+          externalEffect: { findUnique: async () => ({ status: "uncertain", result: { pendingRecruitingSearch: {} } }) },
+        } as never,
+        connector: world.connector,
+        effects: world.effects as never,
+        context: async () => ({}) as AdapterContext,
+      },
+      tool("agent_run", { route }),
+      "agent_run",
+      PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+    );
+    const first = await definition.run({ query: "x" }, call() as never).catch((e: unknown) => e);
+    expect(first).toBeInstanceOf(ConnectorFailure);
+    expect((first as ConnectorFailure).details).toEqual({
+      error: expect.stringContaining("unconfirmed"),
+      ...details,
+    });
+    const replay = await definition.run({ query: "x" }, call() as never).catch((e: unknown) => e);
+    expect(replay).toBeInstanceOf(ConnectorFailure);
+    expect((replay as ConnectorFailure).details).toMatchObject({ uncertain: true });
+    expect(calls).toBe(1);
+  });
+
+  it("reads a refused paid search's stored status back on replay without a second call", async () => {
+    const world = setup();
+    let calls = 0;
+    world.connector.execute = async function* () {
+      calls += 1;
+      yield { type: "error" as const, status: 422, message: "The people search returned HTTP 422." };
+    };
+    // failRecruitingSearch stores the failure it is given; the replay reads that stored row.
+    let stored: unknown;
+    const definition = readDefinition(
+      {
+        prisma: {
+          ...world.prisma,
+          $queryRaw: async (_sql: unknown, ...values: unknown[]) => {
+            stored = JSON.parse(String(values.find((value) => String(value).startsWith("{"))));
+            return [{ status: "failed" }];
+          },
+          externalEffect: { findUnique: async () => ({ status: "failed", result: stored }) },
+        } as never,
+        connector: world.connector,
+        effects: world.effects as never,
+        context: async () => ({}) as AdapterContext,
+      },
+      tool("agent_run", { route }),
+      "agent_run",
+      PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+    );
+    const first = await definition.run({ query: "x" }, call() as never).catch((e: unknown) => e);
+    expect((first as ConnectorFailure).details).toEqual({
+      error: "The people search returned HTTP 422.",
+      status: 422,
+    });
+    expect(stored).toEqual({ error: "The people search returned HTTP 422.", status: 422 });
+    const replay = await definition.run({ query: "x" }, call() as never).catch((e: unknown) => e);
+    expect((replay as ConnectorFailure).details).toEqual((first as ConnectorFailure).details);
+    expect(calls).toBe(1);
+  });
+
   it.each([
     { args: { query: "more" }, status: 402 },
     { args: { runId: "agent_run_1" }, status: 402 },
