@@ -1547,6 +1547,7 @@ async function mounted(
     ].find((item) => item.textContent === name || item.getAttribute("aria-label") === name);
     expect(button, name).toBeDefined();
     await act(async () => button!.click());
+    await act(async () => vi.dynamicImportSettled());
   };
   const expand = async (name: string, exact = false) => {
     const details = [...document.body.querySelectorAll("details")].find((item) =>
@@ -4104,7 +4105,7 @@ it("shows a native candidate source Artifact without an empty custom-action head
   });
 });
 
-it("persists shortlist with the candidate revision and leaves conflicts visibly unsaved", async () => {
+it("persists shortlist with the candidate revision and rereads the saved state on conflict", async () => {
   api.listCandidates.mockResolvedValue(candidatePage([candidateFixture("candidate-1")]));
   let finish!: (value: unknown) => void;
   api.setCandidateShortlist.mockReturnValueOnce(
@@ -4141,6 +4142,9 @@ it("persists shortlist with the candidate revision and leaves conflicts visibly 
       .querySelector('[aria-label="Shortlist candidate-1"]')
       ?.getAttribute("aria-checked"),
   ).toBe("true");
+  api.listCandidates.mockResolvedValue(
+    candidatePage([{ ...candidateFixture("candidate-1"), shortlisted: false, revision: 2 }]),
+  );
   api.setCandidateShortlist.mockRejectedValueOnce(new ORPCError("CONFLICT"));
   await view.click("Shortlist candidate-1");
   expect(api.setCandidateShortlist).toHaveBeenLastCalledWith(
@@ -4151,7 +4155,7 @@ it("persists shortlist with the candidate revision and leaves conflicts visibly 
     view.container
       .querySelector('[aria-label="Shortlist candidate-1"]')
       ?.getAttribute("aria-checked"),
-  ).toBe("true");
+  ).toBe("false");
 });
 
 it("distinguishes candidate index failures from an empty result and clears denied cached data", async () => {

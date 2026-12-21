@@ -918,6 +918,7 @@ export function useRecruitingWorkspace({
         denyAccess(error);
         noteShortlistFailure(error);
         setShortlistFailed(candidate.candidateKey);
+        if (error instanceof ORPCError && error.code === "CONFLICT") setRefresh((value) => value + 1);
       }
       return false;
     } finally {

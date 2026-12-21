@@ -912,6 +912,41 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       await prisma.chatGroup.delete({ where: { id: groupId } });
     }
   });
+  it("announces inbox inserts, updates and deletes only to the owning account and role", async () => {
+    const listener = new pg.Client({ connectionString: databaseUrl });
+    await listener.connect();
+    const notices: unknown[] = [];
+    listener.on("notification", (note) => {
+      const { topic, payload } = JSON.parse(note.payload ?? "{}");
+      if (!topic?.startsWith(`space:${spaceId}:user:`)) return;
+      const change = JSON.parse(payload);
+      if (change.table === "recruiting_inbox_messages") notices.push({ topic, ...change });
+    });
+    try {
+      await listener.query("LISTEN rakazo_events");
+      for (const [owner, roleId, threadId] of [
+        [userId, `${suffix}-backend`, null],
+        [otherUserId, null, `${suffix}-foreign-thread`],
+      ] as const) {
+        const id = `mail-${owner}`;
+        const change = {
+          topic: `space:${spaceId}:user:${owner}`, type: "recruiting.changed",
+          table: "recruiting_inbox_messages", roleId, candidateKey: null, person: null,
+        };
+        await prisma.recruitingInboxMessage.create({ data: {
+          id, spaceId, userId: owner, roleId, threadId, originKey: id, dedupeKey: id,
+          sourceId: id, sourceKind: "gmail", observedAt: new Date(), searchText: "private", email: {},
+        } });
+        await prisma.recruitingInboxMessage.update({ where: { id }, data: { searchText: "updated" } });
+        await prisma.recruitingInboxMessage.delete({ where: { id } });
+        await listener.query("SELECT 1");
+        expect(notices.splice(0)).toEqual([change, change, change]);
+      }
+    } finally {
+      await listener.end();
+    }
+  });
+
   // Send-at-night play 12-12: each Sequence page read re-saved its campaign observation with a new
   // observedAt, the change re-read the page, and the page re-read every second until it closed.
   it("announces a campaign change, not a re-read that found the campaign unchanged", async () => {
