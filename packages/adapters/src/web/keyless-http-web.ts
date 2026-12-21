@@ -145,6 +145,23 @@ export class KeylessHttpWebProvider implements WebProvider {
       if (read?.text.trim()) return readPart(read);
       signal?.throwIfAborted();
     }
+    // A careers page whose jobs a hosted job board adds after load: read that board's jobs.
+    const text = (link: string) =>
+      fetchSafeWebText(link, {
+        fetch: this.fetchImpl,
+        resolveHostname: this.resolveHostname,
+        timeoutMs: this.fetchTimeoutMs,
+        // A large company's whole board, every description included, can pass 10 MB.
+        maxBytes: 4 * this.maxBufferBytes,
+        userAgent: this.userAgent,
+        signal,
+      });
+    const readJson = async (api: string) => JSON.parse((await text(api)).body);
+    const publicPosting = async (url: string) => {
+      const posting = await readJobBoard(url, undefined, readJson);
+      signal?.throwIfAborted();
+      if (posting) return { ...posting, ...cut(posting.text, maxChars, start) };
+    };
     let page: { url: string; body: Uint8Array; contentType: string | null };
     try {
       page = await fetchSafeWebBytes(google?.url ?? request.url, {
@@ -158,6 +175,10 @@ export class KeylessHttpWebProvider implements WebProvider {
     } catch (error) {
       if (google && error instanceof HttpStatusError && [401, 403, 404].includes(error.status))
         throw new Error(GOOGLE_NOT_SHARED);
+      if (!google && error instanceof HttpStatusError && error.status === 403) {
+        const posting = await publicPosting(request.url);
+        if (posting) return posting;
+      }
       // Only a page the site refused goes to the reader; a private or invalid URL never does.
       if (!this.pageReader || !(error instanceof HttpStatusError) || !REFUSED.has(error.status))
         throw error;
@@ -173,23 +194,15 @@ export class KeylessHttpWebProvider implements WebProvider {
       return { url, title: documentName(url), ...cut(text, maxChars, start) };
     }
     const body = new TextDecoder().decode(page.body);
-    if (!body.trim()) throw new Error(`Failed to fetch content from ${url}`);
+    if (!body.trim()) {
+      const posting = !google && await publicPosting(url);
+      if (posting) return posting;
+      throw new Error(`Failed to fetch content from ${url}`);
+    }
     const extracted = extractPage(body, url);
     // A page Firefox Reader View would not offer (a profile, listing or script-built page) is read
     // by the page reader, which renders it; this page's own text is the fallback.
     const listing = !google && mime === "text/html" && !extracted.posting;
-    // A careers page whose jobs a hosted job board adds after load: read that board's jobs.
-    const text = (link: string) =>
-      fetchSafeWebText(link, {
-        fetch: this.fetchImpl,
-        resolveHostname: this.resolveHostname,
-        timeoutMs: this.fetchTimeoutMs,
-        // A large company's whole board, every description included, can pass 10 MB.
-        maxBytes: 4 * this.maxBufferBytes,
-        userAgent: this.userAgent,
-        signal,
-      });
-    const readJson = async (api: string) => JSON.parse((await text(api)).body);
     const board = listing ? await readJobBoard(url, body, readJson) : undefined;
     if (board) return { ...board, ...cut(board.text, maxChars, start) };
     if ((this.renderPage || this.pageReader) && listing && !probablyReadable(body, url)) {

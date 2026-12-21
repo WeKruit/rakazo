@@ -179,25 +179,26 @@ export type ReadJson = (url: string) => Promise<unknown>;
  */
 export async function readJobBoard(
   pageUrl: string,
-  html: string,
+  html: string | undefined,
   readJson: ReadJson,
   /** A page's own HTML, to find the board behind a job page the listing links to. */
   readPage?: (url: string) => Promise<string>,
 ): Promise<{ url: string; title: string; text: string } | undefined> {
   const url = new URL(pageUrl);
-  const page = `${pageUrl}\n${html}`;
+  const page = `${pageUrl}\n${html ?? ""}`;
   for (const board of BOARDS) {
     const own = board.own(url);
     if (!own && !board.marker.test(page)) continue;
     const jobId = own?.[1] ?? (board.jobParam ? url.searchParams.get(board.jobParam) : null);
+    // An empty page must identify an exact posting by its board URL or embedded job id.
+    if (html === undefined && !jobId) continue;
     const named = board.slugs.flatMap((pattern) =>
       [...page.matchAll(pattern)].map((match) => match[1]!),
     );
     // A board named only by its embed is tried under the site's own name; a job id in the URL
     // then has to be on that board.
-    const candidates = [
-      ...new Set([own?.[0], ...named, siteName(url)].filter((slug): slug is string => !!slug)),
-    ].slice(0, 3);
+    const slugs = own ? [own[0]] : [...(html === undefined ? [] : named), siteName(url)];
+    const candidates = [...new Set(slugs.filter((slug): slug is string => !!slug))].slice(0, 3);
     for (const slug of candidates) {
       const jobs = await readJson(board.api(slug))
         .then((data) => board.jobs(data).filter((job) => job.id && job.title))
@@ -208,7 +209,7 @@ export async function readJobBoard(
         : jobs.length === 1
           ? jobs[0]
           : undefined;
-      if (jobId && !selected && !own) continue;
+      if (jobId && !selected && (!own || html === undefined)) continue;
       if (selected?.description === undefined && selected && board.posting) {
         const [full] = await readJson(board.posting(slug, selected.id))
           .then((data) => board.jobs(data))
@@ -239,7 +240,7 @@ export async function readJobBoard(
   // A listing a script draws links each job to a page on the company's own site that carries the
   // board's job id (prod 12-15: Datadog's careers page showed 10 of 384 jobs); that job page's own
   // HTML names the board, which must hold that job.
-  if (!readPage) return undefined;
+  if (!readPage || !html) return undefined;
   const site = siteName(url);
   const links = [...html.matchAll(/https?:\/\/[^\s"'<>)\]]+/g)].flatMap((match) => {
     try {

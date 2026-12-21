@@ -555,6 +555,40 @@ describe("hosted job boards", () => {
     throw new Error("404");
   });
 
+  it.each([
+    [200, "https://jobs.ashbyhq.com/example/j1/application"],
+    [403, "https://jobs.ashbyhq.com/example/j1/application"],
+    [200, "https://example.ai/careers?ashby_jid=j1"],
+    [403, "https://example.ai/careers?ashby_jid=j1"],
+  ] as const)("reads the exact public posting on an empty response (%i %s)", async (status, url) => {
+    const calls: string[] = [];
+    const provider = new KeylessHttpWebProvider({
+      resolveHostname: publicResolver,
+      fetch: async (input) => {
+        calls.push(String(input));
+        if (String(input) === url) return new Response("", { status });
+        return Response.json(ashby);
+      },
+    });
+    const result = await provider.fetch({ url }, ctx);
+    expect(calls).toEqual([
+      url,
+      "https://api.ashbyhq.com/posting-api/job-board/example?includeCompensation=true",
+    ]);
+    expect(result.text).toContain("Train video models.");
+    expect(result.text).not.toContain("Run operations.");
+  });
+
+  it("never substitutes another job or reads a board named only in unrelated query text", async () => {
+    const lookup = vi.fn(async () => ashby);
+    for (const url of [
+      "https://jobs.ashbyhq.com/example/missing",
+      "https://example.ai/careers?ashby_jid=missing",
+      "https://other.test/page?link=https://jobs.ashbyhq.com/example/j1",
+    ]) expect(await readJobBoard(url, undefined, lookup)).toBeUndefined();
+    expect(lookup).toHaveBeenCalledTimes(2);
+  });
+
   it("reads the job a careers link selects from the board its embed names", async () => {
     const read = await readJobBoard(
       "https://careers.example.ai/jobs?ashby_jid=j1",
