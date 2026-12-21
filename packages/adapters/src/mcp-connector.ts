@@ -2293,7 +2293,11 @@ export class McpConnector implements ConnectorProvider {
         this.prisma,
         async (method, path, body) => {
           if (method !== "GET") {
-            await assertScope();
+            await assertScope().catch(async (error: unknown) => {
+              if (method !== "POST" || path !== "/dfy-email-account-orders") throw error;
+              const { RefusedBeforeSending } = await import("./send-outcome.js");
+              throw new RefusedBeforeSending(error);
+            });
             if (call.route!.toolName === "native_instantly_reply_to_email")
               await this.assertSchedulingConfirmationDispatch(call, context, { instantly: rest });
             // Instantly lists leads with POST. The read cannot modify a lead or campaign.

@@ -16,6 +16,7 @@ import { accountPlan, claimPoolMailbox, planRoom, releasePoolMailbox } from "@ra
 import { z } from "zod";
 import type { InstantlyRest } from "./instantly-native-writes.js";
 import { freeOrderFor, openingAddressStates, orderedAccounts, paidMailboxesHeld } from "./mailbox-orders.js";
+import { RefusedBeforeSending } from "./send-outcome.js";
 import { toolOperation } from "./turn-report.js";
 
 const DisplayName = z
@@ -490,23 +491,30 @@ async function freeAddressOpening(tx: Prisma.TransactionClient, userId: string) 
   return order && openingAddressStates.includes(order.status);
 }
 
-// Before orders were claimed as unknown, simulation held an executing row. Retire only
-// pre-dispatch reservations whose own approval stopped. Removing the old id also fences
-// a suspended worker: its update to unknown must succeed before it can place an order.
-async function releaseStoppedSimulations(
+// Old simulations had to change executing to unknown before purchase. A stopped attach
+// can only be replaced by a fresh, ownership-checked attach for that exact mailbox.
+// Remove the old id so a late completion cannot settle the replacement.
+async function releaseStoppedReservations(
   tx: Prisma.TransactionClient,
   context: Pick<AdapterContext, "userId" | "spaceId">,
+  attach?: { email: string; serverId: string },
 ) {
   await tx.$executeRaw`
     DELETE FROM external_effects reservation USING external_effects approval, runs r
     WHERE reservation.kind = 'instantly_sender_account' AND reservation.status = 'executing'
       AND reservation."spaceId" = ${context.spaceId} AND reservation."runId" = r.id
       AND r."userId" = ${context.userId} AND r."spaceId" = reservation."spaceId"
-      AND reservation.result->>'emailProvider' IS NOT NULL AND NOT (reservation.result ? 'attached')
+      AND ((reservation.result->>'emailProvider' IS NOT NULL AND NOT (reservation.result ? 'attached'))
+        OR (reservation.result->'attached' = 'true'::jsonb
+          AND reservation."idempotencyKey" = ${attach ? key(attach.email) : null}
+          AND reservation.result->>'email' = ${attach?.email ?? null}
+          AND reservation.request->>'serverId' = ${attach?.serverId ?? null}
+          AND r.status IN ('cancelled', 'failed', 'completed')))
       AND approval.id = reservation.request #>> '{confirmation,effectId}'
       AND approval."runId" = r.id AND approval."spaceId" = reservation."spaceId"
       AND (approval.status IN ('cancelled', 'failed')
-        OR (approval.status = 'executing' AND r.status IN ('cancelled', 'failed')))`;
+        OR (approval.status = 'executing' AND r.status IN ('cancelled', 'failed'))
+        OR (reservation.result->'attached' = 'true'::jsonb AND approval.status = 'uncertain'))`;
 }
 
 // Automatic claims wait for every pending purchase. Distinct approved addresses share the cap.
@@ -515,7 +523,7 @@ async function addressOpening(
   context: Pick<AdapterContext, "userId" | "spaceId">,
 ) {
   if (await freeAddressOpening(tx, context.userId)) return true;
-  await releaseStoppedSimulations(tx, context);
+  await releaseStoppedReservations(tx, context);
   return !!(await tx.externalEffect.findFirst({
     where: { ...receiptScope(context), status: { in: ["executing", "unknown"] } },
     select: { id: true },
@@ -980,7 +988,8 @@ export async function ensureSendingIdentity(
       JOIN mcp_servers m ON m.id = ${serverId} WHERE e.id = ${confirmation.effectId} FOR SHARE`;
     const current = await requireSenderApproval(tx, context, serverId, raw);
     if (current.requestHash !== confirmation.requestHash) throw new IsolationError();
-    if (simulate) await releaseStoppedSimulations(tx, context);
+    if (simulate || value.attached)
+      await releaseStoppedReservations(tx, context, value.attached ? { email, serverId } : undefined);
     const existing = await tx.externalEffect.findUnique({
       where: { idempotencyKey: key(email) },
       include: { run: { select: { userId: true, spaceId: true } } },
@@ -994,11 +1003,19 @@ export async function ensureSendingIdentity(
       )
         throw new IsolationError();
       const recorded = sender(existing.result);
-      if (!recorded || recorded.displayName !== value.displayName || recorded.email !== email)
+      const request = existing.request as { serverId?: string; confirmation?: typeof confirmation };
+      if (!recorded || recorded.email !== email || request?.serverId !== serverId)
         throw new IsolationError();
-      if (existing.status !== "failed") return { created: false, effect: existing };
-      const previous = (existing.request as { confirmation?: typeof confirmation })?.confirmation;
-      if (!value.attached && previous?.effectId === confirmation.effectId)
+      if (existing.status !== "failed") {
+        if (recorded.displayName !== value.displayName) throw new IsolationError();
+        return { created: false, effect: existing };
+      }
+      if (
+        existing.kind !== "instantly_sender_account" ||
+        !!recorded.attached !== !!value.attached ||
+        !request.confirmation?.effectId ||
+        request.confirmation.effectId === confirmation.effectId
+      )
         throw new IsolationError("Confirm this sending address again before retrying.");
     }
     if (!context.runId || (!value.attached && !simulate)) throw new IsolationError();
@@ -1047,10 +1064,11 @@ export async function ensureSendingIdentity(
       ordered = await rest("POST", "/dfy-email-account-orders", orderBody(value, false));
     } catch (error) {
       if (
-        error instanceof Error &&
-        "status" in error &&
-        typeof error.status === "number" &&
-        [400, 401, 402, 403, 404, 409, 422, 429].includes(error.status)
+        error instanceof RefusedBeforeSending ||
+        (error instanceof Error &&
+          "status" in error &&
+          typeof error.status === "number" &&
+          [400, 401, 402, 403, 404, 409, 422, 429].includes(error.status))
       )
         await prisma.externalEffect.updateMany({
           where: { id: outcome.effect.id, status: "unknown" },

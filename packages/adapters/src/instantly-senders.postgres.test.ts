@@ -217,6 +217,15 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
         where: { id: retry.senderConfirmationEffectId },
         data: { status: "failed" },
       });
+      first.display_name = "Corrected name";
+      const corrected = await approval(first);
+      await expect(ensureSendingIdentity(p, rejected, corrected, id, first)).rejects.toThrow("not confirmed");
+      expect(await p.externalEffect.findUnique({ where })).toMatchObject({
+        status: "failed", runId: corrected.runId, result: { displayName: first.display_name },
+      });
+      await p.externalEffect.update({
+        where: { id: corrected.senderConfirmationEffectId }, data: { status: "failed" },
+      });
       const contexts = await Promise.all(args.map(approval));
       const results = await Promise.allSettled(
         args.map((a, i) => ensureSendingIdentity(p, rest, contexts[i]!, id, a)),
@@ -407,6 +416,30 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           existing_email: legacyEmail,
         }),
       ).toMatchObject({ mode: "attach", email: legacyEmail });
+      await p.accountPlan.update({ where: { id }, data: { mailboxLimit: 3 } });
+      const attach = { operation: "confirm", mode: "attach", email: legacyEmail, display_name: "Old" };
+      const interrupted = await approval(attach);
+      await p.run.update({ where: { id: interrupted.runId }, data: { status: "running" } });
+      const next = await approval(attach);
+      const legacyKey = { idempotencyKey: `instantly-sender-mailbox:${legacyEmail}` };
+      await p.externalEffect.create({
+        data: {
+          ...legacyKey, spaceId: id, runId: interrupted.runId!, kind: "instantly_sender_account",
+          status: "executing", request: { serverId: id, confirmation: { effectId: interrupted.senderConfirmationEffectId! } },
+          result: { attached: true, email: legacyEmail, displayName: "Old", domain: "product.test" },
+        },
+      });
+      await expect(ensureSendingIdentity(p, rest, next, id, attach)).resolves.toMatchObject({ state: "setup_pending" });
+      expect(await p.externalEffect.findUnique({ where: legacyKey })).toMatchObject({
+        status: "executing", runId: interrupted.runId,
+      });
+      await p.run.update({ where: { id: interrupted.runId }, data: { status: "cancelled" } });
+      await expect(ensureSendingIdentity(p, rest, next, id, attach)).resolves.toMatchObject({ usable: true });
+      expect(await p.externalEffect.findUnique({ where: legacyKey })).toMatchObject({
+        status: "completed", runId: next.runId,
+      });
+      expect(orders).toBe(2);
+      expect(patches).toBe(0);
       await p.externalEffect.create({
         data: {
           spaceId: id,

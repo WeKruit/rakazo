@@ -654,6 +654,8 @@ export function instantlyRest(
       });
     const deadline = Date.now() + RATE_LIMIT_BUDGET_MS;
     for (let attempt = 0; ; attempt++) {
+      if (signal.aborted && method === "POST" && path === "/dfy-email-account-orders")
+        throw new RefusedBeforeSending(signal.reason);
       signal.throwIfAborted();
       const response = await fetch(new URL(`${API}${path}`), {
         method,

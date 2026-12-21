@@ -6,7 +6,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { InstantlyRest } from "./instantly-native-writes.js";
-import { InstantlyRestError, runInstantlyWrite } from "./instantly-native-writes.js";
+import { instantlyRest, InstantlyRestError, runInstantlyWrite } from "./instantly-native-writes.js";
 import {
   adoptAssignedSenders,
   adoptLegacySender,
@@ -687,6 +687,28 @@ it.each(["structured", 400, 402, 408] as const)(
     expect(f.orders()).toBe(0);
   },
 );
+it("releases a claim aborted at the final boundary before fetch, never after fetch starts", async () => {
+  for (const before of [true, false]) {
+    const f = fixture(1);
+    approve("interrupt@product.test");
+    const stop = new AbortController();
+    const transport = vi.fn(async (): Promise<Response> => {
+      stop.abort();
+      throw stop.signal.reason;
+    });
+    const dispatch = instantlyRest(transport, "test", stop.signal);
+    const rest: InstantlyRest = async (method, path, body) => {
+      if ((body as { simulation?: boolean })?.simulation !== false) return f.rest(method, path, body);
+      if (before) stop.abort();
+      return dispatch(method, path, body);
+    };
+    await expect(ensureSendingIdentity(f.prisma, rest, { ...context, signal: stop.signal }, "source", approvedArgs))
+      .rejects.toThrow();
+    expect(transport).toHaveBeenCalledTimes(before ? 0 : 1);
+    expect(f.rows[0]?.status).toBe(before ? "failed" : "unknown");
+  }
+});
+
 it("keeps the claim after provider success followed by a 403 authorization failure", async () => {
   const f = fixture();
   approve("succeeded@product.test");

@@ -1,5 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { namesSupplier, toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
+import * as instantlyWrites from "./instantly-native-writes.js";
+import { RefusedBeforeSending } from "./send-outcome.js";
 import * as schedulingDb from "@rakazo/domain/interviews";
 import * as candidatesDb from "@rakazo/domain/candidates";
 import { roleAddressBook } from "./outreach-stops.js";
@@ -4085,6 +4087,27 @@ describe("local native Instantly campaign and lead tools", () => {
         .structuredContent.result;
     return { state, run, result, prisma, context, roles, senders, connector };
   }
+
+  it("marks a revoked mailbox order as refused before transport", async () => {
+    const f = fixture();
+    let failure: unknown;
+    const write = vi.spyOn(instantlyWrites, "runInstantlyWrite").mockImplementationOnce(async (_, rest) => {
+      f.context.reauthorize = async () => { throw new IsolationError(); };
+      try {
+        await rest("POST", "/dfy-email-account-orders", { simulation: false });
+      } catch (error) {
+        failure = error;
+        throw error;
+      }
+    });
+    try {
+      await f.run("ensure_sender", { operation: "read" });
+      expect(f.state.requests).toHaveLength(0);
+      expect(failure).toBeInstanceOf(RefusedBeforeSending);
+    } finally {
+      write.mockRestore();
+    }
+  });
 
   it("arms one wait for a pending reply sender only on the authorized preflight", async () => {
     const enqueue = vi.fn(async () => undefined);
