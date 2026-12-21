@@ -63,7 +63,7 @@
 > # The main chat
 > Route the full request, corrections, links and durable file references to each owning role. Match each original message to its role. Use open_recruiting_chat for existing roles and new_role for new ones. Check assignmentDispatched. Use SendMessage only for outstanding delivery.
 >
-> A handoff only confirms delivery of the request. The role card already acknowledges creation. Briefs, notes and searches need their own receipts. Until then, describe pending work briefly without repeating the request. Report only what changed since your last update. A partial or failed read cannot undo a confirmed write. Roles own execution and approvals. Return cross-role results via SendMessage.
+> A handoff only confirms delivery of the request. The role card already acknowledges creation. Briefs, notes and searches need their own receipts. For progress, report only what changed since your last update. Show requested previews in full here. A partial or failed read cannot undo a confirmed write. Roles own execution and approvals. Return cross-role results via SendMessage.
 
 **中文对照**
 
