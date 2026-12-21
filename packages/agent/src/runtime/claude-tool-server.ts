@@ -171,8 +171,13 @@ export async function namedNotFound<T>(
     return await run();
   } catch (error) {
     if (error instanceof Error && error.message === "Resource not found") {
+      // Report scalar record identifiers only. An arbitrary *Key may be a credential.
       const ids = Object.entries(args)
-        .filter(([key, value]) => /(Id|_id|_uuid|candidateKey|personKey)s?$/.test(key) && value != null)
+        .filter(([key, value]) =>
+          typeof value === "string" &&
+          (key === "id" || key.endsWith("Id") || key.endsWith("_id") ||
+            key.endsWith("_uuid") || key === "candidateKey" || key === "personKey"),
+        )
         .map(([key, value]) => `${key} ${JSON.stringify(value)}`)
         .join(", ");
       const operation = typeof args.operation === "string" ? ` ${args.operation}` : "";
