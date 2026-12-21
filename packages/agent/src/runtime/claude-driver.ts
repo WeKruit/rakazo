@@ -652,11 +652,15 @@ async function runClaudeQuery(
       getValue("deferred"),
     ]);
     const hasTranscript = Boolean(transcriptEntry);
+    const savedCard = card as ClaudeCardCheckpoint | null;
+    const deferred =
+      hasTranscript || savedNativeSession ? await currentClaudeCard(db, key, savedCard) : savedCard;
     peer = await openClaudePeer({
       ...key,
       prisma: db,
+      // A title alone occupies the SDK ID. Keep it only for a saved turn or a pending card.
       nativeSessionId:
-        typeof savedNativeSession === "string"
+        (hasTranscript || deferred) && typeof savedNativeSession === "string"
           ? (savedNativeSession as UUID)
           : hasTranscript
             ? undefined
@@ -667,10 +671,8 @@ async function runClaudeQuery(
     });
     const endpoint = peer;
     await verifyStageLease(config.requiresStageLease, endpoint.stageGateway, key.spaceId);
-    if (!savedNativeSession) await setValue("nativeSessionId", peer.nativeSessionId);
-    const savedCard = card as ClaudeCardCheckpoint | null;
-    const deferred =
-      hasTranscript || savedNativeSession ? await currentClaudeCard(db, key, savedCard) : savedCard;
+    if (savedNativeSession !== peer.nativeSessionId)
+      await setValue("nativeSessionId", peer.nativeSessionId);
     if (deferred && deferred !== savedCard) await setValue("deferred", deferred);
     const roleAgent = endpoint.recruiting && endpoint.title !== "kruit";
     const activeMailInput = () =>
@@ -1780,11 +1782,18 @@ async function runClaudeQuery(
                     };
                   }
                   if (!event.tool_name.startsWith("mcp__recruiting__")) return {};
-                  if (parked && event.tool_use_id === deferred?.id) {
+                  // A replay already has a durable checkpoint. Let canUseTool hold that
+                  // permission; deferring again would replay it on the next wake after Stop.
+                  if (
+                    parked &&
+                    !event.agent_id &&
+                    event.session_id === endpoint.nativeSessionId &&
+                    event.tool_use_id === deferred?.id
+                  ) {
                     return {
                       hookSpecificOutput: {
                         hookEventName: "PreToolUse",
-                        permissionDecision: "defer",
+                        permissionDecision: "ask",
                       },
                     };
                   }

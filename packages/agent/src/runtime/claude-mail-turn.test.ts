@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { driveClaudeRecruitingSession } from "./claude-driver.js";
+import { openClaudePeer } from "./claude-peers.js";
 import { createClaudeToolServer } from "./claude-tool-server.js";
 
 const native = vi.hoisted(() => ({
@@ -10,6 +11,7 @@ const native = vi.hoisted(() => ({
   prepareTool: vi.fn(async () => ({})),
   pending: vi.fn(),
   delivered: vi.fn(),
+  stopped: vi.fn(),
   finish: vi.fn(),
   dispatch: vi.fn(),
   approvalMailbox: vi.fn(),
@@ -68,7 +70,7 @@ vi.mock("./room-catchup.js", () => ({
 }));
 vi.mock("./claude-peers.js", async (load) => ({
   ...(await load<typeof import("./claude-peers.js")>()),
-  openClaudePeer: async () => ({
+  openClaudePeer: vi.fn(async () => ({
     recruiting: true,
     title: native.title,
     nativeSessionId: "native",
@@ -82,7 +84,7 @@ vi.mock("./claude-peers.js", async (load) => ({
     sourceFor: async (_to: string, message: string) => message,
     verifiedOrigin: async () => "kruit",
     receivedRecruiterSource: async () => ({ messageId: "original" }),
-  }),
+  })),
 }));
 vi.mock("./claude-tool-server.js", () => ({
   createClaudeToolServer: vi.fn(() => ({ before: native.prepareTool, catalogDigest: "a".repeat(64) })),
@@ -103,6 +105,7 @@ vi.mock("./run-projection.js", () => ({
 vi.mock("./session-driver.js", async (load) => ({
   ...(await load<typeof import("./session-driver.js")>()),
   runApprovedCall: native.dispatch,
+  endStoppedSessionRun: native.stopped,
   runInputOf: () => ({ trigger: "recruiting_checkin" }),
 }));
 vi.mock("./session-host.js", () => ({
@@ -903,6 +906,32 @@ it.each([
   expect(native.finish.mock.calls[0]?.[1]).toBeUndefined();
 });
 
+it("stops a replayed card without deferring it again or consuming an independent wake", async () => {
+  const card = { id: "parked", name: "mcp__recruiting__ask_user", runId: "original" };
+  const stop = { id: "stop", kind: "stop", payload: { runId: card.runId } };
+  const state = new Map<string, unknown>([["deferred", card]]);
+  await worker([mail, stop], async function* () {
+    const { options } = native.query.mock.lastCall![0];
+    const replay = await options.hooks.PreToolUse[0].hooks[0]({
+      hook_event_name: "PreToolUse",
+      session_id: "native",
+      tool_name: card.name,
+      tool_use_id: card.id,
+    });
+    expect(replay.hookSpecificOutput.permissionDecision).toBe("ask");
+    const permission = options.canUseTool(card.name, {}, {
+      toolUseID: card.id,
+      signal: new AbortController().signal,
+    });
+    await expect(permission).rejects.toThrow();
+    yield { type: "system", subtype: "init", tools: [] };
+  }, state);
+  expect(native.prepareTool).not.toHaveBeenCalled();
+  expect(native.stopped).toHaveBeenCalledWith(expect.anything(), key, card.runId);
+  expect(native.delivered.mock.calls.map((call) => call[2])).toEqual([stop.id]);
+  expect(state.has("deferred")).toBe(false);
+});
+
 it("retains the original across a native card, worker restart, and repeated deferral", async () => {
   const state = new Map<string, unknown>();
   native.unresolved.mockResolvedValue({ missing: ["earlier"], pendingClarification: false });
@@ -954,6 +983,33 @@ it("retains the original across a native card, worker restart, and repeated defe
   );
   expect(native.finish.mock.calls.at(-1)?.[1]).toBeUndefined();
   expect(state.has("deferred")).toBe(false);
+});
+
+it("replaces a title-only SDK session after a crash and resumes its first saved turn", async () => {
+  const state = new Map<string, unknown>([["nativeSessionId", "abandoned"]]);
+  const turn = (id: string) =>
+    worker([{ ...human, id }], async function* (_stop, next) {
+      yield success(await next());
+    }, state);
+  await turn("first");
+  const opened = vi.mocked(openClaudePeer).mock.lastCall![0];
+  expect(opened.nativeSessionId).toBeTruthy();
+  expect(opened.nativeSessionId).not.toBe("abandoned");
+  expect(state.get("nativeSessionId")).toBe(native.query.mock.lastCall![0].options.sessionId);
+  state.set("transcript", true);
+  await turn("next");
+  expect(vi.mocked(openClaudePeer).mock.lastCall![0].nativeSessionId).toBe("native");
+  expect(native.query.mock.lastCall![0].options.resume).toBe("native");
+});
+
+it("retains the native session of a pending approval before its transcript arrives", async () => {
+  const approval = { id: "call", runId: "original", effectId: "pending" };
+  const state = new Map<string, unknown>([["nativeSessionId", "native"], ["deferred", approval]]);
+  await worker([mail], async function* () {
+    yield { type: "system", subtype: "init", tools: [] };
+  }, state);
+  expect(vi.mocked(openClaudePeer).mock.lastCall![0].nativeSessionId).toBe("native");
+  expect(state.get("deferred")).toEqual(approval);
 });
 
 // Stage 12-13: roles opened before a release kept the old rules, because the SDK records a
