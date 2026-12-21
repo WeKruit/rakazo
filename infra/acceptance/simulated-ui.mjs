@@ -32,6 +32,16 @@ export function dialogMoveProblem(screen, move) {
   return null;
 }
 let browser;
+/** Use the actual route, since several unsent roles can still have the same title. */
+export function composerChat(screen, groups) {
+  if (!screen?.chatComposerVisible) return;
+  const { pathname } = new URL(screen.url, "http://page");
+  if (!pathname.startsWith("/app/g/")) return;
+  const group = groups.find(g => pathname === "/app/g/" + encodeURIComponent(g.id));
+  if (!group) throw new Error("The visible conversation is outside this play");
+  return group;
+}
+
 /** Resolve the intended role without substituting another busy conversation. */
 export function roleForStop(groups, chat) {
   const matches = groups.filter(group => isRoleGroup(group) &&

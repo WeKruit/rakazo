@@ -148,7 +148,7 @@ function productRoleInstructions() {
   ].join("\n\n---\n\n");
 }
 
-import { closeBrowser, deviceTimeZone, dialogMoveProblem, openUi, roleForStop, screenTiming, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
+import { closeBrowser, composerChat, deviceTimeZone, dialogMoveProblem, openUi, roleForStop, screenTiming, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
 
 const args = process.argv.slice(2);
 const RELEASE_CANARY = args.includes("--release-canary");
@@ -822,7 +822,7 @@ async function replyAfter(journey, rpc, since, action, quick = false, verifyMode
 }
 
 const SIMULATOR_RULES = `You play a recruiter using a recruiting assistant called Kruit, to test it the way a real customer would. Stay in character: write the way this person writes (language, length, tone), and let follow-ups rely on shared context. Do not expand fragments into standalone instructions for a stranger. Decide your next move from what Kruit actually said and showed, not from what it should have said. If Kruit did not answer what you asked, did not do what you asked, or said something you doubt, push back the way this person would. Never explain that you are testing. Roles on the shared test deployment also list three internal test contacts the product adds itself (Adam.ylol, Admin1, Noah.Liu): they are known fixtures, not candidates; leave them alone (never ask to post, count or delete them). Answer with one JSON object and nothing else:
-{"action": "say" | "answer_card" | "approve_send" | "approve_send_always" | "deny_send" | "stop" | "wait" | "done", "card": <index of the card for answer_card/approve_send/deny_send>, "text": "<your message, or your typed answer for answer_card; approve_send only presses the card's button, except on a card explicitly marked EDITABLE REPLY where text replaces the whole email. On a read-only draft use say to request the edit and inspect the new card before approval; for deny_send, text is what you want changed and is sent as your message right after the button>", "chat": "<optional: the chat to write in, by name; omit to stay in your starting conversation>", "attach": "<optional, with say: the name of one of your files to attach to this message>", "people": <how many new people this message asks Kruit to find or show now: "find 10" is 10, "swap these two" is 2, a first search with no number is 10, a later "more like these" with no number is 3; 0 when it asks for none>, "goal": "<which goal this move serves>", "goalId": <that goal's number in your list>, "feeling": "<one line: how this person feels about Kruit's last reply>"}
+{"action": "say" | "answer_card" | "approve_send" | "approve_send_always" | "deny_send" | "stop" | "wait" | "done", "card": <index of the card for answer_card/approve_send/deny_send>, "text": "<your message, or your typed answer for answer_card; approve_send only presses the card's button, except on a card explicitly marked EDITABLE REPLY where text replaces the whole email. On a read-only draft use say to request the edit and inspect the new card before approval; for deny_send, text is what you want changed and is sent as your message right after the button>", "chat": "<optional: the chat to write in, by name; omit to stay in the open conversation, or your starting conversation if none is open>", "attach": "<optional, with say: the name of one of your files to attach to this message>", "people": <how many new people this message asks Kruit to find or show now: "find 10" is 10, "swap these two" is 2, a first search with no number is 10, a later "more like these" with no number is 3; 0 when it asks for none>, "goal": "<which goal this move serves>", "goalId": <that goal's number in your list>, "feeling": "<one line: how this person feels about Kruit's last reply>"}
 Use "stop" only when a goal tells you to press Stop: name the role chat in "chat"; you press its Stop button and write nothing. Before you wait, answer any question Kruit asked you in any of your chats that a goal or what you know tells you to answer. Use "wait" only when a goal tells you to wait or step away, and only as often as it says: you write nothing and come back when Kruit writes to you, or after a few minutes. Use "done" when every goal is met, or when you have pushed back twice on the same goal and got nowhere (say which goal in "goal"). A goal that needs a result (people found, a send, a reply) is met only when the result is there: while Kruit is still working on it, wait for it instead of ending. Edit an EDITABLE REPLY yourself only when a goal or what you know tells you to; otherwise send it as shown or ask Kruit in chat for the change, so the test sees what Kruit wrote. A check Kruit has answered is met: if the answer shows something you wanted differently, say what you want instead of asking the same check again.`;
 // With --ui the recruiter works in the browser and can also open pages and press buttons.
 const UI_RULES = `${SIMULATOR_RULES}
@@ -1457,7 +1457,7 @@ async function play(journey, label, owner, mailbox, out) {
         if (newMail.length) await changeOrTimeout(rpc, 20_000);
       }
       const belongsToPlay = id => !journey.checkInterestReply || id === kruit.id || reviewRole({ id });
-      await activeGroupsOf(rpc, { refresh: true });
+      const groups = await activeGroupsOf(rpc, { refresh: true });
       const screen = ui ? await view() : null;
       const chats = (await transcripts(rpc, startedAt)).filter(({group}) => belongsToPlay(group.id));
       noteBrokenTools(journey.name, chats);
@@ -1630,14 +1630,17 @@ async function play(journey, label, owner, mailbox, out) {
         }
       } else if (move.action === "say") {
         const stoppedRole = !move.chat && turns.at(-1)?.stop?.acknowledged ? turns.at(-1).stop : null;
-        const chat = stoppedRole ? {id:stoppedRole.groupId, name:stoppedRole.name} : targetChat ?? await chatNamed();
+        const visible = !stoppedRole && !targetChat && !privateMailObservation
+          ? composerChat(screen, groups.filter(g => g.id === kruit.id || (isRoleGroup(g) && reviewRole(g))))
+          : undefined;
+        const chat = stoppedRole ? {id:stoppedRole.groupId, name:stoppedRole.name} : targetChat ?? visible ?? await chatNamed();
         // A file the journey gives the recruiter goes with the message, uploaded as the composer does.
         const file = move.attach && journey.files?.[move.attach];
         if (move.attach && !file) problems.push(`no file called "${move.attach}"`);
         log(`${label}: recruiter: ${move.text}${file ? ` (attaches ${move.attach})` : ""}`);
         let typed = false;
         if (ui) {
-          await ui.openChat(chat.id);
+          if (!visible) await ui.openChat(chat.id);
           // A recruiter types the message before sending it (the composer starts the conversation's
           // session while they type); the move's time is when they press Send.
           typed = await ui.say(move.text, file ? { name: move.attach, lines: file } : undefined, typingMs(move.text));
