@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { RECRUITING_PERSON_TABS, RECRUITING_ROLE_PAGES } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { builtinAgentTools } from "./registry.js";
 
@@ -20,6 +21,14 @@ describe("tool snapshot", () => {
     for (const { name, description } of tools) {
       expect(name.trim()).not.toBe("");
       expect(description?.trim(), name).toBeTruthy();
+    }
+  });
+
+  it("advertises every destination accepted by the navigation cards", () => {
+    const text = surface().find((tool) => tool.name === "recruiting_candidates")!.description!;
+    for (const [operation, destinations] of [["open", RECRUITING_PERSON_TABS], ["open_page", RECRUITING_ROLE_PAGES]] as const) {
+      const line = text.split("\n").find((item) => item.startsWith(`- ${operation} `));
+      for (const destination of destinations) expect(line).toContain(destination);
     }
   });
 

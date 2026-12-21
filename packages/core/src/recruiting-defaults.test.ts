@@ -121,7 +121,8 @@ describe("maintained recruiting defaults", () => {
     expect(text).toContain("sourceRead: Gmail get_message, or get_email for outreach mail");
     expect(text).not.toContain("No sending address (the product had none left");
     expect(text).not.toContain("with nothing new for the recruiter, the whole reply is exactly NO_RESPONSE");
-    expect(text).toContain("could not be found online");
+    expect(text).toContain("check the original job before another lookup");
+    expect(text).toContain("Report a missing address only after a confirmed miss");
     expect(text).toContain("Read the requested page, counts and filters from the tools");
     expect(text).toContain("A handoff only confirms delivery of the request");
     expect(text).toContain("Report new job results, send receipts and mailbox readiness");
