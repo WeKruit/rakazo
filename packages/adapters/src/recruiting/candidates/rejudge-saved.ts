@@ -185,6 +185,16 @@ export async function rejudgeSavedPeople(
   if (!server)
     return log.warn("recruiting.rejudge.skipped", { ...payload, reason: "no people-search connection" });
 
+  // A contents read is billable. It is useful only when we can assess the returned text.
+  const questions = hardCriteria
+    .filter((criterion) => criterion.verificationMethod !== "spoken_language")
+    .map(({ id, statement }) => ({ id, statement }));
+  if (!questions.length)
+    return log.info("recruiting.rejudge.skipped", { ...payload, reason: "no text criteria" });
+  const judge = await deps.judge?.resolve().catch(() => undefined);
+  if (!judge?.criteria)
+    return log.warn("recruiting.rejudge.skipped", { ...payload, reason: "no judge" });
+
   // Each person's newest saved row, and their full profile: one contents read per person (text
   // saved before 12-15 was cut at 12,000 characters, P3), else the full text the search returned.
   const texts = await savedProfileTexts(deps.prisma, run, scope.roleId, keys);
@@ -229,12 +239,6 @@ export async function rejudgeSavedPeople(
   if (!people.length)
     return log.info("recruiting.rejudge.skipped", { ...payload, reason: "no saved profile text" });
 
-  const judge = await deps.judge?.resolve().catch(() => undefined);
-  const questions = hardCriteria
-    .filter((criterion) => criterion.verificationMethod !== "spoken_language")
-    .map(({ id, statement }) => ({ id, statement }));
-  if (!judge?.criteria || !questions.length)
-    return log.warn("recruiting.rejudge.skipped", { ...payload, reason: "no judge" });
   // The role's open request, so a finished re-check continues it as the search's re-check does.
   const requestId =
     (await roleRequestFacts(deps.prisma, scope, [scope.roleId])).get(scope.roleId)?.progress.requestId ?? null;

@@ -257,6 +257,9 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     await rejudgeSavedPeople(deps, request);
     expect(fetch).not.toHaveBeenCalled();
     await prisma.run.update({ where: { id: run.id }, data: { status: "running" } });
+    // An unavailable evaluator cannot use a paid profile read.
+    await rejudgeSavedPeople({ ...deps, judge: { resolve: async () => undefined } }, request);
+    expect(fetch).not.toHaveBeenCalled();
     await rejudgeSavedPeople({
       ...deps, judge: { resolve: async () => ({ criteria: rejudge }) },
       fetch: async () => {
