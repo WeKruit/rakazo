@@ -58,6 +58,27 @@ export function observePageLoad(load, text, busy, content, elapsedMs, totalMs = 
   return ready;
 }
 
+/** The measured waits behind a screen, each named for what it measured (liveCF: a timed-out brief read as a load time). */
+export function screenTiming(screen) {
+  const parts = [];
+  if (Number.isFinite(screen.roleSwitchSeconds))
+    parts.push(`the role switch took ${screen.roleSwitchSeconds} s before the view's link was followed`);
+  if (Number.isFinite(screen.firstContentSeconds))
+    parts.push(`the requested view's first marker showed ${screen.firstContentSeconds} s after the link (other parts may still be loading)`);
+  else if (screen.firstContentSeconds === null) parts.push("the requested marker was not observed");
+  const timedOut = screen.settleTimedOut || screen.targetStatus === "timed_out";
+  if (Number.isFinite(screen.targetReadySeconds))
+    parts.push(timedOut
+      ? `it looked ready after ${screen.targetReadySeconds} s but did not hold still before the harness stopped waiting`
+      : `ready after ${screen.targetReadySeconds} s from the link`);
+  if (Number.isFinite(screen.loadSeconds))
+    parts.push(timedOut && !Number.isFinite(screen.targetReadySeconds)
+      ? `not ready when the harness stopped waiting at least ${screen.loadSeconds} s after the move began (a lower bound)`
+      : timedOut ? `${screen.loadSeconds} s from the move to that reading` : `total wait was ${screen.loadSeconds} s`);
+  if (screen.targetStatus) parts.push(`target view status was ${screen.targetStatus}`);
+  return parts.length ? `, ${parts.join(", ")}` : "";
+}
+
 // Account pages a recruiter opens from the sidebar, and the pages inside one role.
 export const ACCOUNT_PAGES = [
   "contacts",

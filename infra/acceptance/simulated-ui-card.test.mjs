@@ -3,10 +3,53 @@ import { after, test } from "node:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { closeBrowser, dialogMoveProblem, observePageLoad, openUi } from "./simulated-ui.mjs";
+import { closeBrowser, dialogMoveProblem, observePageLoad, openUi, screenTiming } from "./simulated-ui.mjs";
 import { candidatePublicDocuments } from "./fixtures/candidate-public-documents.mjs";
 
 after(closeBrowser);
+test("reviewer timing keeps the first target marker, switch, ready time and timed-out lower bound apart", () => {
+  // liveCF two-openings: the brief marker showed, the view never settled, and the harness stopped waiting.
+  const timedOut = screenTiming({
+    roleSwitchSeconds: 4.2,
+    firstContentSeconds: 1.3,
+    loadSeconds: 34.5,
+    settleTimedOut: true,
+    targetStatus: "timed_out",
+  });
+  assert.doesNotMatch(timedOut, /total wait was 34\.5 s/);
+  assert.match(timedOut, /role switch took 4\.2 s/);
+  assert.match(timedOut, /first marker .* 1\.3 s .*may still be loading/);
+  assert.match(timedOut, /at least 34\.5 s.*lower bound/);
+  assert.match(timedOut, /timed_out/);
+
+  const ready = screenTiming({
+    roleSwitchSeconds: 0.5,
+    firstContentSeconds: 0.9,
+    targetReadySeconds: 1.1,
+    loadSeconds: 1.8,
+    targetStatus: "ready",
+  });
+  assert.match(ready, /ready after 1\.1 s/);
+  assert.match(ready, /total wait was 1\.8 s/);
+  assert.doesNotMatch(ready, /lower bound/);
+
+  const looked = screenTiming({
+    firstContentSeconds: 2,
+    targetReadySeconds: 2.4,
+    loadSeconds: 2.4,
+    settleTimedOut: true,
+    targetStatus: "timed_out",
+  });
+  assert.match(looked, /looked ready after 2\.4 s/);
+  assert.doesNotMatch(looked, /total wait was 2\.4 s/);
+
+  assert.match(
+    screenTiming({ firstContentSeconds: null, targetStatus: "failed" }),
+    /was not observed/,
+  );
+  assert.equal(screenTiming({ url: "/app" }), "");
+});
+
 test("Shortlist timing separates visible content from loading and ignores unrelated RPC timings", () => {
   const load = { calls: [{ call: "today.read", requestStartMs: 240 }] };
   const shell = "Candidates · Contacts · Shortlist";
