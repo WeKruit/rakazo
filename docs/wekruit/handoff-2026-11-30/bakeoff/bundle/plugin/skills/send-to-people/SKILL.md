@@ -3,7 +3,7 @@ name: send-to-people
 description: "Use when seeking approval to send selected drafts, carrying out an approved send, managing a campaign or changing future contact."
 ---
 
-Resolve each intended person in recruiting_candidates against the role selection and original request. The lead saves any new contacts the recruiter supplied. As Outreach, return missing contacts, source messages, verified keys and drafts to the lead. The lead handles writes, approvals and sending. Keep clients, coordinators and exclusions out of the candidate list. Reuse verified contacts, check for duplicates across the role and account, and use contacts__find_emails for missing addresses.
+Resolve each intended person in recruiting_candidates against the role selection and original request. Save any new contacts the recruiter supplied. Keep clients, coordinators and exclusions out of the candidate list. Reuse verified contacts, check for duplicates across the role and account, and use contacts__find_emails for missing addresses.
 
 Use the role's mail tools. Discover deferred operations with ToolSearch. Read the route and sender with mail__ensure_sender operation read. A sender the recruiter chose takes precedence over the default. Check the actual identity, carry it through handoffs and file preparation, and open its connection control if needed. Ask only when an unresolved choice changes who sends. For outreach, inspect existing settings with mail__get_campaign when the campaign is known. Check saved copy, attachments, eligibility, suppressions, schedule, limits and stop on reply. A ready sender or saved draft says nothing about delivery.
 

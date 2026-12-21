@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { discoveryWarmJob, type JobPublisher } from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
 import type { Actor } from "@rakazo/contracts";
 import { BOT_COLORS, GROUP_MEMBER_MAX } from "@rakazo/contracts";
 import {
@@ -18,13 +17,13 @@ import {
   recruitingBotKey,
 } from "@rakazo/core";
 import type { Bot, BotMcpServer, CapabilityInstall, McpServer, PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
-import { resolveMaxComputersPerUser } from "@rakazo/db";
-import { createGroupInTransaction } from "../conversations/groups.js";
-import { ensureKruitWatch } from "./recruiting-kruit-watch.js";
+import { IsolationError, Prisma, resolveMaxComputersPerUser } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import { createBotInTransaction } from "../accounts/repos.js";
-import { IsolationError } from "@rakazo/db";
+import { createGroupInTransaction } from "../conversations/groups.js";
 import { lockSpaceForContentCreation } from "../conversations/spaces.js";
+import { isProductLookupCredential, platformGrantDecision } from "./platform-providers.js";
+import { ensureKruitWatch } from "./recruiting-kruit-watch.js";
 
 type WorkspaceOptions = {
   sandboxKind: string;
@@ -100,6 +99,10 @@ const CRM_READ_TOOLS = [
   "list_crm_candidate_messages",
   "list_crm_roles",
 ];
+export function recruitingMcpServiceSlugs(firstPartyMcpUrl?: string): string[] {
+  return recruitingServices(firstPartyMcpUrl).map((service) => service.slug);
+}
+
 function recruitingServices(firstPartyMcpUrl?: string): RecruitingService[] {
   return firstPartyMcpUrl
     ? [
@@ -1342,43 +1345,65 @@ async function ensurePlatformService(
   actor: GrantScope,
   service: RecruitingService,
 ) {
+  if (isProductLookupCredential(service.slug))
+    throw new Error(
+      `${service.slug} is a deployment credential for contacts__find_emails, not a customer connection.`,
+    );
   const scope = { spaceId: actor.spaceId, userId: actor.userId };
   const plan = async (
     client: Pick<PrismaClient, "capabilityInstall" | "mcpServer" | "bot" | "botMcpServer">,
   ) => {
     // Only a recruiting crew: the account has the recruiting defaults and its lead.
-    if (!(await client.capabilityInstall.count({ where: presetWhere(actor) }))) return null;
-    const lead = await client.bot.findFirst({
-      where: { ...scope, archivedAt: null, OR: roleBots(actor.userId, ["main"]) },
-      select: { id: true },
-    });
-    if (!lead) return null;
-    const server = await client.mcpServer.findFirst({
-      where: { ...scope, slug: service.slug },
-      select: { id: true, endpoint: true, transport: true, secretId: true, enabled: true },
-    });
-    if (
+    const hasCrew = (await client.capabilityInstall.count({ where: presetWhere(actor) })) > 0;
+    const lead = hasCrew
+      ? await client.bot.findFirst({
+          where: { ...scope, archivedAt: null, OR: roleBots(actor.userId, ["main"]) },
+          select: { id: true },
+        })
+      : null;
+    const server =
+      hasCrew && lead
+        ? await client.mcpServer.findFirst({
+            where: { ...scope, slug: service.slug },
+            select: { id: true, endpoint: true, transport: true, secretId: true, enabled: true },
+          })
+        : null;
+    const mismatched = Boolean(
       server &&
-      (server.endpoint !== service.endpoint ||
-        server.transport !== "streamable_http" ||
-        !server.enabled)
-    )
-      return null;
+        (server.endpoint !== service.endpoint ||
+          server.transport !== "streamable_http" ||
+          !server.enabled),
+    );
+    const revoked = Boolean(
+      hasCrew &&
+        lead &&
+        !mismatched &&
+        server?.secretId &&
+        !(await client.botMcpServer.count({ where: { ...scope, serverId: server.id } })),
+    );
+    const bots =
+      hasCrew && lead && !mismatched && !revoked
+        ? await client.bot.findMany({
+            where: {
+              ...scope,
+              archivedAt: null,
+              OR: roleBots(actor.userId, service.bots),
+              ...(server ? { NOT: { mcpServers: { some: { serverId: server.id } } } } : {}),
+            },
+            select: { id: true, name: true, spawnKey: true },
+          })
+        : [];
     if (
-      server?.secretId &&
-      !(await client.botMcpServer.count({ where: { ...scope, serverId: server.id } }))
+      platformGrantDecision({
+        hasCrew,
+        hasLead: Boolean(lead),
+        mismatched,
+        revoked,
+        missingBotCount: bots.length,
+      }) !== "grant"
     )
       return null;
-    const bots = await client.bot.findMany({
-      where: {
-        ...scope,
-        archivedAt: null,
-        OR: roleBots(actor.userId, service.bots),
-        ...(server ? { NOT: { mcpServers: { some: { serverId: server.id } } } } : {}),
-      },
-      select: { id: true, name: true, spawnKey: true },
-    });
-    return bots.length ? { server, bots } : null;
+    return { server, bots };
   };
   if (!(await plan(prisma))) return [];
   return prisma.$transaction(async (tx) => {
