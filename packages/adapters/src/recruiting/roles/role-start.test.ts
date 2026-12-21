@@ -3,22 +3,31 @@ import { createBotSectionInTransaction } from "@rakazo/domain/accounts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { copyRecruiterMessageToRole, openRoleGroup } from "./role-start.js";
 
-vi.mock("@rakazo/db", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/conversations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/conversations")>()),
   lockSpaceForContentCreation: vi.fn(),
   createGroupInTransaction: vi.fn(async () => ({
     id: "group",
     sectionId: null,
     thread: { id: "t-role", activeRecruitingRoleId: null },
   })),
+  appendEventInTransaction: vi.fn(async () => ({ seq: 7 })),
+}));
+vi.mock("@rakazo/domain/roles", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/roles")>()),
   openRecruitingRoleInTransaction: vi.fn(async () => ({ role: { id: "role" } })),
+}));
+vi.mock("@rakazo/domain/accounts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/accounts")>()),
   createBotSectionInTransaction: vi.fn(async () => ({ id: "section", name: "Cedar" })),
+}));
+vi.mock("@rakazo/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/db")>()),
   withTransactionRetry: (fn: () => unknown) => fn(),
   createThreadMessageInTransaction: vi.fn(async (_tx: unknown, input: { blocks: unknown }) => ({
     id: "msg-role",
     ...input,
   })),
-  appendEventInTransaction: vi.fn(async () => ({ seq: 7 })),
 }));
 
 function deps(source: unknown, already: unknown = null) {

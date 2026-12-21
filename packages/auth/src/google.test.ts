@@ -15,8 +15,8 @@ vi.mock("better-auth/adapters/prisma", async (original) => {
       "$queryRaw" in prisma ? native.prismaAdapter(prisma, options) : memoryAdapter(state.db),
   };
 });
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof Db>()),
+vi.mock("@rakazo/domain/accounts", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/accounts")>()),
   bootstrapUserSpace: vi.fn(async () => ({ spaceId: "space-1" })),
 }));
 

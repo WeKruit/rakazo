@@ -1,6 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { namesSupplier, toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
-import * as schedulingDb from "@rakazo/domain";
+import * as schedulingDb from "@rakazo/domain/interviews";
+import * as outreachDb from "@rakazo/domain/outreach";
 import { IsolationError } from "@rakazo/db";
 import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
@@ -4388,7 +4389,7 @@ describe("local native Instantly campaign and lead tools", () => {
 
   it("defers native agent readback propagation with the verified read time and scoped run", async () => {
     const writes = vi
-      .spyOn(schedulingDb, "rememberRecruitingSequenceObservation")
+      .spyOn(outreachDb, "rememberRecruitingSequenceObservation")
       .mockResolvedValue(1);
     const jobs: (() => Promise<void>)[] = [];
     const f = fixture((work) => jobs.push(work));

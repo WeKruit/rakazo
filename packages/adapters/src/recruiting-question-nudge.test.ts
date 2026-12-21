@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { reconcileRecruitingQuestions } from "./recruiting-question-nudge.js";
 
 const appended = vi.hoisted(() => [] as { payload: Record<string, unknown> }[]);
-vi.mock("@rakazo/db", () => ({
+vi.mock("@rakazo/domain/conversations", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/conversations")>()),
   appendEventInTransaction: vi.fn(
     async (_tx: unknown, event: { payload: Record<string, unknown> }) => {
       appended.push(event);

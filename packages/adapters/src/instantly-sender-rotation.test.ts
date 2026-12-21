@@ -71,7 +71,8 @@ it("takes pool addresses one at a time while today's room is short of the send, 
   vi.resetModules();
   const held = ["a@one.test"];
   const pool = ["p1@pool.test", "p2@pool.test", "p3@pool.test"];
-  vi.doMock("@rakazo/db", () => ({
+  vi.doMock("@rakazo/domain/accounts", async (load) => ({
+    ...(await load<typeof import("@rakazo/domain/accounts")>()),
     claimPoolMailboxForSend: vi.fn(async () => {
       const email = pool.shift();
       if (!email) return null;
@@ -108,6 +109,6 @@ it("takes pool addresses one at a time while today's room is short of the send, 
     data: { displayName: "Maya Chen" },
   });
   expect(pool).toEqual(["p3@pool.test"]);
-  vi.doUnmock("@rakazo/db");
+  vi.doUnmock("@rakazo/domain/accounts");
   vi.doUnmock("./instantly-senders.js");
 });

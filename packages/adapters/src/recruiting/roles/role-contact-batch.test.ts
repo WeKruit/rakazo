@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const list = vi.fn();
-vi.mock("@rakazo/db", () => ({ listRecruitingCandidates: list }));
+vi.mock("@rakazo/domain/roles", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/roles")>()),
+  listRecruitingCandidates: list,
+}));
 
 const { nextRoleContactBatch } = await import("./role-contact-batch.js");
 

@@ -9,8 +9,8 @@ import {
 } from "./recruiting-crm-autosync.js";
 import { syncRecruitingCrm } from "./recruiting-crm-sync.js";
 
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/mail", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/mail")>()),
   indexRecruitingInboxBatch: vi.fn(),
 }));
 vi.mock("@rakazo/adapters/recruiting-reads", () => ({ indexSavedRecruitingInbox: vi.fn() }));

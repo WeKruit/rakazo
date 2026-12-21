@@ -40,8 +40,8 @@ vi.mock("better-auth/adapters/prisma", async (original) => {
     },
   };
 });
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof Db>()),
+vi.mock("@rakazo/domain/accounts", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/accounts")>()),
   bootstrapUserSpace: vi.fn(),
 }));
 

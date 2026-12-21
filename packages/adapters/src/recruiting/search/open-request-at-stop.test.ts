@@ -2,8 +2,8 @@ import type { PrismaClient } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 
 const openRequestFacts = vi.fn(async (..._args: unknown[]): Promise<{ requestId: string; text: string } | null> => null);
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/search", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/search")>()),
   openRequestFacts: (...args: unknown[]) => openRequestFacts(...args),
 }));
 const { openRequestAtStop } = await import("./open-request-at-stop.js");

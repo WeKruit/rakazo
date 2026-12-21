@@ -6,9 +6,12 @@ const db = vi.hoisted(() => ({
   listRunToolResults: vi.fn(),
   saveRecruitingCandidatePeopleSearch: vi.fn(async (..._args: unknown[]) => ({ saved: true })),
 }));
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<Record<string, unknown>>()),
+vi.mock("@rakazo/domain/candidates", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/candidates")>()),
   listRunToolResults: db.listRunToolResults,
+}));
+vi.mock("@rakazo/domain/roles", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/roles")>()),
   saveRecruitingCandidatePeopleSearch: db.saveRecruitingCandidatePeopleSearch,
 }));
 

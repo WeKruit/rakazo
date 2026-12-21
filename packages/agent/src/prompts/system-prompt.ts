@@ -13,6 +13,7 @@ export {
   runIdentityInstruction,
   runReplyGuidance,
   runSystemPrompt,
+  recruitingSystemPrompt,
   TICKET_SILENT_REPLY_GUIDANCE,
   userTurnInstructions,
   workspaceInstructionFor,

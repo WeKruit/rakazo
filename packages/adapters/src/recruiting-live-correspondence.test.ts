@@ -11,8 +11,8 @@ import {
   refreshRecruitingCorrespondence,
 } from "./recruiting-live-correspondence.js";
 
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/interviews", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/interviews")>()),
   listRecruitingSchedulingPlans: vi.fn(async () => ({ plans: [], slots: [], partial: false })),
 }));
 const actor: Actor = {

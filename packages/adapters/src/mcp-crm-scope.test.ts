@@ -2,8 +2,8 @@ import { getRecruitingWorkspaceCrmTarget } from "@rakazo/domain/roles";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentCrmScopedArgs, McpConnector, scopedInstantlyCampaign } from "./mcp-connector.js";
 
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<Record<string, unknown>>()),
+vi.mock("@rakazo/domain/roles", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/roles")>()),
   getRecruitingWorkspaceCrmTarget: vi.fn(),
 }));
 

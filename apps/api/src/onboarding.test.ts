@@ -4,11 +4,14 @@ import { chooseFocus, markAppConnected, promptFocus } from "./onboarding.js";
 
 const posted = vi.hoisted(() => [] as Array<{ blocks: unknown[] }>);
 vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof db>()),
+  ...(await original<typeof import("@rakazo/db")>()),
   createThreadMessageInTransaction: vi.fn(async (_tx, input) => {
     posted.push(input);
     return { id: "posted" };
   }),
+}));
+vi.mock("@rakazo/domain/conversations", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/conversations")>()),
   appendEventInTransaction: vi.fn(async () => ({ seq: 1 })),
 }));
 function fixture(catalog: unknown[], profile = { title: "", description: "", instructions: "" }) {

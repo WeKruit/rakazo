@@ -13,7 +13,10 @@ vi.mock("better-auth/adapters/prisma", async () => {
       memoryAdapter(prisma.authData),
   };
 });
-vi.mock("@rakazo/db", () => ({ bootstrapUserSpace: vi.fn(async () => ({ spaceId: "space-1" })) }));
+vi.mock("@rakazo/domain/accounts", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/accounts")>()),
+  bootstrapUserSpace: vi.fn(async () => ({ spaceId: "space-1" })),
+}));
 
 function fixture({
   allowlist = "",

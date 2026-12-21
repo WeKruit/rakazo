@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { executeRecruitingFeedback } from "./recruiting-feedback.js";
 
 const db = vi.hoisted(() => ({ readContext: vi.fn(), decision: vi.fn() }));
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<object>()),
+vi.mock("@rakazo/domain/roles", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/roles")>()),
   readRecruitingFeedbackContext: db.readContext,
   executeNativeRecruitingCandidateDecision: db.decision,
 }));

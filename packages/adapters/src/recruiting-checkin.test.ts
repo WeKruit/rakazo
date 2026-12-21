@@ -23,13 +23,22 @@ const submitConversationWakeOnce = vi.fn(
     seq: 1,
   }),
 );
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/mail", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/mail")>()),
   readRecruitingGmailSends: vi.fn(async () => []),
-  recruitingRoleContactScope: (...args: unknown[]) => recruitingRoleContactScope(...args),
   readRoleMailContacts: async () => [],
   projectRecruitingInboxMessages: (...args: unknown[]) => projectRecruitingInboxMessages(...args),
+}));
+vi.mock("@rakazo/domain/candidates", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/candidates")>()),
+  recruitingRoleContactScope: (...args: unknown[]) => recruitingRoleContactScope(...args),
+}));
+vi.mock("@rakazo/domain/interviews", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/interviews")>()),
   listRecruitingSchedulingPlans: (...args: unknown[]) => listRecruitingSchedulingPlans(...args),
+}));
+vi.mock("@rakazo/domain/conversations", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/conversations")>()),
   submitConversationWakeOnce: (...args: Parameters<typeof submitConversationWakeOnce>) =>
     submitConversationWakeOnce(...args),
 }));

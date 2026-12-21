@@ -37,8 +37,8 @@ const plan: {
 } = { limit: 2, exempt: false, pool: [], held: async () => 0, purchased: 0 };
 let claimed: (email: string) => void = () => undefined;
 let released: (email: string) => void = () => undefined;
-vi.mock("@rakazo/db", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/accounts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/accounts")>()),
   accountPlan: vi.fn(async () =>
     plan.exempt
       ? null

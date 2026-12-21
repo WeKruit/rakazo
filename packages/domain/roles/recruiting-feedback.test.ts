@@ -14,20 +14,20 @@ import * as searchProgress from "../search/recruiting-request-progress.js";
 import { IsolationError } from "../../db/src/scope.js";
 
 // These saved candidates have no prior mail or CRM identity. PostgreSQL covers both identity joins.
-vi.mock("./recruiting-role-mail-contacts.js", async (load) => ({
-  ...(await load<typeof import("./recruiting-role-mail-contacts.js")>()),
+vi.mock("../mail/recruiting-role-mail-contacts.js", async (load) => ({
+  ...(await load<typeof import("../mail/recruiting-role-mail-contacts.js")>()),
   readPriorMailDecisionKeys: vi.fn(async () => new Map()),
 }));
-vi.mock("./recruiting-candidate-identities.js", async (load) => ({
-  ...(await load<typeof import("./recruiting-candidate-identities.js")>()),
+vi.mock("../candidates/recruiting-candidate-identities.js", async (load) => ({
+  ...(await load<typeof import("../candidates/recruiting-candidate-identities.js")>()),
   readRoleCrmDecisionPeople: vi.fn(async () => []),
 }));
 
 // These in-memory role fixtures have no sourcing requests. The PostgreSQL suites exercise resumption.
 vi.spyOn(searchProgress, "continueChangedRoleDiscovery").mockResolvedValue(undefined);
 
-vi.mock("./events.js", async (load) => ({
-  ...(await load<typeof import("./events.js")>()),
+vi.mock("../conversations/events.js", async (load) => ({
+  ...(await load<typeof import("../conversations/events.js")>()),
   appendEventInTransaction: vi.fn(async () => ({})),
 }));
 

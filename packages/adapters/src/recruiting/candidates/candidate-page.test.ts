@@ -12,11 +12,17 @@ const db = vi.hoisted(() => ({
   people: vi.fn(async () => new Map()),
   state: vi.fn(),
 }));
-vi.mock("@rakazo/db", async (load) => ({
-  ...(await load<object>()),
+vi.mock("@rakazo/domain/roles", async (load) => ({
+  ...(await load<typeof import("@rakazo/domain/roles")>()),
   listRecruitingCandidates: db.list,
   readRolePeople: db.people,
+}));
+vi.mock("@rakazo/domain/search", async (load) => ({
+  ...(await load<typeof import("@rakazo/domain/search")>()),
   roleRequestState: db.state,
+}));
+vi.mock("@rakazo/domain/candidates", async (load) => ({
+  ...(await load<typeof import("@rakazo/domain/candidates")>()),
   readRoleCrmDecisionPeople: db.crm,
 }));
 vi.mock("../search/research.js", async (load) => ({

@@ -20,7 +20,8 @@ import { projectRecruitingCandidateProfiles } from "../../adapters/src/recruitin
 import { saveRecruitingPeopleSearch } from "../../adapters/src/recruiting-tools.js";
 import type { Prisma, PrismaClient } from "../../db/src/client.js";
 import { createDb, Prisma as PrismaSql } from "../../db/src/client.js";
-import * as recruiting from "../../db/src/index.js";
+import * as recruiting from "../index.js";
+import { createThreadMessage } from "../../db/src/messages.js";
 import { recordLegacyResearchPage } from "../search/recruiting-legacy-research.test-support.js";
 import { IsolationError } from "../../db/src/scope.js";
 
@@ -122,7 +123,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       data: { spaceId, userId, name: "Role run fixture", members: { create: { botId } } },
     });
     const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
-    const message = await recruiting.createThreadMessage(prisma, {
+    const message = await createThreadMessage(prisma, {
       threadId: thread.id,
       role: "user",
       blocks: [{ kind: "text", text }],
@@ -269,7 +270,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       members: [{ candidateKey: "one", name: "One" }], otherReviewed: [], unresolvedKeys: [],
       count: 1, populationCount: 1, complete: true,
     };
-    const message = await recruiting.createThreadMessage(prisma, {
+    const message = await createThreadMessage(prisma, {
       threadId: f.thread.id, role: "bot", botId, runId: f.run.id, blocks: [{ kind: "candidate_subset", result }],
     });
     const read = () => recruiting.listRecruitingCandidates(prisma, actor, { roleId }, undefined, true);
@@ -288,7 +289,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
   it("updates a saved role when the words it notes are in a message for the next run", async () => {
     const f = await roleMutationFixture();
     const quote = "Must speak Mandarin";
-    await recruiting.createThreadMessage(prisma, {
+    await createThreadMessage(prisma, {
       threadId: f.thread.id,
       role: "user",
       blocks: [{ kind: "text", text: `${quote}. The first two are not a fit.` }],
@@ -338,7 +339,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       data: { spaceId, userId, groupId: globalGroup.id },
     });
     const words = "Find a senior data engineer in Seattle with seven years";
-    const asked = await recruiting.createThreadMessage(prisma, {
+    const asked = await createThreadMessage(prisma, {
       threadId: globalThread.id,
       role: "user",
       blocks: [{ kind: "text", text: words }],
@@ -371,21 +372,21 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(opened.revision.sourceRefs).toMatchObject([
       { anchor: { kind: "message", messageId: asked.id } },
     ]);
-    const copy = await recruiting.createThreadMessage(prisma, {
+    const copy = await createThreadMessage(prisma, {
       threadId: roleThread.id,
       role: "user",
       blocks: [{ kind: "text", text: words }],
       clientNonce: `role-start:${asked.id}`,
     });
     const request = "New role: Senior Data Engineer. The recruiter's message above is the request.";
-    const echo = await recruiting.createThreadMessage(prisma, {
+    const echo = await createThreadMessage(prisma, {
       threadId: globalThread.id,
       role: "bot",
       botId,
       runId: mainRun.id,
       blocks: [{ kind: "bot_message_sent", toBotId: botId, toBotName: "Team", text: request }],
     });
-    const delivery = await recruiting.createThreadMessage(prisma, {
+    const delivery = await createThreadMessage(prisma, {
       threadId: roleThread.id,
       role: "user",
       blocks: [
@@ -434,7 +435,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     } as recruiting.RecruitingRoleMutationInput);
     expect(updated).toMatchObject({ status: "saved", workspace: { role: { revision: 3 } } });
     // A newer recruiter message saved by another run does not refuse this run's update.
-    const later = await recruiting.createThreadMessage(prisma, {
+    const later = await createThreadMessage(prisma, {
       threadId: roleThread.id,
       role: "user",
       blocks: [{ kind: "text", text: "Remote is fine" }],
@@ -535,7 +536,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     "atomically recovers native role %s after commit ACK loss without overriding newer human state",
     async () => {
       const f = await roleMutationFixture();
-      const steering = await recruiting.createThreadMessage(prisma, {
+      const steering = await createThreadMessage(prisma, {
         threadId: f.thread.id,
         role: "user",
         blocks: [{ kind: "text", text: f.input.intent.quote }],
@@ -866,7 +867,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     });
     const botId = sourceBot.id;
     const thread = await prisma.thread.create({ data: { spaceId, userId, botId } });
-    const message = await recruiting.createThreadMessage(prisma, {
+    const message = await createThreadMessage(prisma, {
       threadId: thread.id,
       role: "user",
       blocks: [
@@ -1102,14 +1103,14 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     });
     const backfill = await readFile(
       new URL(
-        "../prisma/migrations/20261129220000_candidate_occurrence_saved_row_facts/migration.sql",
+        "../../db/prisma/migrations/20261129220000_candidate_occurrence_saved_row_facts/migration.sql",
         import.meta.url,
       ),
       "utf8",
     );
     const shownBackfill = await readFile(
       new URL(
-        "../prisma/migrations/20261129230000_candidate_occurrence_shown/migration.sql",
+        "../../db/prisma/migrations/20261129230000_candidate_occurrence_shown/migration.sql",
         import.meta.url,
       ),
       "utf8",
@@ -2106,7 +2107,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       data: { spaceId, userId, name: "Native answers", members: { create: { botId } } },
     });
     const thread = await prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
-    const original = await recruiting.createThreadMessage(prisma, {
+    const original = await createThreadMessage(prisma, {
       threadId: thread.id,
       role: "user",
       blocks: [{ kind: "text", text }],
@@ -2131,7 +2132,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         ...(actions ? { actions } : {}),
       },
     ];
-    const card = await recruiting.createThreadMessage(prisma, {
+    const card = await createThreadMessage(prisma, {
       threadId: thread.id,
       role: "bot",
       botId,
@@ -2479,7 +2480,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     const f = await nativeAsk();
     const quote = "Always show complete prompts";
     await answerNativeAsk(f, quote);
-    const unclaimed = await recruiting.createThreadMessage(prisma, {
+    const unclaimed = await createThreadMessage(prisma, {
       threadId: f.thread.id,
       role: "user",
       blocks: [{ kind: "text", text: quote }],
@@ -2500,7 +2501,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     const f = await nativeAsk();
     const first = await answerNativeAsk(f, "Use eight years");
     await prisma.run.update({ where: { id: f.run.id }, data: { status: "waiting_input" } });
-    const card = await recruiting.createThreadMessage(prisma, {
+    const card = await createThreadMessage(prisma, {
       threadId: f.thread.id,
       role: "bot",
       botId,
@@ -3578,7 +3579,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     f: Awaited<ReturnType<typeof researchFixture>>,
     effect: { id: string; request: unknown },
   ) {
-    const card = await recruiting.createThreadMessage(prisma, {
+    const card = await createThreadMessage(prisma, {
       threadId: f.thread.id,
       runId: f.run.id,
       botId,
@@ -4398,7 +4399,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       WHERE "roleId" = ${roleId}`;
     // Replay the historical schema in its own namespace. The original migration drops and
     // recreates its assessments table, so it must never target another test's current records.
-    const dir = "../prisma/migrations/20261129213000_person_assessments/";
+    const dir = "../../db/prisma/migrations/20261129213000_person_assessments/";
     const migrate = await readFile(new URL(dir + "migration.sql", import.meta.url), "utf8");
     const revert = await readFile(new URL(dir + "down.sql", import.meta.url), "utf8");
     const db = createDb(databaseUrl!);
@@ -4857,7 +4858,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
   it("backfills only recorded shortlist event dates", async () => {
     const sql = await readFile(
       new URL(
-        "../prisma/migrations/20261023171000_recruiting_candidate_shortlisted_at/migration.sql",
+        "../../db/prisma/migrations/20261023171000_recruiting_candidate_shortlisted_at/migration.sql",
         import.meta.url,
       ),
       "utf8",
@@ -4974,7 +4975,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     await prisma.$executeRaw`UPDATE "recruiting_candidate_occurrences" SET "matchFields" = NULL WHERE "roleId" = ${f.role.role.id}`;
     const backfill = await readFile(
       new URL(
-        "../prisma/migrations/20261129180000_backfill_candidate_match_fields/migration.sql",
+        "../../db/prisma/migrations/20261129180000_backfill_candidate_match_fields/migration.sql",
         import.meta.url,
       ),
       "utf8",
@@ -5189,7 +5190,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     await recordCandidatePage(f, prepared, "cross-action-first", [
       canonicalCandidateRow("First round", "https://www.linkedin.com/in/example"),
     ]);
-    const human = await recruiting.createThreadMessage(prisma, {
+    const human = await createThreadMessage(prisma, {
       threadId: f.thread.id,
       role: "user",
       blocks: [{ kind: "text", text: "Continue the supplied search" }],

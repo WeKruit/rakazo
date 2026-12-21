@@ -28,8 +28,8 @@ const native = vi.hoisted(() => ({
 vi.mock("@rakazo/adapters/modules/recruiting/search/open-request-at-stop", () => ({ openRequestAtStop: native.openRequest }));
 vi.mock("@rakazo/adapters/modules/recruiting/candidates/recheck-shown", () => ({ recheckShownPeople: vi.fn() }));
 vi.mock("@anthropic-ai/claude-agent-sdk", async (load) => ({ ...(await load<typeof import("@anthropic-ai/claude-agent-sdk")>()), query: native.query }));
-vi.mock("@rakazo/db", async (load) => ({
-  ...(await load<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/conversations", async (load) => ({
+  ...(await load<typeof import("@rakazo/domain/conversations")>()),
   acquireSessionLease: async () => ({ fence: 1 }),
   releaseSessionLease: vi.fn(),
   pendingSessionInputs: native.pending,

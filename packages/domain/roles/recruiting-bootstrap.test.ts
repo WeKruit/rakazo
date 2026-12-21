@@ -6,8 +6,8 @@ import type { PrismaClient } from "../../db/src/client.js";
 import * as recruiting from "./recruiting-bootstrap.js";
 
 const native = vi.hoisted(() => ({ bot: vi.fn(), group: vi.fn() }));
-vi.mock("./repos.js", () => ({ createBotInTransaction: native.bot }));
-vi.mock("./groups.js", () => ({ createGroupInTransaction: native.group }));
+vi.mock("../accounts/repos.js", () => ({ createBotInTransaction: native.bot }));
+vi.mock("../conversations/groups.js", () => ({ createGroupInTransaction: native.group }));
 const actor: Actor = {
   userId: "person-a",
   spaceId: "personal-a",

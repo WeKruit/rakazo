@@ -11,8 +11,8 @@ import { parametersFor } from "./pi-runtime.js";
 import * as tools from "./recruiting-tools.js";
 import { executeRecruitingRoleTool } from "./recruiting-tools.js";
 
-vi.mock("@rakazo/db", async (importOriginal) => ({
-  ...(await importOriginal<typeof Database>()),
+vi.mock("@rakazo/domain/roles", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/roles")>()),
   executeRecruitingRoleMutation: vi.fn(),
   getRecruitingWorkspace: vi.fn(),
   saveRecruitingCandidateCsvImport: vi.fn(),

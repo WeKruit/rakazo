@@ -4,8 +4,8 @@ import { getRecruitingWorkspace } from "@rakazo/domain/roles";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getRecruitingCorrespondence } from "./recruiting.js";
 
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<Record<string, unknown>>()),
+vi.mock("@rakazo/domain/roles", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/roles")>()),
   readRecruitingImportedCorrespondence: vi.fn(async () => null),
   getRecruitingWorkspace: vi.fn(),
 }));

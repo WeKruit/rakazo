@@ -247,7 +247,7 @@ describePostgres("conversation sessions (PostgreSQL)", () => {
       '<skill name="Intake" location="skills/Intake/SKILL.md">\nReferences are relative to skills/Intake.\n\nOld private steps\n</skill>';
     const file = await readFile(
       new URL(
-        "../prisma/migrations/20261201210000_agent_skill_role_scope/migration.sql",
+        "../../db/prisma/migrations/20261201210000_agent_skill_role_scope/migration.sql",
         import.meta.url,
       ),
       "utf8",

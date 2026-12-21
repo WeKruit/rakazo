@@ -6,8 +6,8 @@ import {
   revertConnectedMcpApprovals,
 } from "./mcp-approval.js";
 
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof db>()),
+vi.mock("@rakazo/domain/conversations", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/conversations")>()),
   appendEventInTransaction: vi.fn(async () => ({ seq: 1 })),
 }));
 

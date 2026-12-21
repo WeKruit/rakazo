@@ -1,10 +1,11 @@
+import { IsolationError } from "../../db/src/index.js";
 import { readFile } from "node:fs/promises";
 import type { Actor } from "@rakazo/contracts";
 import { standingClientRequirement } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../../db/src/client.js";
 import { createDb } from "../../db/src/client.js";
-import * as recruiting from "../../db/src/index.js";
+import * as recruiting from "../index.js";
 import { calibrationRoundView } from "../roles/recruiting.js";
 import { setCandidateDecisionInTransaction } from "../roles/recruiting-role-decisions.js";
 import { createThreadMessageInTransaction, humanMessageInclude, nativeRecruiterDeliveryKey, roleSourceNonce } from "../../db/src/messages.js";
@@ -636,7 +637,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     // Verdicts saved before they lived on the person are carried over by the migration.
     const migration = await readFile(
       new URL(
-        "../prisma/migrations/20261129200000_person_verdict_and_first_grade/migration.sql",
+        "../../db/prisma/migrations/20261129200000_person_verdict_and_first_grade/migration.sql",
         import.meta.url,
       ),
       "utf8",
@@ -751,7 +752,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
         { ...actor, userId: `someone-else-${suffix}` },
         { roleId },
       ),
-    ).rejects.toThrow(recruiting.IsolationError);
+    ).rejects.toThrow(IsolationError);
   });
   it("rolls back the round if its public message fails and refuses overlapping published rounds", async () => {
     await recruiting.approveRecruitingCalibrationRound(prisma, actor, { threadId, round: 3 });

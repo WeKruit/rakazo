@@ -161,7 +161,7 @@ if (action === "start" || action === "start-tab") {
           if (action === "verify") {
             assert.ok(!row.enabled && row.endpoint === null && row.revision === 2, changed);
           } else {
-            // Match serviceSignature in packages/db/src/recruiting-bootstrap.ts.
+            // Match serviceSignature in packages/domain/roles/recruiting-bootstrap.ts.
             const signature = createHash("sha256")
               .update(JSON.stringify(["streamable_http", row.endpoint, null, [], {}, {}, null, true, 1]))
               .digest("hex");

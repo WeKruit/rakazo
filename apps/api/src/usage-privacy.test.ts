@@ -8,8 +8,8 @@ const { internalCosts, workMetrics } = vi.hoisted(() => ({
   internalCosts: vi.fn(),
   workMetrics: vi.fn(),
 }));
-vi.mock("@rakazo/db", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/billing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/billing")>()),
   summarizeInternalUsageCosts: internalCosts,
   summarizeWorkMetrics: workMetrics,
 }));

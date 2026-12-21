@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@rakazo/db", () => ({
+vi.mock("@rakazo/domain/conversations", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/conversations")>()),
   appendEventInTransaction: vi.fn(),
 }));
 

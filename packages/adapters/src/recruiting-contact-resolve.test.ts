@@ -12,10 +12,16 @@ import {
   unresolvedContactEmailError,
 } from "./recruiting-tools.js";
 
-vi.mock("@rakazo/db", async (importOriginal) => ({
-  ...(await importOriginal<typeof Database>()),
+vi.mock("@rakazo/domain/roles", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/roles")>()),
   listRecruitingCandidates: vi.fn(),
+}));
+vi.mock("@rakazo/domain/mail", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/mail")>()),
   confirmedSendRecipients: vi.fn().mockResolvedValue(new Set()),
+}));
+vi.mock("@rakazo/domain/candidates", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/candidates")>()),
   rememberRoleCrmDecisionPerson: vi.fn().mockResolvedValue("crm-contact:verified"),
   recruitingRoleContactScope: vi.fn(async () => ({ target })),
   readRoleCrmDecisionPeople: vi.fn().mockResolvedValue([]),

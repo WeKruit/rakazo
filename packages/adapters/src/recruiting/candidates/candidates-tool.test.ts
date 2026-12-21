@@ -42,20 +42,29 @@ vi.mock("../search/research.js", async (original) => ({
     jobs: await lookups.jobs(),
   }),
 }));
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<object>()),
+vi.mock("@rakazo/domain/roles", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/roles")>()),
   getRecruitingWorkspace: db.workspace,
-  readRoleReport: db.report,
+  readRecruitingSubsetPopulation: db.subsetPopulation,
   getRecruitingWorkspaceRoleId: db.roleId,
   recordRecruitingWebMaterial: db.material,
   listRecruitingCandidates: db.candidates,
   readRolePeople: async () => new Map(),
   listRecruitingCandidateSources: db.sources,
   readRecruitingCalibrationRound: db.round,
-  readRecruitingSubsetPopulation: db.subsetPopulation,
+  readRecruitingRoleCriteria: db.roleCriteria,
+}));
+vi.mock("@rakazo/db", async (original) => ({
+  ...(await original<typeof import("@rakazo/db")>()),
+  readRoleReport: db.report,
+}));
+vi.mock("@rakazo/domain/candidates", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/candidates")>()),
+}));
+vi.mock("@rakazo/domain/search", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/search")>()),
   readRecruitingResultsMarks: db.marks,
   readRecruiterSeen: db.seen,
-  readRecruitingRoleCriteria: db.roleCriteria,
 }));
 
 const contactReads = vi.hoisted(() => ({

@@ -19,21 +19,21 @@ import { IsolationError } from "../../db/src/scope.js";
 
 // These projection fixtures are roles without campaign contacts. Named leads and their
 // receipt-derived matches are exercised through the real PostgreSQL directory tests.
-vi.mock("./recruiting-role-mail-contacts.js", async (load) => ({
-  ...(await load<typeof import("./recruiting-role-mail-contacts.js")>()),
+vi.mock("../mail/recruiting-role-mail-contacts.js", async (load) => ({
+  ...(await load<typeof import("../mail/recruiting-role-mail-contacts.js")>()),
   readRoleMailContacts: vi.fn(async () => []),
 }));
 // Projection fixtures have no published chat report. The PostgreSQL history and
 // recruiting suites exercise report visibility and the candidate-list integration.
-vi.mock("./history-retrieval.js", async (load) => ({
-  ...(await load<typeof import("./history-retrieval.js")>()),
+vi.mock("../../db/src/history-retrieval.js", async (load) => ({
+  ...(await load<typeof import("../../db/src/history-retrieval.js")>()),
   readRoleReport: vi.fn(async () => null),
 }));
-vi.mock("./messages.js", async (load) => ({
-  ...(await load<typeof import("./messages.js")>()),
+vi.mock("../../db/src/messages.js", async (load) => ({
+  ...(await load<typeof import("../../db/src/messages.js")>()),
   createThreadMessageInTransaction: vi.fn(async () => ({ id: "human-shortlist-receipt" })),
 }));
-vi.mock("./events.js", () => ({
+vi.mock("../conversations/events.js", () => ({
   appendEventInTransaction: vi.fn(async (_tx, input) => ({
     id: "recorded-event",
     seq: 2,

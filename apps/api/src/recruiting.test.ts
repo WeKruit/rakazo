@@ -28,36 +28,42 @@ const createRouter = (deps: RouterDeps) =>
   createNativeRouter({ env: { deploymentModelConfigured: false } as RouterDeps["env"], ...deps });
 
 vi.mock("@rakazo/core/node/pdf-text", () => ({ extractPdfText: vi.fn() }));
-vi.mock("@rakazo/db", async (importOriginal) => {
-  const actual = await importOriginal<typeof DbExports>();
-  return {
-    ...actual,
-    readRolePeople: vi.fn(async () => new Map()),
-    editRecruitingCriteria: vi.fn(),
-    createRecruitingRole: vi.fn(),
-    bindRecruitingRole: vi.fn(),
-    getRecruitingWorkspace: vi.fn(),
-    getRecruitingWorkspaceRoleId: vi.fn(),
-    getRecruitingWorkspaceCrmTarget: vi.fn(),
-    listRecruitingRoleCandidateIdentities: vi.fn(),
-    listSyncedRecruitingCrmRoleContacts: vi.fn(),
-    readSyncedRecruitingCrmRole: vi.fn(),
-    listSyncedRecruitingCrmRoleCampaigns: vi.fn(async () => null),
-    listSyncedRecruitingCrmScopeRoles: vi.fn(async () => null),
-    getRecruitingCrmTarget: vi.fn(),
-    getRecruitingCrmCandidateSyncs: vi.fn(),
-    readRoleMailWork: vi.fn(async () => []),
-    readObservedRoleMail: vi.fn(async () => []),
-    readRecruitingNativeCorrespondence: vi.fn(async () => null),
-    readRecruitingImportedCorrespondence: vi.fn(async () => null),
-    reviseRecruitingRole: vi.fn(),
-    listRecruitingFeedback: vi.fn(),
-    listRecruitingResearch: vi.fn(),
-    listRecruitingCandidates: vi.fn(),
-    listRecruitingCandidateSources: vi.fn(),
-    setRecruitingCandidateShortlist: vi.fn(),
-  };
-});
+vi.mock("@rakazo/domain/roles", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/roles")>()),
+  readRolePeople: vi.fn(async () => new Map()),
+  editRecruitingCriteria: vi.fn(),
+  createRecruitingRole: vi.fn(),
+  bindRecruitingRole: vi.fn(),
+  getRecruitingWorkspace: vi.fn(),
+  getRecruitingWorkspaceRoleId: vi.fn(),
+  getRecruitingWorkspaceCrmTarget: vi.fn(),
+  getRecruitingCrmTarget: vi.fn(),
+  getRecruitingCrmCandidateSyncs: vi.fn(),
+  readRecruitingNativeCorrespondence: vi.fn(async () => null),
+  readRecruitingImportedCorrespondence: vi.fn(async () => null),
+  reviseRecruitingRole: vi.fn(),
+  listRecruitingFeedback: vi.fn(),
+  listRecruitingResearch: vi.fn(),
+  listRecruitingCandidates: vi.fn(),
+  listRecruitingCandidateSources: vi.fn(),
+  setRecruitingCandidateShortlist: vi.fn(),
+}));
+vi.mock("@rakazo/domain/candidates", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/candidates")>()),
+  listRecruitingRoleCandidateIdentities: vi.fn(),
+}));
+vi.mock("@rakazo/domain/crm", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/crm")>()),
+  listSyncedRecruitingCrmRoleContacts: vi.fn(),
+  readSyncedRecruitingCrmRole: vi.fn(),
+  listSyncedRecruitingCrmRoleCampaigns: vi.fn(async () => null),
+  listSyncedRecruitingCrmScopeRoles: vi.fn(async () => null),
+}));
+vi.mock("@rakazo/domain/mail", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/mail")>()),
+  readRoleMailWork: vi.fn(async () => []),
+  readObservedRoleMail: vi.fn(async () => []),
+}));
 const prisma = {
   event: { findFirst: vi.fn(async () => null) },
 } as unknown as PrismaClient;

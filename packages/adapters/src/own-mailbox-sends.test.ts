@@ -6,8 +6,8 @@ import {
   recordOwnMailboxSend,
 } from "./own-mailbox-sends.js";
 
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/mail", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/mail")>()),
   projectRecruitingInboxMessages: vi.fn(async () => undefined),
 }));
 

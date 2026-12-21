@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import {
   submitConversationWakeOnce,
   wakeSessions,
-} from "../../../packages/db/src/session-inputs.ts";
+} from "../../../packages/domain/conversations/session-inputs.ts";
 import { observedSkillRead } from "./observed-skill-read.mjs";
 
 const names = ["kruit", "main", "sourcer", "outreach", "scheduling"];

@@ -30,15 +30,18 @@ vi.mock("@rakazo/adapters/modules/recruiting-scheduling", async (importOriginal)
   schedulingPlanHash: () => "a".repeat(64),
   assertSchedulingCall: vi.fn(),
 }));
-vi.mock("@rakazo/db", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/roles", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/roles")>()),
   fillRecruitingRoleArgs: vi.fn(async (_prisma, _actor, _thread, args) => args),
-  loadVerifiedRecruitingSchedulingPlan: vi.fn(),
-  prepareRecruitingSchedulingPlan: vi.fn(),
-  bindRecruitingSchedulingOperation: vi.fn(),
   resolveRecruitingCrmImport: vi.fn(),
   admitRecruitingCrmImport: vi.fn(),
   claimRecruitingCrmImport: vi.fn(),
+}));
+vi.mock("@rakazo/domain/interviews", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/interviews")>()),
+  loadVerifiedRecruitingSchedulingPlan: vi.fn(),
+  prepareRecruitingSchedulingPlan: vi.fn(),
+  bindRecruitingSchedulingOperation: vi.fn(),
   recordRecruitingInterviewOutcome: vi.fn(async () => ({ outcome: "advance", round: 2 })),
 }));
 

@@ -16,7 +16,7 @@ import {
   CANDIDATE_REPLY_SKILL_NAME,
   RECRUITING_DEFAULT_SKILLS,
 } from "../../packages/core/src/recruiting-defaults.ts";
-import { projectRecruitingInboxMessages } from "../../packages/db/src/recruiting-global-inbox.ts";
+import { projectRecruitingInboxMessages } from "../../packages/domain/mail/recruiting-global-inbox.ts";
 import { createRoleCampaign, roleCampaignKey } from "../../packages/db/src/role-campaigns.ts";
 import { makeDeploymentOwner } from "../../packages/testkit/src/deployment-owner.ts";
 import {

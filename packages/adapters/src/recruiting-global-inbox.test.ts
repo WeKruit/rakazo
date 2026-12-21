@@ -9,9 +9,12 @@ const mocks = vi.hoisted(() => ({
   group: vi.fn(),
   bindings: vi.fn(),
 }));
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/mail", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/mail")>()),
   readGlobalRecruitingInbox: mocks.read,
+}));
+vi.mock("@rakazo/domain/conversations", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/conversations")>()),
   createGroupRepos: () => ({ getGroupTarget: mocks.group }),
 }));
 vi.mock("./recruiting-reads.js", async (original) => ({

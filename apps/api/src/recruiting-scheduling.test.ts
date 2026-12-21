@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const service = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn() }));
-vi.mock("@rakazo/db", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
+vi.mock("@rakazo/domain/interviews", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/interviews")>()),
   listRecruitingSchedulingPlans: service.list,
   createRecruitingSchedulingPlan: service.create,
 }));

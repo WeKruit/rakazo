@@ -1087,7 +1087,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     // A short first round is shown at once; the search goes on for the rest of the first ten.
     expect(await wake("round:1")).toBeTruthy();
     expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ maxPeople: 2 });
-    const { approveRecruitingCalibrationRound } = await import("./recruiting.js");
+    const { approveRecruitingCalibrationRound } = await import("../roles/recruiting.js");
     const panelActor = { ...actor, email: "", isDeploymentOwner: false };
     await prisma.recruitingCalibrationRound.create({
       data: {

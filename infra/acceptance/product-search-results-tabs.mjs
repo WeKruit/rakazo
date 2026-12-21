@@ -17,12 +17,12 @@ import {
 import { prepareAgentRun } from "../../packages/adapters/src/recruiting/search/research.ts";
 import { waitForRecruitingAgentRun } from "../../packages/adapters/src/recruiting-agent-run-wait.ts";
 import { boundDirectApprovalRequest } from "../../packages/core/src/action-approval.ts";
-import { createThreadEvents } from "../../packages/db/src/events.ts";
+import { createThreadEvents } from "../../packages/domain/conversations/events.ts";
 import { createThreadMessage } from "../../packages/db/src/messages.ts";
 import {
   roleRequestFacts,
   setRoleSearchTarget,
-} from "../../packages/db/src/recruiting-request-progress.ts";
+} from "../../packages/domain/search/recruiting-request-progress.ts";
 import { makeDeploymentOwner } from "../../packages/testkit/src/deployment-owner.ts";
 import { openCandidateMaterialProfile } from "./fixtures/candidate-material-profile-browser.mjs";
 import { openMailBrowserOrigin } from "./fixtures/mail-approval-browser.mjs";

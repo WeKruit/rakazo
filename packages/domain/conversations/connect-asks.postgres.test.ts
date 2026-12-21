@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, type PrismaClient } from "../../db/src/client.js";
 import { provisionMessagingIdentity } from "./messaging.js";
-import * as recruiting from "../../db/src/index.js";
+import * as recruiting from "../index.js";
 
 const url =
   process.env.CONNECT_TEST_DATABASE_URL ??

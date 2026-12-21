@@ -62,7 +62,7 @@ suite("first-batch RLS with a real restricted role", () => {
     await sql.query(
       await readFile(
         new URL(
-          "../prisma/migrations/20261101130000_recruiting_inbox_actor_rls/migration.sql",
+          "../../db/prisma/migrations/20261101130000_recruiting_inbox_actor_rls/migration.sql",
           import.meta.url,
         ),
         "utf8",
@@ -72,7 +72,7 @@ suite("first-batch RLS with a real restricted role", () => {
     await sql.query("ALTER TABLE recruiting_inbox_messages DISABLE ROW LEVEL SECURITY");
     const projectionMigration = await readFile(
       new URL(
-        "../prisma/migrations/20261101150000_recruiting_inbox_projection/migration.sql",
+        "../../db/prisma/migrations/20261101150000_recruiting_inbox_projection/migration.sql",
         import.meta.url,
       ),
       "utf8",
@@ -81,7 +81,7 @@ suite("first-batch RLS with a real restricted role", () => {
     // Mail a conversation sent outside a role then extends the same policy, as deploys apply it.
     const conversationMigration = await readFile(
       new URL(
-        "../prisma/migrations/20261126170000_recruiting_inbox_conversation_mail/migration.sql",
+        "../../db/prisma/migrations/20261126170000_recruiting_inbox_conversation_mail/migration.sql",
         import.meta.url,
       ),
       "utf8",
@@ -91,7 +91,7 @@ suite("first-batch RLS with a real restricted role", () => {
     await sql.query("ALTER TABLE recruiting_inbox_index_progress DISABLE ROW LEVEL SECURITY");
     const indexMigration = await readFile(
       new URL(
-        "../prisma/migrations/20261101160000_recruiting_inbox_background_index/migration.sql",
+        "../../db/prisma/migrations/20261101160000_recruiting_inbox_background_index/migration.sql",
         import.meta.url,
       ),
       "utf8",
@@ -102,7 +102,7 @@ suite("first-batch RLS with a real restricted role", () => {
     const userTablesMigration = (
       await readFile(
         new URL(
-          "../prisma/migrations/20261129180000_actor_rls_user_tables/migration.sql",
+          "../../db/prisma/migrations/20261129180000_actor_rls_user_tables/migration.sql",
           import.meta.url,
         ),
         "utf8",
@@ -118,7 +118,7 @@ suite("first-batch RLS with a real restricted role", () => {
     // The remaining user tables: their migration alone reinstalls the policies the rollout made.
     const remainingMigration = await readFile(
       new URL(
-        "../prisma/migrations/20261130050000_actor_rls_remaining_user_tables/migration.sql",
+        "../../db/prisma/migrations/20261130050000_actor_rls_remaining_user_tables/migration.sql",
         import.meta.url,
       ),
       "utf8",
@@ -140,7 +140,7 @@ suite("first-batch RLS with a real restricted role", () => {
     await sql.query(
       await readFile(
         new URL(
-          "../prisma/migrations/20261130040000_actor_rls_campaigns_mailboxes_child_jobs/migration.sql",
+          "../../db/prisma/migrations/20261130040000_actor_rls_campaigns_mailboxes_child_jobs/migration.sql",
           import.meta.url,
         ),
         "utf8",
@@ -149,7 +149,7 @@ suite("first-batch RLS with a real restricted role", () => {
     await sql.query(
       await readFile(
         new URL(
-          "../prisma/migrations/20261130030000_actor_cross_account_facts/migration.sql",
+          "../../db/prisma/migrations/20261130030000_actor_cross_account_facts/migration.sql",
           import.meta.url,
         ),
         "utf8",
@@ -181,7 +181,7 @@ suite("first-batch RLS with a real restricted role", () => {
     await sql.query("ALTER TABLE agent_skill_revisions DISABLE ROW LEVEL SECURITY");
     const skillMigration = await readFile(
       new URL(
-        "../prisma/migrations/20261201210000_agent_skill_role_scope/migration.sql",
+        "../../db/prisma/migrations/20261201210000_agent_skill_role_scope/migration.sql",
         import.meta.url,
       ),
       "utf8",

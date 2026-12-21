@@ -8,8 +8,8 @@ import type { RouterDeps } from "./router.js";
 import { createRouter } from "./router.js";
 
 const methods = vi.hoisted(() => ({ list: vi.fn(), record: vi.fn() }));
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof DbExports>()),
+vi.mock("@rakazo/domain/roles", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/roles")>()),
   listRecruitingProfileActivity: methods.list,
   recordRecruitingProfileView: methods.record,
 }));

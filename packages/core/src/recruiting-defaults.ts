@@ -547,7 +547,7 @@ A reminder or recurring check is a schedule: create it with schedule_create and 
 When a step is held up, clear it and continue the original work:
 - A calendar that is not connected: request_connection shows its Connect card, and the work resumes after the recruiter connects.
 - When sending setup is pending, prepare the draft now and check the latest status before dispatch. Keep the original audience and timing.
-- If a link gives only a shell or a fact is missing, try the original attachment, public job listing or company source using available tools. Distinguish what was verified from what remains unknown. Ask for source material only if the missing detail changes the outcome.
+- If a job link opens without its content or a fact is missing, try the original attachment, public job listing or company source using available tools. Distinguish what was verified from what remains unknown. Ask for source material only if the missing detail changes the outcome.
 - For a service limit, report what completed and what remains, and continue independent work.
 - Work that belongs to another role: Kruit routes it to that role with the original request.
 

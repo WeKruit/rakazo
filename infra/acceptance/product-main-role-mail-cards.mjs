@@ -26,7 +26,7 @@ import {
 } from "../../packages/adapters/src/index.ts";
 import { renderRoleDocumentPdf } from "../../packages/adapters/src/recruiting/roles/role-document-pdf.ts";
 import { GMAIL_MCP_ENDPOINT } from "../../packages/core/src/index.ts";
-import { createThreadEvents } from "../../packages/db/src/events.ts";
+import { createThreadEvents } from "../../packages/domain/conversations/events.ts";
 import { createThreadMessage } from "../../packages/db/src/messages.ts";
 import { makeDeploymentOwner } from "../../packages/testkit/src/deployment-owner.ts";
 import { openMailBrowserOrigin } from "./fixtures/mail-approval-browser.mjs";

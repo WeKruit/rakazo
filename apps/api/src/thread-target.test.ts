@@ -31,11 +31,9 @@ const sessions = vi.hoisted(() => ({
   }>,
   owned: false,
 }));
-vi.mock("@rakazo/db", async (importOriginal) => {
-  const actual = await importOriginal<typeof DbModule>();
-  return {
-    ...actual,
-    submitConversationInput: vi.fn(
+vi.mock("@rakazo/domain/conversations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/conversations")>()),
+  submitConversationInput: vi.fn(
       async (
         _tx: unknown,
         key: { threadId: string; botId: string },
@@ -50,8 +48,7 @@ vi.mock("@rakazo/db", async (importOriginal) => {
         };
       },
     ),
-  };
-});
+}));
 beforeEach(() => {
   sessions.inputs.length = 0;
   sessions.owned = false;

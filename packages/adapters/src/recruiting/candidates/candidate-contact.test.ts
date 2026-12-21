@@ -1,8 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({ selected: true, roleId: "role" as string | null }));
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/roles", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/roles")>()),
   readRoleDecisionPeople: vi.fn(async (_tx, _actor, _role, keys) =>
     db.selected ? [{ candidateKey: keys[0], requestedKey: keys[0] }] : []),
   getRecruitingWorkspaceRoleId: vi.fn(async () => db.roleId),

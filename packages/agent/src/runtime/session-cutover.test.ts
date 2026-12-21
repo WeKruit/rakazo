@@ -8,28 +8,25 @@ const store = vi.hoisted(() => ({
   inputs: [] as Array<{ sessionId: string; kind: string; trigger: string; messageId?: string }>,
   events: [] as Array<{ type: string; runId?: string }>,
 }));
-vi.mock("@rakazo/db", async (importOriginal) => {
-  const actual = await importOriginal<typeof DbModule>();
-  return {
-    ...actual,
-    ensureConversationSession: vi.fn(
+vi.mock("@rakazo/domain/conversations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/domain/conversations")>()),
+  ensureConversationSession: vi.fn(
       async (_tx: unknown, key: { threadId: string; botId: string }) => ({
         id: `${key.threadId}:${key.botId}`,
         created: false,
       }),
     ),
-    submitSessionInput: vi.fn(async (_tx: unknown, input: (typeof store.inputs)[number]) => {
+  submitSessionInput: vi.fn(async (_tx: unknown, input: (typeof store.inputs)[number]) => {
       store.inputs.push(input);
       return { id: `input-${store.inputs.length}`, seq: store.inputs.length };
     }),
-    appendEventInTransaction: vi.fn(
+  appendEventInTransaction: vi.fn(
       async (_tx: unknown, event: { type: string; runId?: string }) => {
         store.events.push(event);
         return { seq: store.events.length };
       },
     ),
-  };
-});
+}));
 
 function fakeDatabase() {
   const runs = [

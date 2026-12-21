@@ -4,12 +4,12 @@ import type { RoleFence } from "../roles/recruiting-role-fences.js";
 import { failedRoleFences, fenceThreadRole } from "../roles/recruiting-role-fences.js";
 import type * as Scope from "../../db/src/scope.js";
 
-vi.mock("./recruiting.js", () => ({
+vi.mock("../roles/recruiting.js", () => ({
   getRecruitingWorkspace: async () => ({
     role: { id: "role", revision: 1, currentRevisionId: "revision" },
   }),
 }));
-vi.mock("./scope.js", async (original) => ({
+vi.mock("../../db/src/scope.js", async (original) => ({
   ...(await original<typeof Scope>()),
   assertSpaceMembership: async () => undefined,
 }));

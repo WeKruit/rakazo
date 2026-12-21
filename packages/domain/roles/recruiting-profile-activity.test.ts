@@ -5,7 +5,7 @@ import { Prisma } from "../../db/src/client.js";
 import { listRecruitingProfileActivity, recordRecruitingProfileView } from "./recruiting.js";
 import { IsolationError } from "../../db/src/scope.js";
 
-vi.mock("./events.js", () => ({
+vi.mock("../conversations/events.js", () => ({
   appendEventInTransaction: async (
     tx: { event: { create: (input: unknown) => unknown } },
     data: unknown,

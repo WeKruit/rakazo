@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof import("@rakazo/db")>()),
   IsolationError: class IsolationError extends Error {},
+}));
+vi.mock("@rakazo/domain/roles", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/roles")>()),
   getRecruitingWorkspace: vi.fn(async () => ({
     role: { id: "role", title: "Engineer" },
     revision: { brief: null },

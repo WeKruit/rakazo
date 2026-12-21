@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readCandidateMailDisposition } from "../../packages/adapters/src/candidate-mail-disposition.ts";
 import { mcpObject } from "../../packages/core/src/approval-effect-key.ts";
-import { projectRecruitingInboxMessages } from "../../packages/db/src/recruiting-global-inbox.ts";
+import { projectRecruitingInboxMessages } from "../../packages/domain/mail/recruiting-global-inbox.ts";
 import { albonInterview } from "./simulated-journeys.mjs";
 import { productMailTransport } from "./fixtures/product-mail-transport.mjs";
 

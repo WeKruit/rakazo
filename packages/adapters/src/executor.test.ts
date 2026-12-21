@@ -32,7 +32,7 @@ const routineInputs = vi.hoisted(
       scheduledFor?: string;
     }>,
 );
-vi.mock("./agent-session/routine-input.js", () => ({
+vi.mock("@rakazo/agent/input/routine-input", () => ({
   submitRoutineInput: vi.fn(async (_tx: unknown, input: (typeof routineInputs)[number]) => {
     routineInputs.push(input);
     return { sessionId: `${input.threadId}:${input.botId}` };

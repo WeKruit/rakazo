@@ -11,8 +11,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { recordSupervisorInput } from "./claude-peer-inbox.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 
-vi.mock("@rakazo/db", async (actual) => ({
-  ...(await actual<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/conversations", async (actual) => ({
+  ...(await actual<typeof import("@rakazo/domain/conversations")>()),
   submitConversationInput: vi.fn(async () => ({ sessionId: "role-session", inputId: "in", seq: 1 })),
 }));
 

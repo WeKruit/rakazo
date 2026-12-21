@@ -5,7 +5,11 @@ const db = vi.hoisted(() => ({
   recruitingRoleClientSection: vi.fn(),
   readRecruitingClientCompany: vi.fn(),
 }));
-vi.mock("@rakazo/db", () => db);
+vi.mock("@rakazo/domain/roles", () => ({ getRecruitingWorkspace: db.getRecruitingWorkspace }));
+vi.mock("@rakazo/domain/crm", () => ({
+  readRecruitingClientCompany: db.readRecruitingClientCompany,
+  recruitingRoleClientSection: db.recruitingRoleClientSection,
+}));
 
 const { emailFactFindings } = await import("./email-fact-review.js");
 

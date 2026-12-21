@@ -1,9 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({ reached: false }));
-vi.mock("@rakazo/db", async (original) => ({
-  ...(await original<typeof import("@rakazo/db")>()),
+vi.mock("@rakazo/domain/roles", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/roles")>()),
   getRecruitingWorkspaceRoleId: vi.fn(async () => "role"),
+}));
+vi.mock("@rakazo/domain/billing", async (original) => ({
+  ...(await original<typeof import("@rakazo/domain/billing")>()),
   accountSpend: vi.fn(async () => ({ reached: db.reached })),
 }));
 

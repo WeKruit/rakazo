@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../../db/src/client.js";
 import { createDb } from "../../db/src/client.js";
-import * as db from "../../db/src/index.js";
+import * as db from "../index.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
