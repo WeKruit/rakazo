@@ -1,6 +1,6 @@
 import { accountSpend, seesOperatorSpend } from "@rakazo/domain/billing";
 import type { ExecutorDeps } from "@rakazo/adapters/modules/executor";
-import { RECRUITING_CLAUDE_MODEL } from "./claude-model.js";
+import { RECRUITING_CLAUDE_MODEL } from "@rakazo/adapters/modules/deployment-model";
 import { driveClaudeRecruitingSession } from "./claude-driver.js";
 import { sessionOwner } from "./stage-model-gateway.js";
 import { createSessionRunner } from "../../tools/_kit/runner.js";

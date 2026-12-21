@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { RECRUITING_CLAUDE_MODEL, recruitingClaudeEffort } from "./claude-model.js";
+import { RECRUITING_CLAUDE_MODEL } from "@rakazo/adapters/modules/deployment-model";
+import { recruitingClaudeEffort } from "./claude-effort.js";
 
 const key = { userId: "recruiter", threadId: "role-thread", botId: "role", spaceId: "workspace" };
 function settings(

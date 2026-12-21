@@ -101,6 +101,26 @@ describe("consent grants", () => {
     expect(status.recipients[0]?.name).toBe("OpenAI");
     expect(deps.prisma.spaceVoicePreference.findMany).not.toHaveBeenCalled();
   });
+  it("discloses the configured recruiting model separately for chat and draft consent", async () => {
+    const { deps, actor } = setup();
+    deps.env.agentRuntime = "pi";
+    deps.env.recruitingModelConfigured = true;
+    vi.stubEnv("RAKAZO_RECRUITING_CLAUDE_MODEL", "claude-sonnet-5-5");
+    vi.stubEnv("RAKAZO_REPLY_SUGGESTIONS", "anthropic");
+    vi.resetModules();
+    try {
+      const api = await import("./ai-consent.js");
+      const { recipients } = await api.aiConsentStatus(deps, actor, { uses: ["model"] });
+      const chat = recipients.find(r => r.detail === "claude-sonnet-5-5");
+      const draft = recipients.find(r => r.purpose === "draft");
+      expect(chat).toBeDefined();
+      expect(draft?.detail).toContain("claude-sonnet-5-5");
+      expect(draft?.key).not.toBe(chat?.key);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
   it("offers Tab suggestions with Claude and no OpenAI credentials", async () => {
     const { deps, actor } = setup();
     deps.env.agentRuntime = "pi";

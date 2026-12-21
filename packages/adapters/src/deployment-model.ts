@@ -2,6 +2,13 @@ import { getEnvApiKey } from "@earendil-works/pi-ai/compat";
 
 export const DEFAULT_OPENROUTER_MODEL_ID = "openai/gpt-6-luna";
 
+/** Use the same deployment identity for the SDK, approval recovery, and both consent disclosures. */
+export const RECRUITING_CLAUDE_MODEL = {
+  id: process.env.RAKAZO_RECRUITING_CLAUDE_MODEL?.trim() || "claude-opus-5-5",
+  provider: "anthropic",
+  acceptsImages: true,
+} as const;
+
 /**
  * What Pi reports for a provider that authenticates from the host instead of a key: an AWS
  * profile or task role for Amazon Bedrock, Application Default Credentials for Vertex.

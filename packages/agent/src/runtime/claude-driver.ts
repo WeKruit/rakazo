@@ -84,7 +84,8 @@ import {
   type SessionHostOutcome,
   type SessionInputRow,
 } from "./session-host.js";
-import { RECRUITING_CLAUDE_MODEL, recruitingClaudeEffort } from "./claude-model.js";
+import { RECRUITING_CLAUDE_MODEL } from "@rakazo/adapters/modules/deployment-model";
+import { recruitingClaudeEffort } from "./claude-effort.js";
 import { loadSessionConfig } from "./session-load.js";
 import { verifyStageLease } from "./stage-model-gateway.js";
 import { isUniqueViolation } from "../tools/builtin/define.js";

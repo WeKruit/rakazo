@@ -60,8 +60,10 @@ vi.mock("@rakazo/adapters/modules/candidate-mail-disposition", () => ({
   roleMailDispositionProgress: native.unresolved,
 }));
 vi.mock("@rakazo/adapters/modules/send-confirmation", () => ({ closeUnusedCardConfirmations: vi.fn() }));
-vi.mock("./claude-model.js", () => ({
+vi.mock("@rakazo/adapters/modules/deployment-model", () => ({
   RECRUITING_CLAUDE_MODEL: { id: "fake", provider: "anthropic", acceptsImages: true },
+}));
+vi.mock("./claude-effort.js", () => ({
   recruitingClaudeEffort: vi.fn(),
 }));
 vi.mock("./session-load.js", () => ({

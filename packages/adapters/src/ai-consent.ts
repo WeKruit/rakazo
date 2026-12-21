@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AiDataUse, AiRecipient } from "@rakazo/contracts";
-import { RECRUITING_CLAUDE_MODEL } from "@rakazo/agent/runtime/claude-model";
+import { RECRUITING_CLAUDE_MODEL } from "./deployment-model.js";
 import { localBaseUrl } from "./pi-local-provider.js";
 import { listPiCatalog } from "./pi-models.js";
 import { voiceCatalogEntry } from "./voice-factory.js";

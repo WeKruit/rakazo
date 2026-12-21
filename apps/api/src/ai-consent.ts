@@ -4,6 +4,7 @@ import {
   aiRecipient,
   cloudAgentsEnabled,
   parseModelSecret,
+  RECRUITING_CLAUDE_MODEL,
   recruitingDraftModel,
   selectConfiguredModel,
 } from "@rakazo/adapters";
@@ -103,7 +104,8 @@ export async function aiConsentStatus(
     deps.env.recruitingModelConfigured &&
     (!target || (await isRecruitingThreadTarget(deps.prisma, actor, target)))
   ) {
-    add(aiRecipient({ use: "model", provider: "anthropic", modelId: "claude-opus-5-5" }));
+    const { provider, id } = RECRUITING_CLAUDE_MODEL;
+    add(aiRecipient({ use: "model", provider, modelId: id }));
     const draft = recruitingDraftModel();
     if (draft) add(draft.recipient);
   }

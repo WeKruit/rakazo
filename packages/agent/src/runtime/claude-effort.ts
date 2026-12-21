@@ -1,12 +1,7 @@
+import { RECRUITING_CLAUDE_MODEL } from "@rakazo/adapters/modules/deployment-model";
 import { getLogger } from "@rakazo/logging";
 import type { RuntimeSessionSpec } from "./contract.js";
 import { readThreadEffort, type EffortDeps, type SessionKey } from "./session-load.js";
-
-export const RECRUITING_CLAUDE_MODEL = {
-  id: "claude-opus-5-5",
-  provider: "anthropic",
-  acceptsImages: true,
-} as const;
 
 /** Each run uses high effort unless balanced preserves the bot or account preference. */
 export async function recruitingClaudeEffort(
