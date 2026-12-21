@@ -1,6 +1,7 @@
 import type { JsonValue } from "@rakazo/contracts";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { MailReplySchema } from "@rakazo/contracts";
+import { recordBatchRecipientEvidence } from "@rakazo/domain/mail";
 import { REVIEWED_EMAIL_BODIES } from "@rakazo/adapters/modules/approval-ask";
 import { recruiterScreenLanguage } from "@rakazo/adapters/modules/recruiter-language";
 import type { SendOutcome, SendToolDefinition, ToolCall } from "../../../tools/_kit/contract.js";
@@ -248,11 +249,8 @@ export function instantlyReplyBatchDefinition(
       request: person.request,
     });
     try {
-      // The person's effect carries the reply it shows, as a single reply card's does, so
-      // the role's reply records and duplicate checks read it the same way.
-      await deps.prisma.externalEffect.updateMany({
-        where: { id: claimed.effectId, status: "intended" },
-        data: { result: person.evidence as never },
+      await recordBatchRecipientEvidence(deps.prisma, claimed.effectId, {
+        mailReply: person.evidence,
       });
       const outcome = await sendPerson(call, person.request, claimed.effectId, key, {
         result: person.evidence,

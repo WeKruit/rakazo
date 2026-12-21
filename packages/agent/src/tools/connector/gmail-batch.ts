@@ -1,6 +1,6 @@
 import type { JsonValue } from "@rakazo/contracts";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { Prisma } from "@rakazo/db";
+import { recordBatchRecipientEvidence } from "@rakazo/domain/mail";
 import type { GmailReplyHeaders } from "@rakazo/adapters/modules/gmail-message";
 import { REVIEWED_EMAIL_BODIES } from "@rakazo/adapters/modules/approval-ask";
 import { gmailReplyCard, gmailSenderForCard } from "@rakazo/adapters/modules/gmail-reply-approval";
@@ -470,19 +470,12 @@ export function gmailBatchDefinition(
       request: email as unknown as JsonValue,
     });
     try {
-      const evidence =
-        headers && typeof email.replyThreadId === "string"
-          ? { gmailReplyHeaders: { replyThreadId: email.replyThreadId, headers } }
-          : mailbox
-            ? { gmailMailbox: mailbox }
-            : undefined;
-      if (evidence) {
-        // A resumed child uses the sender and original thread its parent card displayed.
-        await deps.prisma.externalEffect.updateMany({
-          where: { id: claimed.effectId, status: "intended", result: { equals: Prisma.DbNull } },
-          data: { result: { ...evidence, ...(attachment ? { gmailAttachment: attachment } : {}) } },
-        });
-      }
+      await recordBatchRecipientEvidence(deps.prisma, claimed.effectId, {
+        mailbox,
+        replyThreadId: typeof email.replyThreadId === "string" ? email.replyThreadId : undefined,
+        headers,
+        attachment,
+      });
       const outcome = await sendOne(call, email, claimed.effectId, key, createdAt);
       return outcome.status === "unknown"
         ? {

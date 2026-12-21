@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Actor, MailReply, MailReplySendAnswer, ThreadMessage } from "@rakazo/contracts";
+import type { Actor, JsonValue, MailReply, MailReplySendAnswer, ThreadMessage } from "@rakazo/contracts";
 import {
   inboxThreadKey,
   inboxMessagePath,
@@ -26,6 +26,38 @@ import { projectRecruitingInboxInTransaction } from "./recruiting-global-inbox.j
 import { gmailDelivery } from "./recruiting-gmail-send-records.js";
 import { readGmailOriginals } from "./recruiting-gmail-original.js";
 import { IsolationError } from "@rakazo/db";
+
+/** A resumed Gmail send keeps its original sender or thread. An intended outreach
+ * reply carries the full reviewed card for reply history and duplicate checks. */
+export async function recordBatchRecipientEvidence(
+  prisma: Pick<PrismaClient, "externalEffect">,
+  effectId: string,
+  reviewed:
+    | { mailReply: JsonValue }
+    | {
+        mailbox?: string;
+        replyThreadId?: string;
+        headers?: Prisma.InputJsonObject;
+        attachment?: Prisma.InputJsonObject;
+      },
+) {
+  const reply = "mailReply" in reviewed;
+  let result: Prisma.InputJsonValue;
+  if (reply) {
+    result = reviewed.mailReply as Prisma.InputJsonValue;
+  } else {
+    const { mailbox, replyThreadId, headers, attachment } = reviewed;
+    const sender = headers && typeof replyThreadId === "string"
+      ? { gmailReplyHeaders: { replyThreadId, headers } }
+      : mailbox ? { gmailMailbox: mailbox } : undefined;
+    if (!sender) return;
+    result = { ...sender, ...(attachment ? { gmailAttachment: attachment } : {}) };
+  }
+  await prisma.externalEffect.updateMany({
+    where: { id: effectId, status: "intended", ...(reply ? {} : { result: { equals: Prisma.DbNull } }) },
+    data: { result },
+  });
+}
 
 const sameEmail = (left: unknown, right: unknown): boolean =>
   typeof left === "string" &&

@@ -7,8 +7,8 @@ import {
   catalogApprovalRequest,
 } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
-import type { Prisma } from "../../db/src/client.js";
-import { editMailReplyRequest, mailReplyState, projectMailReplyCards } from "./mail-replies.js";
+import { Prisma } from "../../db/src/client.js";
+import { recordBatchRecipientEvidence, editMailReplyRequest, mailReplyState, projectMailReplyCards } from "./mail-replies.js";
 
 const actor = {
   userId: "owner",
@@ -42,6 +42,32 @@ const args = {
   body_html: "<p>Draft</p>",
   skip_validation: false,
 };
+it("pins Gmail evidence once but refreshes an intended outreach reply from its reviewed card", async () => {
+  const updateMany = vi.fn();
+  const db = { externalEffect: { updateMany } } as never;
+  await recordBatchRecipientEvidence(db, "child", {});
+  expect(updateMany).not.toHaveBeenCalled();
+  const headers = { subject: draft.subject, references: [] };
+  await recordBatchRecipientEvidence(db, "child", {
+    mailbox: draft.from, replyThreadId: "thread", headers, attachment: { id: "pdf" },
+  });
+  expect(updateMany).toHaveBeenCalledWith({
+    where: { id: "child", status: "intended", result: { equals: Prisma.DbNull } },
+    data: { result: { gmailReplyHeaders: { replyThreadId: "thread", headers }, gmailAttachment: { id: "pdf" } } },
+  });
+  await recordBatchRecipientEvidence(db, "child", { mailbox: draft.from });
+  expect(updateMany).toHaveBeenLastCalledWith({
+    where: { id: "child", status: "intended", result: { equals: Prisma.DbNull } },
+    data: { result: { gmailMailbox: draft.from } },
+  });
+  const card = { mailReplyApproval: draft };
+  await recordBatchRecipientEvidence(db, "child", { mailReply: card });
+  expect(updateMany).toHaveBeenLastCalledWith({
+    where: { id: "child", status: "intended" },
+    data: { result: card },
+  });
+});
+
 describe("the existing reply approval", () => {
   it("reuses the already-authorized effect batch without another database read", async () => {
     const findMany = vi.fn(async () => {

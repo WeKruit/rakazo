@@ -252,6 +252,15 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         new Map([[server.id, GMAIL_MCP_ENDPOINT]]),
       )[0] as SendToolDefinition;
       const modelTools = buildToolSet([send], { services });
+      await p.recruitingCandidate.createMany({
+        data: ["candidate@example.test", "second@example.test", "wrong-person@example.test"].map(
+          (contactEmail) => ({
+            roleId: thread.activeRecruitingRoleId!,
+            candidateKey: `contact:${contactEmail}`,
+            contactEmail,
+          }),
+        ),
+      });
       const prepare = async (to: string, replyThreadId?: string, attachPdf = !replyThreadId) => {
         const invocationId = randomUUID();
         const job = { ...call, invocationId };
@@ -259,6 +268,8 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           emails: [
             {
               to: [to],
+              candidateKey: `contact:${to}`,
+              recipientKind: "candidate",
               subject: "Platform Engineer",
               body: replyThreadId ? "Thanks for your interest. Would Tuesday afternoon work?" : "Please find the approved brief attached.",
               ...(replyThreadId ? { replyThreadId } : {}),
