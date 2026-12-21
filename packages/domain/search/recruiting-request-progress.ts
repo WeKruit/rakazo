@@ -824,7 +824,7 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   // cancelling would return none of its people and still be charged).
   // A search already running never blocks another: the agent may run several at once (Exa's
   // guide suggests parallel narrower runs for larger lists; maintainer 12-20: no fixed limits).
-  // The request's slot names its lead search (progress preview, stop); others run beside it.
+  // The request's slot names its lead search (progress preview); others run beside it.
   const supersedes = facts.searching ? await supersededSearch(db, scope, requestId) : undefined;
   const sampleOpen = facts.replacementCalibration
     ? RECRUITING_CALIBRATION_ROUND_SIZE
@@ -975,14 +975,14 @@ export async function continueChangedRoleDiscovery(
     );
 }
 
-/** Stop this request and return its known native run even before the countdown exists. */
+/** Stop every discovery on this request, including parallel starts before their countdowns exist. */
 export async function stopRoleDiscovery(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   scope: Owner & { threadId: string },
   providerRunId?: string,
 ) {
   const stopped = await tx.$queryRaw<
-    { activeSearchKey: string | null; runId: string | null; botId: string | null; savedPeople: number }[]
+    { activeSearchKey: string | null; creationKey: string | null; runId: string | null; botId: string | null; savedPeople: number }[]
   >`WITH stopped AS (
     UPDATE recruiting_search_requests current_request SET "stoppedAt"=CURRENT_TIMESTAMP
     WHERE ("roleId","sourceMessageId") = (SELECT q."roleId",q."sourceMessageId" FROM recruiting_search_requests q
@@ -994,34 +994,37 @@ export async function stopRoleDiscovery(
       providerRunId === undefined
         ? Prisma.empty
         : Prisma.sql`AND EXISTS (
-      SELECT 1 FROM external_effects e JOIN runs n ON n.id=e."runId"
+      SELECT 1 FROM external_effects e JOIN runs n ON n.id=e."runId" AND n."spaceId"=e."spaceId"
       WHERE e."spaceId"=${scope.spaceId} AND n."threadId"=${scope.threadId} AND n."userId"=${scope.userId}
         AND e.status='completed' AND e.result#>>'{recruitingSearchBinding,creationKey}'=e."idempotencyKey"
+        AND NOT e.result ? 'recruitingCollectionEffectId'
+        AND COALESCE(e.result#>'{recruitingSearchBinding,candidateKeys}', '[]'::jsonb)='[]'::jsonb
         AND e.result#>>'{recruitingSearchBinding,runId}'=${providerRunId}
         AND e.result#>>'{recruitingSearchBinding,roleId}'=current_request."roleId"
         AND e.result#>>'{recruitingSearchBinding,requestId}'=current_request."sourceMessageId"
     )`
     } RETURNING "roleId","sourceMessageId","activeSearchKey")
-    SELECT q."activeSearchKey", bound."runId", bound."botId",
+    SELECT q."activeSearchKey", bound."creationKey", bound."runId", bound."botId",
       (SELECT count(*)::int FROM recruiting_candidates c WHERE c."roleId"=q."roleId") AS "savedPeople"
     FROM stopped q LEFT JOIN LATERAL (
-    SELECT e.result#>>'{recruitingSearchBinding,runId}' AS "runId", n."botId" FROM external_effects e
-    JOIN runs n ON n.id=e."runId" AND n."spaceId"=e."spaceId"
-    WHERE e."idempotencyKey"=q."activeSearchKey" AND e."spaceId"=${scope.spaceId} AND n."threadId"=${scope.threadId} AND n."userId"=${scope.userId}
-      AND e.status='completed' AND e."recruitingExaSource" AND NOT e.result ? 'recruitingCollectionEffectId'
-      AND e.result#>>'{recruitingSearchBinding,creationKey}'=e."idempotencyKey"
-      AND e.result#>>'{recruitingSearchBinding,roleId}'=q."roleId"
-      AND e.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId"
-      AND starts_with(e.result#>>'{recruitingSearchBinding,runId}', 'agent_run_')) bound ON true`;
+    SELECT e."idempotencyKey" AS "creationKey", CASE WHEN e.status='completed' THEN b->>'runId' END AS "runId", n."botId"
+    FROM external_effects e JOIN runs n ON n.id=e."runId" AND n."spaceId"=e."spaceId"
+    CROSS JOIN LATERAL (SELECT CASE WHEN e.status='completed' THEN e.result->'recruitingSearchBinding'
+      WHEN e.status IN ('executing','uncertain') THEN e.result#>'{pendingRecruitingSearch,binding}' END AS b) binding
+    WHERE e."spaceId"=${scope.spaceId} AND n."threadId"=${scope.threadId} AND n."userId"=${scope.userId}
+      AND e."recruitingExaSource" AND NOT e.result ? 'recruitingCollectionEffectId'
+      AND b->>'creationKey'=e."idempotencyKey" AND b->>'roleId'=q."roleId"
+      AND b->>'requestId'=q."sourceMessageId" AND b->'candidateKeys'='[]'::jsonb
+      AND (e.status<>'completed' OR starts_with(b->>'runId', 'agent_run_'))) bound ON true`;
   return {
     bindings: stopped.flatMap((row) =>
-      row.runId && row.botId && row.activeSearchKey
-        ? [{ providerRunId: row.runId, botId: row.botId, creationKey: row.activeSearchKey }]
+      row.runId && row.botId && row.creationKey
+        ? [{ providerRunId: row.runId, botId: row.botId, creationKey: row.creationKey }]
         : [],
     ),
     stopped: stopped.length > 0,
     savedPeople: stopped[0]?.savedPeople,
-    awaitingReceipt: stopped.some((row) => row.activeSearchKey && !row.runId),
+    awaitingReceipt: stopped.some((row) => (row.creationKey || row.activeSearchKey) && !row.runId),
     searches: stopped.flatMap((row) => (row.runId ? [row.runId] : [])),
   };
 }
@@ -1061,13 +1064,14 @@ export async function setRoleSearchTarget(
         },
         data: { stoppedAt: null },
       });
-      // Resume observation of this request's existing provider run. Its terminal receipt
+      // Resume observation of every uncollected discovery. Each terminal receipt
       // releases the original reservation even when the earlier external cancel was uncertain.
-      if (latest.activeSearchKey)
-        await tx.$executeRaw`UPDATE external_effects estimate SET status='running'
+      await tx.$executeRaw`UPDATE external_effects estimate SET status='running'
           FROM external_effects creation JOIN runs owner ON owner.id=creation."runId"
           JOIN threads t ON t.id=owner."threadId"
-          WHERE creation."idempotencyKey"=${latest.activeSearchKey} AND creation.status='completed'
+          WHERE creation.status='completed' AND (creation."idempotencyKey"=${latest.activeSearchKey}
+              OR (creation."recruitingExaSource" AND creation.result#>'{recruitingSearchBinding,candidateKeys}'='[]'::jsonb))
+            AND starts_with(creation.result#>>'{recruitingSearchBinding,runId}', 'agent_run_')
             AND creation."spaceId"=${scope.spaceId} AND owner."spaceId"=${scope.spaceId}
             AND owner."userId"=${scope.userId} AND t."activeRecruitingRoleId"=${scope.roleId}
             AND creation.result#>>'{recruitingSearchBinding,creationKey}'=creation."idempotencyKey"

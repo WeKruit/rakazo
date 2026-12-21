@@ -372,6 +372,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
 
   it("carries an explicit chat correction through its saved role brief into the next provider POST", async () => {
     const f = await roleRunFixture();
+    await prisma.$transaction(tx=>recruiting.setRoleSearchTarget(tx, {...actor, roleId: f.role.role.id}, f.message, {asked: 3}));
     const next = "For this role require production Kubernetes. Prefer observability experience.";
     const chat = await createThreadMessage(prisma, {
       threadId: f.thread.id, role: "user", blocks: [{ kind: "text", text: next }],
@@ -398,7 +399,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const saved = await recruiting.getRecruitingRoleSnapshot(prisma, actor, {threadId: f.thread.id});
     const markdown = recruitingSearchBriefMarkdown(saved!.revision);
     expect(markdown).toBe("## Requirements\n- Production Kubernetes\n\n## Preferences\n- Observability experience");
-    await prisma.$transaction(tx=>recruiting.setRoleSearchTarget(tx, {...actor, roleId: f.role.role.id}, f.message, {asked: 3}));
+    expect(await roleRequestProgress(prisma, paidScope(f))).toMatchObject({ requestId: f.message.id, target: 3 });
     const prepared = await prepareAgentRun(prisma, {...actor,runId:f.run.id}, {
       id: "test-provider",revision:1,transport:"streamable_http",endpoint:PLATFORM_PEOPLE_SEARCH_ENDPOINT,
     }, "agent_run", {query:"Find engineers",effort:"low"});
@@ -3277,7 +3278,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
   it.each([true, false])(
     "stops only the selected background search and reports the actual external receipt (confirmed %s)",
     async (confirmed) => {
-      const { stopThreadRuns } = await import("../../adapters/src/thread-stop.js");
+      const { cancelThreadBackgroundTask, stopThreadRuns } = await import("../../adapters/src/thread-stop.js");
       const selected = await roleRunFixture("在上海找工程师");
       const other = await roleRunFixture();
       const ids: string[] = [];
@@ -3330,6 +3331,50 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           data: { status: "completed", completedAt: new Date() },
         });
       }
+      // A second discovery has a native receipt before its countdown is installed.
+      const parallelId = ids[0] + "_parallel";
+      const parallelKey = "parallel-" + selected.role.role.id;
+      const lead = await prisma.externalEffect.findUniqueOrThrow({
+        where: { idempotencyKey: "stop-create-" + selected.role.role.id },
+      });
+      const { recruitingSearchBinding } = lead.result as { recruitingSearchBinding: Prisma.JsonObject };
+      await prisma.externalEffect.create({
+        data: {
+          spaceId, runId: selected.run.id, kind: "mcp", status: "completed",
+          idempotencyKey: parallelKey, request: lead.request as Prisma.InputJsonValue,
+          result: { recruitingSearchBinding: { ...recruitingSearchBinding, creationKey: parallelKey, runId: parallelId } },
+        },
+      });
+      // Stopping one countdown must leave both live discoveries available for bulk stop.
+      for (const stale of ["recheck", "collected"]) {
+        const staleId = ids[0] + "_" + stale;
+        const staleKey = stale + "-" + selected.role.role.id;
+        await prisma.externalEffect.create({
+          data: {
+            spaceId, runId: selected.run.id, kind: "mcp", status: "completed",
+            idempotencyKey: staleKey, request: lead.request as Prisma.InputJsonValue,
+            result: {
+              recruitingSearchBinding: {
+                ...recruitingSearchBinding, creationKey: staleKey, runId: staleId,
+                candidateKeys: stale === "recheck" ? ["linkedin:/in/saved"] : [],
+              },
+              ...(stale === "collected" ? { recruitingCollectionEffectId: "already-saved" } : {}),
+            },
+          },
+        });
+        const countdown = await prisma.externalEffect.create({
+          data: {
+            spaceId, runId: selected.run.id, kind: "work_estimate", status: "running",
+            idempotencyKey: "work_estimate:" + staleId, request: {},
+          },
+        });
+        expect(await cancelThreadBackgroundTask(prisma, actor, paidScope(selected), {
+          kind: "agent_run", id: countdown.id,
+        })).toEqual({ runIds: [], searchId: staleId });
+        expect(await roleRequestProgress(prisma, paidScope(selected))).toMatchObject({ stopped: false });
+        expect(await recruiting.uncollectedRecruitingSearches(prisma, 1, parallelKey))
+          .toEqual([{ threadId: selected.thread.id, botId, agentRunId: parallelId }]);
+      }
       const list = (f: typeof selected) => conversationWork(prisma, f.thread.id);
       expect(await list(selected)).toMatchObject({
         roleSearchActive: true,
@@ -3347,12 +3392,12 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           kind: "work_estimate",
           status: "running",
           request: {},
-          idempotencyKey: "work_estimate:" + ids[0],
+          idempotencyKey: "work_estimate:" + (confirmed ? ids[0] : parallelId),
         },
       });
-      const fetch = vi.fn(async () =>
+      const fetch = vi.fn(async (url: string) =>
         confirmed
-          ? Response.json({ id: ids[0], status: "cancelled", costDollars: { total: 0.025 } })
+          ? Response.json({ id: String(url).includes(parallelId) ? parallelId : ids[0], status: "cancelled", costDollars: { total: 0.025 } })
           : new Response(null, { status: 503 }),
       );
       vi.stubEnv("EXA_API_KEY", "isolated-test");
@@ -3379,7 +3424,15 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         "https://api.exa.ai/agent/runs/" + ids[0] + "/cancel",
         expect.objectContaining({ method: "POST" }),
       );
-      expect(fetch).toHaveBeenCalledTimes(confirmed ? 2 : 1);
+      expect(fetch).toHaveBeenCalledWith(
+        "https://api.exa.ai/agent/runs/" + parallelId + "/cancel",
+        expect.objectContaining({ method: "POST" }),
+      );
+      expect(fetch).toHaveBeenCalledTimes(confirmed ? 4 : 2);
+      if (confirmed) {
+        const parallel = await prisma.externalEffect.findUniqueOrThrow({ where: { idempotencyKey: parallelKey } });
+        expect(parallel.result).toHaveProperty("recruitingCollectionEffectId");
+      }
       const matches = { roleId: selected.role.role.id, sourceMessageId: selected.message.id };
       const savedRequest = await prisma.recruitingSearchRequest.findUniqueOrThrow({
         where: { roleId_sourceMessageId: matches },
@@ -3422,7 +3475,17 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       const [afterStop] = await readRoleActivity(prisma, actor, { threadId: selected.thread.id });
       expect(afterStop?.previousSearchStop?.savedPeople).toBe(1);
       expect(text).toContain(confirmed ? "外部搜索已确认取消" : "外部搜索尚未确认结束");
-      if (!confirmed) expect(text).not.toContain("后台没有别的在进行");
+      if (!confirmed) {
+        expect(text).not.toContain("后台没有别的在进行");
+        const source = await createThreadMessage(prisma, {
+          threadId: selected.thread.id, role: "user", blocks: [{ kind: "text", text: "Continue" }],
+        });
+        await prisma.$transaction((tx) =>
+          recruiting.setRoleSearchTarget(tx, paidScope(selected), source, { resume: true }),
+        );
+        expect(await recruiting.uncollectedRecruitingSearches(prisma, 1, parallelKey))
+          .toEqual([{ threadId: selected.thread.id, botId, agentRunId: parallelId }]);
+      }
       expect(
         await prisma.message.count({ where: { threadId: other.thread.id, role: "system" } }),
       ).toBe(0);

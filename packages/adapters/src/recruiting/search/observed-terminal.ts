@@ -64,12 +64,12 @@ export async function observeRecruitingTerminal(
       return;
     if (
       observer.kind === "stop" &&
-      (!binding.requestId ||
+      (binding.candidateKeys.length || !binding.requestId ||
         !(await tx.recruitingSearchRequest.findFirst({
           where: {
             roleId: binding.roleId,
             sourceMessageId: binding.requestId,
-            activeSearchKey: creationKey,
+            stoppedAt: { not: null },
             role: { sourceThreadId: scope.threadId, spaceId: scope.spaceId, userId: scope.userId },
           },
           select: { roleId: true },
