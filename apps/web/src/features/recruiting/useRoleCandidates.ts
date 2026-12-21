@@ -34,6 +34,8 @@ export type SourcedCandidatesRead = {
   /** Request the server-joined membership when a missing-grade filter includes CRM contacts. */
   unscoredThreadId?: string;
   query?: string;
+  /** The listed search's people the find-N request counts, when the list is that whole search. */
+  counted?: number;
 };
 
 type DirectoryContact = Pick<

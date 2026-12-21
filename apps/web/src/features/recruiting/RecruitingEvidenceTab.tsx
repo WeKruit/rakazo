@@ -70,6 +70,7 @@ export function RecruitingEvidenceTab({
     candidateMoreLoading,
     setShortlist,
   } = model;
+  const listedSearch = candidatePage?.searches?.find((search) => search.id === candidatePage.search);
   const candidateKeys = useMemo(
     () => candidatePage?.items.map((item) => item.candidateKey),
     [candidatePage],
@@ -394,6 +395,9 @@ export function RecruitingEvidenceTab({
                   !candidateFilters.sourceEffectId &&
                   !candidatePage?.search,
                 query: candidateFilters.query,
+                ...(listedSearch?.counted !== undefined && candidatePage?.total === listedSearch.people
+                  ? { counted: listedSearch.counted }
+                  : {}),
                 selectedKey: selection?.candidateKey,
                 ready: candidateFresh && shortlistPending === null,
                 shortlistFailedKey: shortlistFailed,

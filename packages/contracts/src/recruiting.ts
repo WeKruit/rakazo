@@ -1493,8 +1493,22 @@ export const ListRecruitingCandidatesOutput = z.strictObject({
     shortlisted: z.number().int().nonnegative(),
   }),
   people: RolePeopleCountsSchema.optional(),
-  /** The role's searches, oldest first, when it has more than one; `search` is the one listed. */
-  searches: z.array(z.strictObject({ id: RecruitingId, startedAt: z.iso.datetime() })).optional(),
+  /**
+   * The role's searches, oldest first, when it has more than one; `search` is the one listed.
+   * `people`: saved people first found in it; `counted`: of them, the ones the current find-N
+   * request counts (P5), so the tabs add up to the page header's count (prod 12-20: "19 counted"
+   * above tabs of 23 and 7 people with nothing saying which of them counted).
+   */
+  searches: z
+    .array(
+      z.strictObject({
+        id: RecruitingId,
+        startedAt: z.iso.datetime(),
+        people: z.number().int().nonnegative(),
+        counted: z.number().int().nonnegative().optional(),
+      }),
+    )
+    .optional(),
   search: RecruitingId.nullable().optional(),
 });
 export type ListRecruitingCandidatesOutput = z.infer<typeof ListRecruitingCandidatesOutput>;

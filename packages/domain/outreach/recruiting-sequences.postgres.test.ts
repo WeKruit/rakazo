@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 import { createDb } from "../../db/src/client.js";
 import {
   readSavedRoleInterest,
-  rememberRecruitingCampaignInterest,
 } from "./recruiting-campaign-interest.js";
 import {
   readSavedRecruitingSequences,
@@ -77,7 +76,7 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
             'CREATE TEMP TABLE recruiting_crm_contacts("userId" text,"spaceId" text,"mcpServerId" text,"organizationId" text,"crmCandidateId" text,name text,email text,"archivedAt" timestamp)',
             'CREATE TEMP TABLE recruiting_candidates("roleId" text,"candidateKey" text)',
             'CREATE TEMP TABLE recruiting_candidate_occurrences("roleId" text,"candidateKey" text,name text)',
-            'CREATE TEMP TABLE recruiting_campaign_interest("roleId" text,"mcpServerId" text,"campaignId" text,"userId" text,"spaceId" text,"sourceRevision" int,interested int,leads int,"observedAt" timestamp(3),PRIMARY KEY("roleId","mcpServerId","campaignId"))',
+            'CREATE TEMP TABLE recruiting_outreach_people("userId" text,"spaceId" text,"mcpServerId" text,"campaignId" text,email text,"roleId" text,status text,interest int,"observedAt" timestamp(3))',
           ])
             await tx.$executeRawUnsafe(sql);
           await tx.$executeRaw`INSERT INTO space_members VALUES ('owner','space','organization')`;
@@ -132,40 +131,16 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
             stats: { sent: 4, opened: 3, replied: 1 },
             observations: { total: 1, active: null },
           });
-          // Interest saved by a complete campaign read reaches the row; an older read, another
-          // owner or another server revision does not.
-          const interest = {
-            roleId: "role-1",
-            serverId: "native",
-            campaignId: "campaign-1",
-            sourceRevision: 2,
-            observedAt: "2026-12-10T12:00:00.000Z",
-            interested: 3,
-            leads: 40,
-          };
-          expect(await rememberRecruitingCampaignInterest(tx, actor, interest)).toBe(1);
-          expect(
-            await rememberRecruitingCampaignInterest(tx, actor, {
-              ...interest,
-              observedAt: "2026-12-10T11:00:00.000Z",
-              interested: 9,
-            }),
-          ).toBe(0);
-          expect(
-            await rememberRecruitingCampaignInterest(tx, { ...actor, userId: "other" }, interest),
-          ).toBe(0);
-          expect(
-            await rememberRecruitingCampaignInterest(tx, actor, { ...interest, sourceRevision: 1 }),
-          ).toBe(0);
-          expect(
-            await rememberRecruitingCampaignInterest(tx, actor, {
-              ...interest,
-              roleId: "role-2",
-              campaignId: "campaign-2",
-              interested: 1,
-              observedAt: "2026-12-10T10:00:00.000Z",
-            }),
-          ).toBe(1);
+          // Interested people are the campaign's per-person records the mail service marks
+          // interested or further (the Emails page's list); another owner's records are not.
+          await tx.$executeRaw`INSERT INTO recruiting_outreach_people VALUES
+          ('owner','space','native','campaign-1','a@example.test','role-1','replied',1,'2026-12-10T12:00:00'),
+          ('owner','space','native','campaign-1','b@example.test','role-1','replied',3,'2026-12-10T13:00:00'),
+          ('owner','space','native','campaign-1','c@example.test','role-1','replied',4,'2026-12-10T13:00:00'),
+          ('owner','space','native','campaign-1','d@example.test','role-1','sent',NULL,'2026-12-10T13:00:00'),
+          ('owner','space','native','campaign-1','e@example.test','role-1','replied',-1,'2026-12-10T13:00:00'),
+          ('other','space','native','campaign-1','f@example.test','role-1','replied',1,'2026-12-10T09:00:00'),
+          ('owner','space','native','campaign-2','g@example.test','role-2','replied',2,'2026-12-10T10:00:00')`;
           const campaignOf = (page: Awaited<ReturnType<typeof readSavedRecruitingSequences>>) =>
             page.items
               .flatMap((item) => item.campaigns ?? [])

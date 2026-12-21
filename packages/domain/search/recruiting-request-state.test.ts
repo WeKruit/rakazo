@@ -16,7 +16,7 @@ describe("roleRequestState", () => {
     // Big-ask plays 12-08: the role reported 45 from a chat footer while the request counted 81, and
     // Kruit said there was no per-person list of who counted.
     facts.value = {
-      progress: { requestId: "r", target: 3, counted: 1, verifiedAwaitingPresentation: 1, remaining: 1, stopped: false },
+      progress: { requestId: "r", target: 3, counted: 2, verifiedAwaitingPresentation: 1, remaining: 0, stopped: false },
       searching: true,
       candidates: new Map([
         ["shown", { state: "verified" }],
@@ -26,6 +26,7 @@ describe("roleRequestState", () => {
         ["extra", { state: "verified" }],
       ]),
       // Round J 12-09: verified people found beyond N, credited to no request, were never posted.
+      // Prod 12-20: they count too; the Results table is enough (user 12-19).
       unclaimed: ["extra"],
       qualifiedAwaiting: new Set(["waiting"]),
       shownInList: new Map([["shown", 2], ["waiting", null], ["open", 1], ["out", 1], ["extra", null]]),
@@ -50,8 +51,8 @@ describe("roleRequestState", () => {
     expect(state).toMatchObject({
       requestId: "r",
       target: 3,
-      counted: 2,
-      remaining: 1,
+      counted: 3,
+      remaining: 0,
       searching: true,
       chatLists: 2,
       notCounting: 1,
@@ -64,6 +65,7 @@ describe("roleRequestState", () => {
       countedPeople: [
         { name: "Ada", shownInList: 2 },
         { name: "Bo", shownInList: null },
+        { candidateKey: "extra", shownInList: null },
       ],
       notCountingPeople: [{ name: "Cy", unconfirmed: ["Remote, US"] }],
       // Round AM change-mid: the role waited for a search started before a must-have was added,

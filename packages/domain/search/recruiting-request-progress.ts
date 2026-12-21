@@ -470,7 +470,11 @@ export async function roleRequestFacts(
         JOIN requests q ON q."roleId"=own."roleId" AND q."sourceMessageId"=own."requestId"
         WHERE NOT EXISTS(SELECT 1 FROM shown s WHERE s."roleId"=own."roleId" AND s.key=own."candidateKey")
       ${
-        unshown === "discovery" || unshown?.length
+        // Every person a search saved to the role is read, shown in a chat list or not: the
+        // Results table is where found people are seen and counted (user 12-19), so a count never
+        // waits on a chat list or on a credit stored under an older rule (prod 12-20: 11 people
+        // in Results, never listed in chat, left out of "19 counted").
+        !Array.isArray(unshown) || unshown.length
           ? Prisma.sql`
         UNION SELECT c."roleId",c."candidateKey",NULL,NULL FROM recruiting_candidates c
         JOIN roles r ON r.id=c."roleId"
@@ -481,7 +485,9 @@ export async function roleRequestFacts(
               AND a."candidateKey"=c."candidateKey" AND a."requirementsRevision"=r.revision AND a."exaEvidence" IS NOT NULL)
               OR (NOT EXISTS (SELECT 1 FROM expansion x WHERE x."roleId"=r.id)
                 AND EXISTS (SELECT 1 FROM recruiting_candidate_occurrences o WHERE o."roleId"=r.id AND o."candidateKey"=c."candidateKey")))`
-            : Prisma.sql`c."candidateKey" IN (${Prisma.join([...unshown])})`
+            : unshown === undefined
+              ? Prisma.sql`EXISTS (SELECT 1 FROM recruiting_candidate_occurrences o WHERE o."roleId"=r.id AND o."candidateKey"=c."candidateKey")`
+              : Prisma.sql`c."candidateKey" IN (${Prisma.join([...unshown])})`
         }
       `
           : Prisma.empty
@@ -793,7 +799,13 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   // Results already holds comes back as facts beside it.
   if (facts.progress.providerRefusal)
     throw new RecruitingSearchProviderRefusal(facts.progress.providerRefusal, facts.progress);
-  if (facts.progress.limit === "account")
+  // The account's monthly cap holds whatever the count says: a search may now start after the
+  // target is met (no-blocks audit 12-20), when roleRequestFacts no longer marks the request.
+  // allowed-gate: spend-cap
+  if (
+    facts.progress.limit === "account" ||
+    (await accountSpend(db, scope.userId))?.reached
+  )
     throw new RecruitingDiscoveryDeferred(
       `The account spending limit has been reached (${counted} / ${target} verified in Results).`,
     );

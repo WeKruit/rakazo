@@ -55,7 +55,6 @@ import {
 } from "@rakazo/contracts";
 import {
   boundDirectApprovalDetails,
-  campaignInterested,
   catalogApprovalDetails,
   INSTANTLY_MCP_ENDPOINT,
   matchRoleCandidateIdentities,
@@ -82,10 +81,11 @@ import { AccountPlanLimitError, createRepos } from "@rakazo/domain/accounts"
 import { createGroupRepos } from "@rakazo/domain/conversations"
 import { projectRecruitingInboxMessages, roleRepliesCampaignMailbox } from "@rakazo/domain/mail"
 import { RecruitingConflictError } from "@rakazo/domain/roles"
-import { rememberRecruitingCampaignInterest, rememberRecruitingSequenceObservation } from "@rakazo/domain/outreach";
+import { saveOutreachPeople, rememberRecruitingSequenceObservation } from "@rakazo/domain/outreach";
 import { getLogger } from "@rakazo/logging";
 import { readActorArtifact } from "./artifact-read.js";
 import { sentCount } from "./campaign-send-record.js";
+import { outreachPersonFromLead } from "./outreach-people-sync.js";
 import { readSavedEmailAttachments } from "./email-attachments.js";
 import { classifyInstantlyReplyReceipt, readInstantlyEmail } from "./instantly-reply.js";
 import { hasPlatformMcpCredential } from "./mcp-connector.js";
@@ -930,8 +930,12 @@ export async function getRecruitingRoleCampaign(
         : {}),
     };
     if (result.campaign) {
-      // Saved only from a read that listed every lead, so Home can count from it without asking.
-      const interested = campaignInterested(result);
+      // Every lead this read listed is saved to the per-person record the Emails page lists and
+      // Home counts interested people from, so the two answer from one record.
+      const people = (rawLeads ?? []).flatMap((value) => {
+        const lead = correspondenceRecord(value);
+        return (lead && outreachPersonFromLead(lead, campaign, new Date(observedAt))) ?? [];
+      });
       const snapshot = {
         botId: assignment.botId,
         roleId: workspace.role.id,
@@ -945,16 +949,17 @@ export async function getRecruitingRoleCampaign(
       deps.deferSequenceObservation?.(async () => {
         if (deps.stillAuthorized && !(await deps.stillAuthorized())) throw new IsolationError();
         await rememberRecruitingSequenceObservation(deps.prisma, actor, snapshot);
-        if (interested !== null)
-          await rememberRecruitingCampaignInterest(deps.prisma, actor, {
-            roleId: snapshot.roleId,
-            serverId: snapshot.serverId,
+        await saveOutreachPeople(
+          deps.prisma,
+          {
+            ...actor,
+            mcpServerId: snapshot.serverId,
             campaignId: result.campaign!.id,
-            sourceRevision: snapshot.sourceRevision,
-            observedAt,
-            interested,
-            leads: result.leads.length,
-          });
+            roleId: snapshot.roleId,
+          },
+          people,
+          new Date(observedAt),
+        );
       });
     }
     return result;
