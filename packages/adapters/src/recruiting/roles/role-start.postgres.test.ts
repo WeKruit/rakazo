@@ -167,6 +167,35 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       expect((await fromEarlier(consumed.id)).roleId).not.toBe(old.roleId);
       expect((await fromEarlier(original.id)).roleId).toBe(old.roleId);
 
+      const owner = { ...actor, email: "", isDeploymentOwner: false };
+      const openFor = async (client: string, title: string, clientUrl: string) => {
+        const request = await createThreadMessage(p, {
+          threadId: id, role: "user", blocks: [{ kind: "text", text: `${title} at ${client} ${clientUrl}` }],
+        });
+        return openRoleGroup(p, {
+          ...actor, threadId: id, title, client, clientUrl, askedMessageId: request.id,
+          botIds: [key.botId, id + "-reviewer"],
+        });
+      };
+      expect(await p.botSection.count({ where: actor })).toBe(0);
+      for (const [name, url, saved] of [
+        ["Elm", "https://www.elm.example/", { website: "https://www.elm.example/", linkedinUrl: null }],
+        ["Ash", "https://uk.linkedin.com/company/ash/home/", { website: null, linkedinUrl: "https://www.linkedin.com/company/ash" }],
+      ] as const) {
+        const initial = await openFor(name, "Analyst", url);
+        const sectionId = initial.group.sectionId!;
+        expect(await readRecruitingClientCompany(p, owner, sectionId)).toMatchObject(saved);
+        await p.recruitingClientCompany.update({ where: { sectionId }, data: { pitch: "Recruiter edit" } });
+        const next = await openFor(name, "Engineer", url);
+        expect(next.roleId).not.toBe(initial.roleId);
+        expect(next.group.sectionId).toBe(sectionId);
+        expect(await readRecruitingClientCompany(p, owner, sectionId)).toMatchObject({ ...saved, pitch: "Recruiter edit" });
+      }
+      for (const url of ["https://jobs.example/123", "https://www.linkedin.com/in/person"]) {
+        await expect(openFor("Maple", "Designer", url)).rejects.toThrow("clientUrl");
+      }
+      expect(await p.botSection.count({ where: actor })).toBe(2);
+
       // The recruiter's company link distinguishes clients even when their names differ only by case.
       const client = (name: string, website: string, linkedinUrl?: string) =>
         p.botSection.create({
@@ -186,7 +215,6 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         botIds: [`${id}-main`, `${id}-reviewer`],
       });
       const designer = await fileClient(companyRequest.id, "https://www.second.example/");
-      const owner = { ...actor, email: "", isDeploymentOwner: false };
       const section = await recruitingRoleClientSection(p, owner, {
         threadId: designer.group.thread!.id, roleId: designer.roleId!,
       });

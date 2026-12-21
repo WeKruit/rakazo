@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { extractLinksFromText, standingClientRequirement } from "@rakazo/core";
+import { extractLinksFromText, recruitingLinkedinCompanyUrl, standingClientRequirement } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { BotSectionNameConflictError, createThreadMessageInTransaction, nativeRecruiterDeliveryKey, roleSourceNonce, withTransactionRetry } from "@rakazo/db"
 import { type ConversationSessionKey, appendEventInTransaction, createGroupInTransaction, lockSpaceForContentCreation } from "@rakazo/domain/conversations"
@@ -179,10 +179,11 @@ export async function openRoleGroup(
       if (clientUrl !== undefined) {
         const url = URL.parse(clientUrl);
         if (!input.client || !url || !["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+            (url.pathname !== "/" && !recruitingLinkedinCompanyUrl(clientUrl)) ||
             !messages.some(({ blocks }) => blocks.some(block =>
               block.kind === "text" && extractLinksFromText(block.text).includes(clientUrl),
             )))
-          throw new Error("clientUrl must be an exact recruiter-supplied URL for the named client in this request.");
+          throw new Error("clientUrl must be the exact homepage or LinkedIn company page supplied by the recruiter in this request.");
       }
       // A bound brief survives a revised title. Without one, a single request can still name several roles.
       const material = input.materialRef === undefined ? undefined : bindMaterial(messages, input.materialRef);

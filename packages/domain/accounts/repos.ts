@@ -1,5 +1,5 @@
 import type { Actor, Bot, BotSection, MessageBlock, SpaceBot } from "@rakazo/contracts";
-import { BOT_COLORS, disabledBuiltinToolSet } from "@rakazo/contracts";
+import { BOT_COLORS, disabledBuiltinToolSet, RecruitingClientCompanyChangeSchema } from "@rakazo/contracts";
 import { BACKGROUND_RUN_TRIGGERS, isBackgroundRunTrigger, recruitingLinkedinCompanyUrl, userVisibleMessages } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import type { ComputerMode } from "@rakazo/db";
@@ -251,11 +251,13 @@ export async function createBotSectionInTransaction(
   if (!target) throw new IsolationError();
 
   const owner = { spaceId: actor.spaceId, userId: actor.userId };
+  const clientUrl = input.opening?.clientUrl;
+  const linkedinUrl = recruitingLinkedinCompanyUrl(clientUrl);
   const matches = await tx.botSection.findMany({
     where: { ...owner, name: { equals: input.name, mode: "insensitive" } },
     select: {
       name: true,
-      recruitingClientCompany: input.opening?.clientUrl
+      recruitingClientCompany: clientUrl
         ? { select: { spaceId: true, userId: true, website: true, linkedinUrl: true } }
         : false,
     },
@@ -263,9 +265,8 @@ export async function createBotSectionInTransaction(
   let name = matches[0]?.name ?? input.name;
   if (input.opening && matches.length) {
     // Spelling alone cannot disambiguate an automatic filing.
-    const { clientUrl } = input.opening;
     if (clientUrl) {
-      const key = siteKey(recruitingLinkedinCompanyUrl(clientUrl) ?? clientUrl);
+      const key = siteKey(linkedinUrl ?? clientUrl);
       const identified = matches.filter(({ recruitingClientCompany: company }) =>
         company && company.spaceId === owner.spaceId && company.userId === owner.userId &&
         (siteKey(company.website) === key || siteKey(recruitingLinkedinCompanyUrl(company.linkedinUrl)) === key),
@@ -282,7 +283,7 @@ export async function createBotSectionInTransaction(
     where: { spaceId: actor.spaceId, userId: actor.userId },
     _max: { position: true },
   });
-  await tx.botSection.createMany({
+  const created = await tx.botSection.createMany({
     data: {
       spaceId: actor.spaceId,
       userId: actor.userId,
@@ -300,6 +301,10 @@ export async function createBotSectionInTransaction(
       },
     },
   });
+  if (clientUrl && created.count) {
+    const identity = RecruitingClientCompanyChangeSchema.parse(linkedinUrl ? { linkedinUrl } : { website: clientUrl });
+    await tx.recruitingClientCompany.create({ data: { ...owner, sectionId: section.id, ...identity } });
+  }
   if (input.botId) {
     await tx.bot.update({ where: { id: target.id }, data: { sectionId: section.id } });
   } else {
