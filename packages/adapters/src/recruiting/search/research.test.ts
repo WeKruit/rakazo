@@ -213,6 +213,23 @@ describe("people-search agent runs", () => {
     expect(scope.threadId).toBe("thread-1");
   });
 
+  it("continues only a completed run, including completion saved by a later status read", async () => {
+    const previousRunId = "agent_run_mine";
+    const args = { query: "More like these", previousRunId };
+    await expect(prepare(fixture(), args)).rejects.toThrow(/completed/);
+    for (const status of ["failed", "cancelled", "completed"]) {
+      const db = fixture();
+      const read = {
+        request: ["__rakazoCatalogTool", "direct", { route, args: { runId: previousRunId } }],
+        result: { content: [{ type: "text", text: JSON.stringify({ id: previousRunId, status }) }] },
+      };
+      db.$queryRaw.mockImplementationOnce(receiptQuery(() => [read, started]) as never);
+      if (status === "completed")
+        await expect(prepare(db, args)).resolves.toMatchObject({ previousRunId });
+      else await expect(prepare(db, args)).rejects.toThrow(/completed/);
+    }
+  });
+
   it("stops reading older runs once the named run is found", async () => {
     const db = fixture();
     const page = Array.from({ length: 20 }, () => started);

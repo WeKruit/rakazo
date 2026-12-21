@@ -390,7 +390,7 @@ describe("findEmails", () => {
     ]);
     const keys = { fullenrich: "k1", contactout: "k2", leadmagic: "k3" };
     const { fetch, calls } = provider({
-      "https://api.leadmagic.io/": () => new Response("{}", { status: 404 }),
+      "https://api.leadmagic.io/": () => ok({ first_personal_email: null, personal_emails: [], credits_consumed: 0 }),
     });
     const result = await findEmails(
       { people: people.slice(1) },
@@ -403,7 +403,7 @@ describe("findEmails", () => {
       found: 0,
       verified: 0,
       already_looked_up: 1,
-      paid_lookups: 1,
+      paid_lookups: 0,
     });
     expect(result.people[0]!.lookups.map((lookup) => lookup.source)).toEqual([1, 2, 3]);
     expect(result.people[0]!.lookups.every((lookup) => lookup.outcome === "not_found")).toBe(true);
@@ -413,7 +413,7 @@ describe("findEmails", () => {
         ok({ status: "FINISHED", datas: [] }),
       "https://app.fullenrich.com/api/v1/contact/enrich/bulk": () => ok({ enrichment_id: "job" }),
       "https://api.contactout.com/": () => new Response("{}", { status: 404 }),
-      "https://api.leadmagic.io/": () => new Response("{}", { status: 404 }),
+      "https://api.leadmagic.io/": () => ok({ first_personal_email: null, personal_emails: [], credits_consumed: 0 }),
     });
     await findEmails(
       { people: people.slice(1, 2), recheck: true },
@@ -640,4 +640,174 @@ it("does not cache a missing person or malformed contact as a completed miss", a
     "failed", "not_found", "failed",
   ]);
   expect(result.summary).toMatchObject({ looked_up: 1, unchecked: 2, paid_lookups: 3 });
+});
+
+it("reads the primary and additional personal addresses once and respects free misses", async () => {
+  const answers = [
+    { first_personal_email: "ada@example.org", credits_consumed: 2 },
+    {
+      first_personal_email: "bo@example.org",
+      personal_emails: ["BO@example.org", "second@example.org"],
+      credits_consumed: 2,
+    },
+    {
+      first_personal_email: null,
+      credits_consumed: 0,
+      message: "No personal email found for this contact.",
+    },
+  ];
+  const result = await findEmails(
+    { people },
+    { ...options, keys: { leadmagic: "k" }, fetch: async () => ok(answers.shift()) },
+  );
+  expect(result.people.map((p) => p.emails.map((e) => e.address).sort())).toEqual([
+    ["ada@example.org"],
+    ["bo@example.org", "second@example.org"],
+    [],
+  ]);
+  expect(result.people[2]!.lookups.at(-1)?.outcome).toBe("not_found");
+  expect(result.summary.paid_lookups).toBe(2);
+});
+
+it("does not turn invalid addresses, HTTP errors or an earlier work address into a personal hit or miss", async () => {
+  const responses = [ok({ personal_emails: ["bad"] }), new Response("", { status: 404 }), ok({})];
+  const result = await findEmails(
+    { people, want: "personal" },
+    {
+      ...options,
+      keys: { leadmagic: "k" },
+      fetch: async () => responses.shift()!,
+      emails: new Map([
+        ["linkedin:/in/ada-example", [{ address: "ada@example.org", type: "work", status: null }]],
+      ]),
+    },
+  );
+  expect(result.people.map((p) => p.lookups.at(-1)?.outcome)).toEqual([
+    "failed",
+    "failed",
+    "failed",
+  ]);
+  expect(result.summary.paid_lookups).toBe(0);
+});
+
+it("stops the batch on a rate limit and retains the retry delay without replaying a paid request", async () => {
+  const { fetch, calls } = provider({
+    "https://api.contactout.com/": () =>
+      new Response("", { status: 429, headers: { "Retry-After": "30" } }),
+  });
+  const result = await findEmails({ people }, { ...options, fetch, keys: { contactout: "k" } });
+  expect(calls).toHaveLength(1);
+  expect(result.people[0]!.lookups[1]?.detail).toContain("30");
+  expect(result.summary.paid_lookups).toBe(0);
+});
+
+it("keeps a paid job across a transient status error and recovers by GET only", async () => {
+  const { fetch, calls } = provider({
+    "https://app.fullenrich.com/api/v1/contact/enrich/bulk/": () =>
+      new Response("", { status: 503 }),
+    "https://app.fullenrich.com/": () => ok({ enrichment_id: "paid" }),
+  });
+  const input = { people: people.slice(0, 1) };
+  const keys = { fullenrich: "k", contactout: "k", leadmagic: "k" };
+  const first = await findEmails(input, { ...options, keys, fetch, waitMs: 0 });
+  expect(first.people[0]!.lookups).toMatchObject([{ outcome: "pending", job: "paid" }]);
+  expect(calls).toHaveLength(2);
+  const next = provider({
+    "https://app.fullenrich.com/api/v1/contact/enrich/bulk/paid": () =>
+      ok({
+        status: "FINISHED",
+        datas: [
+          {
+            custom: { person: "linkedin:/in/ada-example" },
+            contact: {
+              most_probable_email: "ada@example.org",
+              most_probable_email_status: "HIGH_PROBABILITY",
+            },
+          },
+        ],
+      }),
+  });
+  const recovered = await findEmails(input, {
+    ...options,
+    keys,
+    fetch: next.fetch,
+    jobs: new Map([["linkedin:/in/ada-example", first.people[0]!.lookups[0]!.job!]]),
+  });
+  expect(next.calls).toEqual(["GET app.fullenrich.com/api/v1/contact/enrich/bulk/paid"]);
+  expect(recovered.summary).toMatchObject({ paid_lookups: 0, found: 1, verified: 0 });
+});
+
+it("honors zero bulk cost, keeps valid partial entries and never caches malformed lists as misses", async () => {
+  const { fetch } = provider({
+    "https://app.fullenrich.com/api/v1/contact/enrich/bulk/": () =>
+      ok({
+        status: "FINISHED",
+        cost: { credits: 0 },
+        datas: [
+          {
+            custom: { person: "linkedin:/in/ada-example" },
+            contact: { emails: [{ email: "bad" }] },
+          },
+          {
+            custom: { person: "linkedin:/in/bo-sample" },
+            contact: { emails: [], personal_emails: "invalid" },
+          },
+          {
+            custom: { person: "linkedin:/in/cy-nobody" },
+            contact: { emails: [{}, { email: "cy@example.org" }] },
+          },
+        ],
+      }),
+    "https://app.fullenrich.com/": () => ok({ enrichment_id: "free" }),
+  });
+  const result = await findEmails({ people }, { ...options, fetch, keys: { fullenrich: "k" } });
+  expect(result.people.map((p) => p.lookups[0]?.outcome)).toEqual(["failed", "failed", "found"]);
+  expect(result.summary).toMatchObject({ paid_lookups: 0, found: 1, unchecked: 2 });
+});
+
+it("distinguishes a missing ContactOut profile, invalid data and a partial success", async () => {
+  const answers = [
+    new Response("{}", { status: 404 }),
+    ok({ profile: { personal_email: ["invalid"], work_email: [] } }),
+    ok({
+      profile: {
+        work_email: ["cy@example.org"],
+        work_email_status: { "cy@example.org": "Verified" },
+      },
+    }),
+  ];
+  const result = await findEmails(
+    { people },
+    { ...options, keys: { contactout: "k" }, fetch: async () => answers.shift()! },
+  );
+  expect(result.people.map((p) => p.lookups[1]?.outcome)).toEqual(["not_found", "failed", "found"]);
+  expect(result.people[2]!.emails[0]).toMatchObject({
+    address: "cy@example.org",
+    status: "Verified",
+  });
+  expect(result.summary.paid_lookups).toBe(1);
+});
+
+it("does not submit another paid request when a concurrent submission lost its receipt", async () => {
+  const { fetch, calls } = provider({
+    "https://app.fullenrich.com/": () => {
+      throw new TypeError("lost response");
+    },
+  });
+  const lookup = () =>
+    findEmails(
+      { people: people.slice(0, 1) },
+      {
+        ...options,
+        fetch,
+        account: "concurrent-lost",
+        keys: { fullenrich: "k" },
+      },
+    );
+  const results = await Promise.all([lookup(), lookup()]);
+  expect(calls).toHaveLength(1);
+  expect(results.map((result) => result.people[0]!.lookups[0]?.outcome)).toEqual([
+    "failed",
+    "failed",
+  ]);
 });

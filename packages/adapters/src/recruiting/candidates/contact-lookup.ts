@@ -147,6 +147,7 @@ const defaultSleep = (ms: number, signal: AbortSignal) =>
   });
 
 class ProviderError extends Error {}
+class RateLimitError extends ProviderError {}
 
 const REQUEST_MS = 30_000;
 const NO_ANSWER = "no answer in time";
@@ -172,7 +173,10 @@ async function json(response: Response) {
   if (response.status === 402) throw new ProviderError(`no credits left${answer}`);
   if (response.status === 401 || response.status === 403)
     throw new ProviderError(`key refused (HTTP ${response.status})${answer}`);
-  if (response.status === 404) return undefined;
+  if (response.status === 429) {
+    const delay = response.headers.get("retry-after");
+    throw new RateLimitError(`HTTP 429${delay ? `; Retry-After: ${delay}` : ""}${answer}`);
+  }
   if (!response.ok) throw new ProviderError(`HTTP ${response.status}${answer}`);
   let body: unknown;
   try {
@@ -183,14 +187,22 @@ async function json(response: Response) {
   return value;
 }
 
-/**
- * A lookup that answered without the fields this product reads keeps the answer, so a "not found"
- * that came from an answer of another shape can be read and checked (standard 11).
- */
-const unmatched = (body: unknown, fields: readonly string[]) => {
-  const value = record(body);
-  return value && fields.some((field) => Array.isArray(value[field])) ? undefined : providerAnswer(body) || "missing contact fields";
-};
+/** Only an explicit empty result establishes a miss. Invalid entries are not empty lists. */
+function sourceResult(
+  person: Person,
+  source: ContactSource,
+  addresses: FoundEmail[],
+  empty: boolean,
+  body: unknown,
+  add: Add,
+) {
+  let found = false;
+  for (const email of addresses) if (add(person, email)) found = true;
+  if (found) person.lookups.push({ source, outcome: "found" });
+  else if (!addresses.length && empty) person.lookups.push({ source, outcome: "not_found" });
+  else person.lookups.push({ source, outcome: "failed", detail: providerAnswer(body) || "missing contact fields" });
+  return found;
+}
 
 function splitName(name: string) {
   const parts = name
@@ -233,8 +245,8 @@ export async function findEmails(
   const charged = new Set<Person>();
   const add = (person: PersonContacts, email: FoundEmail) => {
     const address = email.address.trim().toLowerCase();
-    if (!EMAIL.safeParse(address).success) return;
-    if (person.emails.some((saved) => saved.address === address)) return;
+    if (!EMAIL.safeParse(address).success) return false;
+    if (person.emails.some((saved) => saved.address === address)) return true;
     person.emails.push({
       address,
       type: email.type,
@@ -242,6 +254,7 @@ export async function findEmails(
       ...(email.origin === "profile" ? { origin: email.origin } : {}),
       ...(email.owner ? { owner: email.owner } : {}),
     });
+    return true;
   };
   for (const person of people) {
     if (!person.key)
@@ -295,8 +308,14 @@ export async function findEmails(
         });
         continue;
       }
-      await (provider === "contactout" ? contactOut : leadMagic)(person, options, add, charged);
-      down = person.lookups.at(-1)?.detail === NO_ANSWER;
+      try {
+        await (provider === "contactout" ? contactOut : leadMagic)(person, options, add, charged);
+      } catch (error) {
+        if (options.signal.aborted) throw error;
+        const detail = failure(error);
+        person.lookups.push({ source: sourceOf(provider), outcome: "failed", detail });
+        down = error instanceof RateLimitError || detail === NO_ANSWER;
+      }
     }
   }
 
@@ -379,15 +398,12 @@ export function lookupSummary(output: PersonContacts[], want: FindEmailsInput["w
   };
 }
 
-type Add = (person: PersonContacts, email: FoundEmail) => void;
+type Add = (person: PersonContacts, email: FoundEmail) => boolean;
 type Person = PersonContacts & {
   key: string | null;
   company?: string;
   published?: { address: string; type: "work" | "personal" };
 };
-/** Statuses after which a bulk lookup gives no result. */
-const BULK_ENDED = new Set(["CANCELED", "CREDITS_INSUFFICIENT", "RATE_LIMIT", "UNKNOWN"]);
-
 /**
  * The first source: one bulk lookup for everyone it has not searched yet. A person a lookup is
  * still running for (left by an earlier call, or running in another call now) is read from that
@@ -427,6 +443,7 @@ async function fullEnrich(
     const starting = at ? running.get(at) : undefined;
     const job = (starting && (await starting)) || options.jobs?.get(person.key!);
     if (job) jobs.set(job, [...(jobs.get(job) ?? []), person]);
+    else if (starting) mark([person], "failed", "concurrent lookup returned no job id");
     else if (!options.pollOnly) fresh.push(person);
   }
   const started: string[] = [];
@@ -476,7 +493,7 @@ async function fullEnrich(
       }
     }
     await Promise.all(
-      [...jobs].map(([id, group]) => readBulk(id, group, headers, options, add, mark)),
+      [...jobs].map(([id, group]) => readBulk(id, group, headers, options, add, mark, charged)),
     );
   } finally {
     sent(undefined);
@@ -492,6 +509,7 @@ async function readBulk(
   options: ContactLookupOptions & { sleep: NonNullable<ContactLookupOptions["sleep"]> },
   add: Add,
   mark: (group: Person[], outcome: SourceAttempt["outcome"], detail?: string, job?: string) => void,
+  charged: Set<Person>,
 ) {
   try {
     const deadline = Date.now() + (options.waitMs ?? 240_000);
@@ -499,51 +517,84 @@ async function readBulk(
     for (;;) {
       await options.sleep(options.pollMs ?? 5_000, options.signal);
       try {
-        body = await json(
-          await request(options, `${FULLENRICH}/${encodeURIComponent(id)}`, { headers }),
-        );
+        const response = await request(options, `${FULLENRICH}/${encodeURIComponent(id)}`, {
+          headers,
+        });
+        if (response.status === 429 || response.status >= 500)
+          return mark(people, "pending", `HTTP ${response.status}`, id);
+        body = await json(response);
       } catch (error) {
         // One slow status check is retried on the next poll; the lookup is already paid for.
         if (options.signal.aborted || error instanceof ProviderError) throw error;
-        if (options.pollOnly) return mark(people, "pending", NO_ANSWER, id);
-        if (Date.now() >= deadline) break;
+        if (options.pollOnly || Date.now() >= deadline)
+          return mark(people, "pending", NO_ANSWER, id);
         continue;
       }
       const status = text(body?.status);
-      if (status === "FINISHED" || BULK_ENDED.has(status) || Date.now() >= deadline) break;
+      if ((status !== "CREATED" && status !== "IN_PROGRESS") || Date.now() >= deadline) break;
     }
     const status = text(body?.status);
+    // A positive bulk total cannot be apportioned to individual people.
+    if (
+      (status === "FINISHED" && record(body?.cost)?.credits === 0) ||
+      status === "CREDITS_INSUFFICIENT" ||
+      status === "RATE_LIMIT"
+    )
+      for (const person of people) charged.delete(person);
     if (status !== "FINISHED")
-      return status && !BULK_ENDED.has(status)
+      return status === "CREATED" || status === "IN_PROGRESS"
         ? mark(people, "pending", status, id)
         : mark(people, "failed", status || "no result");
-    const byKey = new Map(people.map((person) => [person.key, person]));
-    const rows = new Map<Person, unknown>();
+    const rows = new Map<string, Record<string, unknown> | undefined>();
     for (const row of Array.isArray(body?.datas) ? body.datas : []) {
       const entry = record(row);
-      const person = byKey.get(text(record(entry?.custom)?.person));
-      if (!person) continue;
-      rows.set(person, row);
-      const contact = record(entry?.contact);
+      rows.set(text(record(entry?.custom)?.person), record(entry?.contact));
+    }
+    for (const person of people) {
+      const contact = rows.get(person.key!);
+      if (!contact) {
+        mark([person], "failed", "the lookup returned no contact for this person");
+        continue;
+      }
+      const addresses: FoundEmail[] = [];
       for (const [field, type] of [
         ["emails", "work"],
         ["personal_emails", "personal"],
       ] as const)
-        for (const item of Array.isArray(contact?.[field]) ? contact[field] : []) {
+        for (const item of Array.isArray(contact[field]) ? contact[field] : []) {
           const value = record(item);
-          add(person, { address: text(value?.email), type, status: text(value?.status) || null });
+          addresses.push({
+            address: text(value?.email),
+            type,
+            status: text(value?.status) || null,
+          });
         }
-    }
-    for (const person of people) {
-      const detail = rows.has(person)
-        ? unmatched(record(rows.get(person))?.contact, ["emails", "personal_emails"])
-        : "the lookup returned no row for this person";
-      mark([person], detail ? "failed" : person.emails.length ? "found" : "not_found", detail);
+      if (contact.most_probable_email != null)
+        addresses.push({
+          address: text(contact.most_probable_email),
+          type: "work",
+          status: text(contact.most_probable_email_status) || null,
+        });
+      sourceResult(
+        person,
+        1,
+        addresses,
+        emptyLists(contact.emails, contact.personal_emails),
+        contact,
+        add,
+      );
     }
   } catch (error) {
     if (options.signal.aborted) throw error;
     mark(people, "failed", failure(error));
   }
+}
+
+function emptyLists(...fields: unknown[]) {
+  return (
+    fields.some(Array.isArray) &&
+    fields.every((field) => field === undefined || (Array.isArray(field) && !field.length))
+  );
 }
 
 async function contactOut(
@@ -557,36 +608,39 @@ async function contactOut(
     person.lookups.push({ source: 2, outcome: "skipped", detail: "not configured" });
     return;
   }
-  try {
-    const url = new URL(CONTACTOUT);
-    url.searchParams.set("profile", person.linkedin_url);
-    url.searchParams.set("include_phone", "false");
-    const body = await json(
-      await request(options, url.href, { headers: { token: key, authorization: "basic" } }),
-    );
-    charged.add(person);
-    const profile = record(body?.profile);
-    const checks = record(profile?.work_email_status) ?? {};
-    for (const address of Array.isArray(profile?.personal_email) ? profile.personal_email : [])
-      add(person, { address: text(address), type: "personal", status: null });
-    for (const address of Array.isArray(profile?.work_email) ? profile.work_email : [])
-      add(person, {
-        address: text(address),
-        type: "work",
-        status: text(checks[text(address)]) || null,
-      });
-    person.lookups.push(
-      person.emails.length
-        ? { source: 2, outcome: "found" }
-        : (() => {
-            const detail = body && unmatched(record(body.profile), ["personal_email", "work_email"]);
-            return detail ? { source: 2 as const, outcome: "failed" as const, detail } : { source: 2 as const, outcome: "not_found" as const };
-          })(),
-    );
-  } catch (error) {
-    if (options.signal.aborted) throw error;
-    person.lookups.push({ source: 2, outcome: "failed", detail: failure(error) });
+  const url = new URL(CONTACTOUT);
+  url.searchParams.set("profile", person.linkedin_url);
+  url.searchParams.set("include_phone", "false");
+  const response = await request(options, url.href, {
+    headers: { token: key, authorization: "basic" },
+  });
+  if (response.status === 404) {
+    person.lookups.push({ source: 2, outcome: "not_found" });
+    return;
   }
+  const body = await json(response);
+  const profile = record(body.profile);
+  const checks = record(profile?.work_email_status) ?? {};
+  const addresses: FoundEmail[] = [];
+  for (const address of Array.isArray(profile?.personal_email) ? profile.personal_email : [])
+    addresses.push({ address: text(address), type: "personal", status: null });
+  for (const address of Array.isArray(profile?.work_email) ? profile.work_email : [])
+    addresses.push({
+      address: text(address),
+      type: "work",
+      status: text(checks[text(address)]) || null,
+    });
+  if (
+    sourceResult(
+      person,
+      2,
+      addresses,
+      emptyLists(profile?.personal_email, profile?.work_email),
+      body,
+      add,
+    )
+  )
+    charged.add(person);
 }
 
 async function leadMagic(
@@ -600,27 +654,28 @@ async function leadMagic(
     person.lookups.push({ source: 3, outcome: "skipped", detail: "not configured" });
     return;
   }
-  try {
-    const body = await json(
-      await request(options, LEADMAGIC, {
-        method: "POST",
-        headers: { "x-api-key": key, "content-type": "application/json" },
-        body: JSON.stringify({ profile_url: person.linkedin_url }),
-      }),
-    );
+  const body = await json(
+    await request(options, LEADMAGIC, {
+      method: "POST",
+      headers: { "x-api-key": key, "content-type": "application/json" },
+      body: JSON.stringify({ profile_url: person.linkedin_url }),
+    }),
+  );
+  const values: unknown[] = Array.isArray(body.personal_emails) ? [...body.personal_emails] : [];
+  if (body.first_personal_email != null) values.unshift(body.first_personal_email);
+  const empty =
+    emptyLists(body.personal_emails) ||
+    (body.personal_emails === undefined &&
+      (body.first_personal_email === null ||
+        body.message === "No personal email found for this contact."));
+  const found = sourceResult(
+    person,
+    3,
+    values.map((address) => ({ address: text(address), type: "personal", status: null })),
+    empty && (body.credits_consumed === undefined || body.credits_consumed === 0),
+    body,
+    add,
+  );
+  if (typeof body.credits_consumed === "number" ? body.credits_consumed > 0 : found)
     charged.add(person);
-    for (const address of Array.isArray(body?.personal_emails) ? body.personal_emails : [])
-      add(person, { address: text(address), type: "personal", status: null });
-    person.lookups.push(
-      person.emails.length
-        ? { source: 3, outcome: "found" }
-        : (() => {
-            const detail = body && unmatched(body, ["personal_emails"]);
-            return detail ? { source: 3 as const, outcome: "failed" as const, detail } : { source: 3 as const, outcome: "not_found" as const };
-          })(),
-    );
-  } catch (error) {
-    if (options.signal.aborted) throw error;
-    person.lookups.push({ source: 3, outcome: "failed", detail: failure(error) });
-  }
 }

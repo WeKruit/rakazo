@@ -453,13 +453,19 @@ export async function prepareAgentRun(
   const roleId = run?.thread.activeRecruitingRoleId;
   if (named.length) {
     const owned = new Set<string>();
+    let previousCompleted = false;
     for await (const creation of nativeMcpCreationReceipts(prisma, actor, server, "agent_run", {
       threadId: run?.threadId,
     })) {
-      if (creation.args.runId !== undefined) continue;
-      const id = mcpObject(creation.result)?.id;
+      const readId = creation.args.runId;
+      if (readId !== undefined && readId !== args.previousRunId) continue;
+      const body = mcpObject(creation.result);
+      const id = body?.id;
       const bound = ExaRunBinding.safeParse(record(creation.result)?.recruitingSearchBinding);
       if (bound.success && (bound.data.roleId !== roleId || bound.data.runId !== id)) continue;
+      // The terminal GET is a separate, newer receipt. Only the original POST proves ownership.
+      if (id === args.previousRunId && body?.status === "completed") previousCompleted = true;
+      if (readId !== undefined) continue;
       if (bound.success && id === args.runId) {
         const saved = record(creation.result);
         const issue = RecruitingSearchReadIssueSchema.safeParse(
@@ -481,6 +487,8 @@ export async function prepareAgentRun(
             ? `No agent run with that ${field}. Your latest runs, newest first: ${[...owned].slice(0, 3).join(", ")}.`
             : "This agent run is not available in your workspace.",
         );
+    if (args.runId === undefined && args.previousRunId !== undefined && !previousCompleted)
+      throw new Error("previousRunId must name a completed search. Use runId to check its status.");
   }
   if (args.runId !== undefined) return { runId: args.runId };
   if (receipt?.dispatch && (!roleId || !actor.runId))
