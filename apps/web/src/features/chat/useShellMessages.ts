@@ -48,10 +48,6 @@ import type { SkippedAttachment } from "./skipped-attachments";
 /** How long a sent message may wait for its durable event before the thread is re-read. */
 const SEND_ECHO_GRACE_MS = 3_000;
 
-export function attachmentUploadKey(attachment: Pick<PendingAttachment, "id" | "threadKey">) {
-  return `${attachment.threadKey}:${attachment.id}`;
-}
-
 export function useShellMessages({
   followRoleOpening,
   navigate,
@@ -261,7 +257,7 @@ export function useShellMessages({
     [t],
   );
   const attachmentUploads = useRef(
-    createAttachmentUploads(async (file, contentBase64, target, options) => {
+    createAttachmentUploads(async (file, contentBase64, target, clientNonce) => {
       const mimeType = inferAttachmentMimeType(file.name, file.type);
       if (!mimeType)
         throw new Error(
@@ -274,7 +270,7 @@ export function useShellMessages({
         name: file.name,
         mimeType,
         contentBase64,
-        ...(options?.clientNonce ? { clientNonce: options.clientNonce } : {}),
+        clientNonce,
       });
       return artifact.id;
     }),
@@ -311,7 +307,7 @@ export function useShellMessages({
       }
       if (next.length) setPendingAttachments((current) => [...current, ...next]);
       for (const item of next)
-        attachmentUploads.current.start(attachmentUploadKey(item), item.file);
+        attachmentUploads.current.start(item.id, item.file);
       setAttachmentNotice(skipped);
       if (fileInputRef.current) fileInputRef.current.value = "";
       return next.length > 0;
@@ -319,7 +315,7 @@ export function useShellMessages({
     [pendingAttachments, t],
   );
   const removeAttachment = useCallback((attachment: PendingAttachment) => {
-    attachmentUploads.current.discard(attachmentUploadKey(attachment));
+    attachmentUploads.current.discard(attachment.id);
     revokePendingAttachmentPreviews([attachment]);
     setPendingAttachments((current) =>
       current.filter(
@@ -327,10 +323,7 @@ export function useShellMessages({
       ),
     );
   }, []);
-  const uploadMessageAttachments = (items: PendingAttachment[], target: { groupId: string } | { botId: string }) =>
-    Promise.all(items.map((item) => attachmentUploads.current.resolveOne(
-      { id: attachmentUploadKey(item), file: item.file }, target, { clientNonce: item.id },
-    )));
+  const uploadMessageAttachments = attachmentUploads.current.resolve;
   const sendMessage = useCallback(
     async (
       text: string,
@@ -461,8 +454,8 @@ export function useShellMessages({
           return true;
         }
         // Files were read when picked; upload them together instead of one by one.
-        const artifactIds = await attachmentUploads.current.resolve(
-          attachments.map((pending) => ({ id: attachmentUploadKey(pending), file: pending.file })),
+        const artifactIds = await uploadMessageAttachments(
+          attachments,
           groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
         );
         const stillSubmitted = () =>
@@ -569,6 +562,7 @@ export function useShellMessages({
       followRoleOpening,
       navigate,
       pendingAttachments,
+      uploadMessageAttachments,
       sending,
       selectedCorrespondence,
       selectedSchedulingPlan,

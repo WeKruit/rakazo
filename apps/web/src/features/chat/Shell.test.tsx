@@ -3076,6 +3076,35 @@ it("does not report a missing CRM binding as a failure", async () => {
   expect(container?.textContent).not.toContain("Could not load this role’s candidate records.");
 });
 
+it("reuses each image upload nonce when the second upload fails and the draft is resent", async () => {
+  const view = await renderFeedbackShell("group", undefined, { isDeploymentOwner: false, openFeedback: false });
+  await view.openRoleChat();
+  const input = container!.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(input, "files", {
+    configurable: true,
+    value: ["a", "b"].map(name => new File([name], name + ".png", { type: "image/png" })),
+  });
+  shellApi.createArtifact
+    .mockResolvedValueOnce({ id: "a" })
+    .mockRejectedValueOnce(new Error("upload interrupted"))
+    .mockResolvedValueOnce({ id: "a" })
+    .mockResolvedValueOnce({ id: "b" });
+  shellApi.send.mockResolvedValueOnce({ runId: "resent" });
+  await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+  await view.click("Send");
+  await vi.waitFor(() => expect(container!.textContent).toContain("upload interrupted"));
+  expect(shellApi.send).not.toHaveBeenCalled();
+  await view.click("Send");
+  await vi.waitFor(() => expect(shellApi.send).toHaveBeenCalledWith(
+    expect.objectContaining({ artifactIds: ["a", "b"] }),
+  ));
+  const [a, b, retryA, retryB] = shellApi.createArtifact.mock.calls.map(([request]) => request);
+  expect(a.clientNonce).toEqual(expect.any(String));
+  expect(b.clientNonce).toEqual(expect.any(String));
+  expect(a.clientNonce).not.toBe(b.clientNonce);
+  expect([retryA, retryB]).toEqual([a, b]);
+});
+
 it("resends the same message after a network failure instead of handing the draft back", async () => {
   const view = await renderFeedbackShell("group", undefined, {
     isDeploymentOwner: false,

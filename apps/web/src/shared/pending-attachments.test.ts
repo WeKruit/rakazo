@@ -103,28 +103,27 @@ describe("attachment uploads", () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
-  it("resolves one early read with its per-file idempotency options", async () => {
+  it("scopes retries to the target and pick, and releases reads after success", async () => {
     const { createAttachmentUploads } = await import("./pending-attachments.js");
-    const read = vi.fn(async (file: File) => `read-${file.name}`);
-    const upload = vi.fn(async () => "artifact-x");
-    const uploads = createAttachmentUploads(upload, read);
-    const file = new File(["x"], "x.txt");
-    uploads.start("x", file);
-
-    await expect(
-      uploads.resolveOne(
-        { id: "x", file },
-        { groupId: "role-group" },
-        { clientNonce: "attachment-nonce" },
-      ),
-    ).resolves.toBe("artifact-x");
-
+    const read = vi.fn(async () => "content");
+    const nonces: string[] = [];
+    const uploads = createAttachmentUploads(async (_file, _content, _target, clientNonce) => {
+      nonces.push(clientNonce);
+      if (nonces.length === 1) throw new Error("interrupted");
+      return "artifact";
+    }, read);
+    const file = new File(["x"], "x.png");
+    const pick = [{ id: "first", file }];
+    uploads.start("first", file);
+    await expect(uploads.resolve(pick, { groupId: "a" })).rejects.toThrow("interrupted");
+    await uploads.resolve(pick, { groupId: "a" });
     expect(read).toHaveBeenCalledOnce();
-    expect(upload).toHaveBeenCalledExactlyOnceWith(
-      file,
-      "read-x.txt",
-      { groupId: "role-group" },
-      { clientNonce: "attachment-nonce" },
-    );
+    expect(nonces[1]).toBe(nonces[0]);
+
+    await uploads.resolve(pick, { groupId: "b" });
+    expect(read).toHaveBeenCalledTimes(2);
+    await uploads.resolve(pick, { botId: "a" });
+    await uploads.resolve([{ id: "second", file }], { groupId: "a" });
+    expect(new Set(nonces).size).toBe(4);
   });
 });

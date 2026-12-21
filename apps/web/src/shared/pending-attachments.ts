@@ -45,7 +45,6 @@ export function readFileAsBase64(file: File): Promise<string> {
 }
 
 type UploadTarget = { botId: string } | { groupId: string };
-type UploadOptions = { clientNonce?: string };
 
 /**
  * Attachments are read the moment they are picked, and Send uploads them all in parallel.
@@ -57,7 +56,7 @@ export function createAttachmentUploads(
     file: File,
     contentBase64: string,
     target: UploadTarget,
-    options?: UploadOptions,
+    clientNonce: string,
   ) => Promise<string>,
   read: (file: File) => Promise<string> = readFileAsBase64,
 ) {
@@ -72,18 +71,17 @@ export function createAttachmentUploads(
   const resolveOne = async (
     { id, file }: { id: string; file: File },
     target: UploadTarget,
-    options?: UploadOptions,
   ) => {
     const early = reads.get(id);
     const content = await (early ?? begin(id, file)).catch(() => begin(id, file));
-    return upload(file, content, target, options);
+    const scope = "groupId" in target ? `group:${target.groupId}` : `bot:${target.botId}`;
+    return upload(file, content, target, `${scope}:${id}`);
   };
   return {
     start: begin,
     discard(id: string) {
       reads.delete(id);
     },
-    resolveOne,
     /** Artifact ids in pick order. A failed early read is retried once. */
     async resolve(
       attachments: ReadonlyArray<{ id: string; file: File }>,
