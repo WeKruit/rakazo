@@ -11,7 +11,7 @@ import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 //
 // Usage (the deployment owner's sign-in creates the throwaway accounts):
 //   RAKAZO_URL=<direct backend> RAKAZO_ORIGIN=<public origin> RAKAZO_EMAIL=… RAKAZO_PASSWORD=… \
-//     node infra/acceptance/simulated-customer.mjs [--journeys a,b | --mechanism reference,language | --gate | --story "<test in plain words>" [--story-file <path>] | --calibrate <gold dir>] [--paid] [--keep-data] [--samples 1]
+//     node infra/acceptance/simulated-customer.mjs [--journeys a,b | --mechanism reference,language | --gate | --story "<test in plain words>" [--story-file <path>]... | --calibrate <gold dir>] [--paid] [--keep-data] [--samples 1]
 //       [--concurrency 6] [--out <dir>] [--bench <dir>] [--history <dir>] [--model sonnet] [--candidate-model haiku] [--judge-model sonnet]
 // Without --journeys it plays every journey that needs no paid search (with --paid, all of them),
 // side by side, each on its own brand-new account, and writes one scoreboard, <out>/summary.md,
@@ -252,12 +252,21 @@ const story = STORY && {
   // holding an emulated sending mailbox, so its sends can go out like a recruiter's.
   ...(option("--account") || FRESH_SENDER ? { account: option("--account") ?? "mailbox" } : {}),
   ...(RECIPIENTS.length ? { sends: true } : {}),
-  // --story-file <path>: a document the recruiter can attach, named as the file (.pdf is sent as a PDF).
-  // An image (.png, .jpg, .webp, .gif) is sent as its own bytes; the recruiter knows it by name.
-  ...(option("--story-file")
-    ? { files: { [option("--story-file").split("/").pop()]: storyFile(option("--story-file")) } }
-    : {}),
+  ...(args.includes("--story-file") ? { files: storyFiles() } : {}),
 };
+// Only the CLI supplies paths. The recruiter chooses from the loaded files by name.
+function storyFiles() {
+  const files = Object.create(null);
+  for (const [index, arg] of args.entries()) {
+    if (arg !== "--story-file") continue;
+    const file = args[index + 1];
+    if (!file || file.startsWith("--")) throw new Error("--story-file requires a path");
+    const name = path.basename(file);
+    if (Object.hasOwn(files, name)) throw new Error(`Duplicate --story-file basename "${name}". Use distinct file names.`);
+    files[name] = storyFile(file);
+  }
+  return files;
+}
 /** What the judge needs to grade a --story play again from its saved file (--judge-saved). */
 function savedStory(journey) {
   if (journey.source !== "--story") return {};
