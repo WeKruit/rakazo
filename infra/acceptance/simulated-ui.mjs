@@ -306,8 +306,13 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     if (switchAt !== undefined) load.roleSwitchSeconds = (at - switchAt) / 1000;
     page.on("requestfinished", record);
     try {
-      if (link) await link.click({ timeout: 10_000 });
-      else await page.goto(destination.href, { waitUntil: "domcontentloaded", timeout: 60_000 });
+      if (link) {
+        await link.click({ timeout: 10_000 });
+        // An interrupted in-page navigation is a failed open, not a load of the previous page.
+        await page.waitForURL(next => next.origin === destination.origin && next.pathname === destination.pathname &&
+          ["view", "role", "brief"].every(key => next.searchParams.get(key) === destination.searchParams.get(key)), { timeout: 10_000 })
+          .catch(() => { throw new Error(`The visible link did not open ${url}.`); });
+      } else await page.goto(destination.href, { waitUntil: "domcontentloaded", timeout: 60_000 });
       await settle(load, at, destination, switchAt);
     } catch (error) {
       lastLoad = { ...load, targetStatus: "failed" };
@@ -319,6 +324,11 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     lastLoad = { ...load, ...(calls.length ? { calls } : {}) };
     if (load.targetStatus && load.targetStatus !== "ready")
       throw new Error(`Target view ${load.targetStatus}.`);
+  };
+  // A recruiter follows the one visible navigation link to a page instead of reloading the app.
+  const navLink = async (url) => {
+    const link = page.locator(`nav a[href=${JSON.stringify(url)}]:not([target]):visible`);
+    return await link.count() === 1 ? link : undefined;
   };
   // Sidebar role buttons expose names, which can repeat. Directory links expose the exact group.
   const openBrief = async (path, current) => {
@@ -541,7 +551,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       const role = groupId.startsWith("role-");
       const url = role ? chatPath + "?view=conversation" : chatPath;
       const current = new URL(page.url());
-      if (current.pathname + current.search !== url) await open(url);
+      if (current.pathname + current.search !== url) await open(url, await navLink(url));
     },
     /** Read both documents, including a draft that disappears on a real navigation. */
     async readChatAcrossReload(chat = "main") {
@@ -573,11 +583,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         if (await page.locator('[role="menu"]:visible').count()) await page.keyboard.press("Escape");
         return;
       }
-      if (name === "shortlist") {
-        const link = page.locator(`nav a[href=${JSON.stringify(url)}]:visible`);
-        if (await link.count() === 1) return open(url, link);
-      }
-      return open(url);
+      return open(url, await navLink(url));
     },
     /** Types a message in the open chat's composer and sends it; false when there is none. */
     get lastPressAt() { return lastPressAt; },

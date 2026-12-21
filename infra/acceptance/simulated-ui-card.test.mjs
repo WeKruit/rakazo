@@ -85,6 +85,42 @@ test("Brief timing distinguishes an unavailable role from a failed panel without
   } finally { await ui.close(); }
 });
 
+test("pages and chats open through one exact visible navigation link instead of a reload", async () => {
+  const ui = await openUi({ origin: "http://127.0.0.1", cookie: "fixture=local" });
+  try {
+    let documents = 0;
+    const go = "event.preventDefault(); history.pushState({}, '', this.getAttribute('href'))";
+    await ui.page.route("**/*", route => {
+      documents++;
+      return route.fulfill({ contentType: "text/html", body: `<main><nav>
+        <a href="/app?view=contacts&role=all" onclick="${go}">Candidates</a>
+        <a href="/app/g/role-x?view=conversation" onclick="${go}">Conversation</a>
+        <a href="/app?view=inbox&role=all" onclick="event.preventDefault()">Emails</a>
+        <a href="/app?view=interview&role=all" onclick="${go}">Interview</a>
+        <a href="/app?view=interview&role=all" onclick="${go}">Interview</a>
+      </nav><p>The recruiter's workspace with enough visible text to settle.</p></main>` });
+    });
+    await ui.page.goto("http://127.0.0.1/app/g/role-x?view=results");
+    await ui.openPage("contacts");
+    assert.equal((await ui.view()).navigation, "link");
+    await ui.openChat("role-x");
+    const chat = await ui.view();
+    assert.equal(chat.url, "/app/g/role-x?view=conversation");
+    assert.equal(chat.navigation, "link");
+    assert.equal(documents, 1);
+    // An interrupted link is a failed open, never a silent reload or a sample of the previous page.
+    await assert.rejects(ui.openPage("inbox"), /did not open/);
+    const interrupted = await ui.view();
+    assert.equal(interrupted.targetStatus, "failed");
+    assert.equal(interrupted.loadSeconds, undefined);
+    assert.equal(documents, 1);
+    // Two links to one page are not an exact choice: the reload stays a measured document load.
+    await ui.openPage("interview");
+    assert.equal((await ui.view()).navigation, "document");
+    assert.equal(documents, 2);
+  } finally { await ui.close(); }
+});
+
 test("a bounded chat observation includes the message in the reopened viewport", async () => {
   const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
   try {
