@@ -1,7 +1,8 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb } from "@rakazo/db"
-import { createRecruitingRole } from "@rakazo/domain/roles";
+import { bindRecruitingRole, createRecruitingRole } from "@rakazo/domain/roles";
+import { roleRequestProgress, setRoleSearchTarget } from "@rakazo/domain/search";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { EmailEmulator } from "./email-emulator.js";
 import {
@@ -13,8 +14,10 @@ import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
 import {
   currentWorkEstimate,
   finishWorkEstimate,
+  runningSearchEstimates,
   startWorkEstimate,
   waitWithCountdown,
+  workEstimateAfterAgentRun,
 } from "./work-estimate.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -64,8 +67,7 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     }
   });
 
-  /** A crew conversation where the recruiter just asked for 100 more people. */
-  async function conversation() {
+  async function conversation(people = 100) {
     const bot = await prisma.bot.create({
       data: { spaceId, userId, name: "Sourcer", color: "ink" },
     });
@@ -77,7 +79,7 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
         threadId: thread.id,
         seq: 0,
         role: "user",
-        blocks: [{ kind: "text", text: "再找 100 个人" }],
+        blocks: [{ kind: "text", text: `再找 ${people} 个人` }],
       },
     });
     const turn = await prisma.run.create({
@@ -241,8 +243,8 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     expect(short).not.toHaveProperty("countdown");
   });
 
-  async function roleConversation() {
-    const { bot, thread, turn } = await conversation();
+  async function roleConversation(title = "Synthetic role", people = 100) {
+    const { bot, thread, turn } = await conversation(people);
     const actor: Actor = {
       userId,
       spaceId,
@@ -253,7 +255,7 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     const { role } = await createRecruitingRole(prisma, actor, {
       sourceThreadId: thread.id,
       expectedRevision: 0,
-      title: "Synthetic role",
+      title,
       sourceRefs: [
         {
           id: "source-jd",
@@ -271,8 +273,31 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
       where: { id: thread.id },
       data: { activeRecruitingRoleId: role.id },
     });
-    return { bot, thread, turn, role };
+    return { bot, thread, turn, role, actor, asked };
   }
+
+  it("reports one overdue countdown across concurrent provider runs for the same search", async () => {
+    const { bot, thread, turn } = await roleConversation();
+    const ids = ["a", "b"].map((wave) => `agent_run_${thread.id}_${wave}`);
+    const deps = {
+      prisma,
+      jobs: { enqueue: vi.fn(async () => undefined) },
+      events: { wakeSessions: vi.fn(async () => undefined) },
+      readRun: async (id: string) => ({
+        content: [{ type: "text", text: JSON.stringify({ id, status: "running" }) }],
+      }),
+    };
+    for (const ref of ids) {
+      await answer(turn.id, ref, "queued");
+      await startWorkEstimate(prisma, turn, { ref, kind: "search", people: 100 });
+    }
+    const poll = (agentRunId: string) => waitForRecruitingAgentRun(deps,
+      { threadId: thread.id, botId: bot.id, agentRunId }, Date.now() + 3 * MINUTE);
+    await Promise.all(ids.map(poll));
+    await finishWakes(thread.id);
+    await Promise.all(ids.map(poll));
+    expect(await wakes(thread.id)).toHaveLength(1);
+  });
 
   it("keeps one countdown across waves of the same search", async () => {
     const { bot, thread, turn, role } = await roleConversation();
@@ -481,6 +506,7 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     const t0 = Date.parse(started!.startedAt);
     if (standing === "wait")
       await chooseLongSearch(prisma, owner, thread.id, { choice: "email", remember: false });
+    await finishWorkEstimate(prisma, spaceId, first);
     await startWorkEstimate(prisma, turn, { ref: next, kind: "search", people: 40 });
     const span = seconds * 1_000;
     const reconcile = () => reconcileLongSearchEmails({
@@ -502,5 +528,146 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     });
     await Promise.all([reconcile(), reconcile()]);
     expect(sent()).toHaveLength(1);
+  });
+
+  async function searchWaves(target = 1) {
+    const { thread, turn, role, actor, asked } = await roleConversation("Synthetic role", target);
+    const owner = { spaceId, userId };
+    const scope = { ...owner, roleId: role.id };
+    await prisma.$transaction((tx) => setRoleSearchTarget(tx, scope, asked, { asked: target }));
+    const email = new EmailEmulator();
+    await prisma.user.update({ where: { id: userId }, data: { emailVerified: true } });
+    await prisma.notificationPreference.upsert({
+      where: { spaceId_userId: owner },
+      create: { ...owner, longSearch: "wait" }, update: { longSearch: "wait" },
+    });
+    const ref = (wave: string) => `agent_run_${thread.id}_${wave}`;
+    const dispatchedAt = new Date(Date.now() - 2_000).toISOString();
+    const start = (wave: string, requestId = asked.id) =>
+      workEstimateAfterAgentRun(prisma, turn, {
+        content: [{ type: "text", text: JSON.stringify({ id: ref(wave), status: "running" }) }],
+        recruitingSearchBinding: {
+          runId: ref(wave), creationKey: ref(wave), roleId: role.id, requestId,
+          createdAt: wave === "a" ? dispatchedAt : new Date().toISOString(), requirementsRevision: 1,
+          hardCriteria: [], candidateKeys: [], maxPeople: 1,
+        },
+      });
+    const finish = (wave: string) => finishWorkEstimate(prisma, spaceId, ref(wave));
+    const save = (wave: string) => prisma.recruitingCandidate.create({
+      data: {
+        roleId: role.id, creditedRequestId: asked.id, candidateKey: `person-${wave}`,
+        assessments: { create: {
+          requirementsRevision: 1, summary: "",
+          exaEvidence: { runId: ref(wave), sourceEffectId: `receipt-${wave}`,
+            sourceUrls: [`https://example.test/${wave}`], hardCriteria: [] },
+        } },
+      },
+    });
+    const reconcile = (db = prisma, batchSize = 50) => reconcileLongSearchEmails({
+      prisma: db, email, webOrigin: "https://app.example.test",
+      now: new Date(Date.now() + 6 * MINUTE), batchSize,
+    });
+    const sent = () => email.sent.filter((mail) => mail.text.includes(`/app/g/${thread.groupId}`));
+    const running = async () => (await runningSearchEstimates(prisma, new Date(), 100))
+      .filter((row) => row.threadId === thread.id).map((row) => row.agentRunId).sort();
+    await start("a");
+    const first = await chooseLongSearch(prisma, owner, thread.id, { choice: "email", remember: false });
+    expect(first?.longSearch).toBe("email");
+    return { thread, role, actor, scope, ref, start, finish, save, reconcile, sent, running, dispatchedAt };
+  }
+
+  it("pages past a blocked request without announcing its target was met", async () => {
+    const blocked = await searchWaves(2);
+    await blocked.finish("a");
+    await prisma.recruitingSearchRequest.updateMany({
+      where: { roleId: blocked.role.id }, data: { providerRefusal: "Insufficient balance" },
+    });
+    const done = await searchWaves();
+    await done.save("a");
+    await done.finish("a");
+    await done.reconcile(prisma, 1);
+    expect.soft(done.sent()).toHaveLength(1);
+    await blocked.reconcile();
+    expect(blocked.sent()).toHaveLength(0);
+  });
+
+  it("waits for the whole request when its first wave fills only one of two places", async () => {
+    const { thread, actor, scope, ref, start, finish, save, reconcile, sent, running } = await searchWaves(2);
+    await save("a");
+    await finish("a");
+    expect(await roleRequestProgress(prisma, scope)).toMatchObject({ target: 2, remaining: 1 });
+    await reconcile();
+    expect.soft(sent()).toHaveLength(0);
+    await start("b");
+    expect.soft((await workEstimateForRecruiter(prisma, actor, thread.id))?.longSearch).toBe("email");
+    expect.soft(await running()).toEqual([ref("b")]);
+    await save("b");
+    await finish("b");
+    expect(await roleRequestProgress(prisma, scope)).toMatchObject({ remaining: 0 });
+    await Promise.all([reconcile(), reconcile()]);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("keeps parallel waves observable and emails only after the last one finishes", async () => {
+    const { ref, start, finish, save, running, reconcile, sent } = await searchWaves();
+    await Promise.all([start("b"), start("c")]);
+    expect.soft(await running()).toEqual([ref("a"), ref("b"), ref("c")]);
+    await save("b");
+    await Promise.all([finish("b"), finish("c")]);
+    await reconcile();
+    expect.soft(await running()).toEqual([ref("a")]);
+    expect.soft(sent()).toHaveLength(0);
+    await finish("a");
+    await Promise.all([reconcile(), reconcile()]);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("rechecks a finished wave if another starts between the mail scan and claim", async () => {
+    const { role, ref, start, finish, save, running, reconcile, sent } = await searchWaves();
+    await save("a");
+    await finish("a");
+    const scanning = prisma.$extends({
+      query: { recruitingCandidate: {
+        async count({ args, query }) {
+          if (args.where?.roleId === role.id) await start("b");
+          return query(args);
+        },
+      } },
+    });
+    await reconcile(scanning as unknown as PrismaClient);
+    expect(await running()).toEqual([ref("b")]);
+    expect.soft(sent()).toHaveLength(0);
+    await finish("b");
+    await reconcile();
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("keeps the choice across a chat reply but gives a new request its own choice", async () => {
+    const { thread, actor, scope, start, finish, dispatchedAt } = await searchWaves();
+    expect.soft((await workEstimateForRecruiter(prisma, actor, thread.id))?.startedAt).toBe(dispatchedAt);
+    const reply = (seq: number, text: string) => prisma.message.create({
+      data: { threadId: thread.id, seq, role: "user", blocks: [{ kind: "text", text }] },
+    });
+    await reply(1, "How many have you found so far?");
+    await finish("a");
+    await start("b");
+    expect.soft(await workEstimateForRecruiter(prisma, actor, thread.id)).toMatchObject({
+      startedAt: dispatchedAt, longSearch: "email",
+    });
+    const next = await reply(2, "Find another 40 people.");
+    await finish("b");
+    await prisma.$transaction((tx) => setRoleSearchTarget(tx, scope, next, { asked: 40 }));
+    await start("c", next.id);
+    expect((await workEstimateForRecruiter(prisma, actor, thread.id))?.longSearch).toBe("wait");
+  });
+
+  it("does not email one role's results under another role after a rebind", async () => {
+    const { thread, actor, finish, save, reconcile, sent } = await searchWaves();
+    await save("a");
+    await finish("a");
+    const other = await roleConversation("Another role");
+    await bindRecruitingRole(prisma, actor, { threadId: thread.id, roleId: other.role.id });
+    await reconcile();
+    expect(sent()).toHaveLength(0);
   });
 });

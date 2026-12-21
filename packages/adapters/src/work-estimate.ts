@@ -7,7 +7,7 @@ import {
   workCountdownsElapsed,
 } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
-import type { PrismaClient } from "@rakazo/db";
+import { Prisma, type PrismaClient } from "@rakazo/db";
 
 /**
  * A big search or contact lookup gets a countdown the recruiter sees (Workloop's wait clock).
@@ -29,6 +29,7 @@ type Request = {
   estimateMs: number | null;
   /** A search's role and how many people its Results held when the search started. */
   roleId?: string;
+  requestId?: string;
   saved?: number;
   /** When the countdown started, for a search that continues an earlier one. */
   since?: string;
@@ -45,72 +46,69 @@ const key = (ref: string) => `${WORK_ESTIMATE_KIND}:${ref}`;
 export async function startWorkEstimate(
   prisma: PrismaClient,
   run: Turn,
-  work: { ref: string; kind: WorkEstimateKind; people: number },
+  work: { ref: string; kind: WorkEstimateKind; people: number; binding?: ExaRunBinding },
 ): Promise<WorkEstimate | null> {
-  const existing = await prisma.externalEffect.findUnique({
-    where: { idempotencyKey: key(work.ref) },
-    select: { id: true },
-  });
-  if (existing) return null;
-  const saved =
-    work.kind === "search" ? await savedSoFar(prisma, run.threadId).catch(() => ({})) : {};
-  const earlier = await sameAsk(prisma, run, saved, work.people).catch(() => null);
-  const request: Request = earlier?.request ?? {
-    threadId: run.threadId,
-    kind: work.kind,
-    people: work.people,
-    estimateMs: estimateWorkMs(work.kind, work.people),
-    ...saved,
-  };
-  const create = prisma.externalEffect.create({
-    data: {
-      spaceId: run.spaceId,
-      runId: run.id,
-      kind: WORK_ESTIMATE_KIND,
-      idempotencyKey: key(work.ref),
-      status: "running",
-      request,
-      ...(earlier ? { result: { reported: earlier.reported } } : {}),
-    },
-    select: { createdAt: true },
-  });
-  if (earlier) {
-    // Advancing the same countdown is one write. If the new wave cannot start the old one
-    // remains open, and an intermediate result never looks like a finished search.
-    await prisma.$transaction([
-      prisma.externalEffect.update({
-        where: { id: earlier.id, status: { in: ["running", "done"] } },
-        data: { status: "continued" },
-        select: { id: true },
-      }),
-      create,
-    ]).catch(() => null);
+  // A poll normally observes a run we have already registered.
+  if (await prisma.externalEffect.findUnique({ where: { idempotencyKey: key(work.ref) }, select: { id: true } }))
     return null;
-  }
-  const row = await create.catch(() => null);
-  if (!row) return null;
-  return {
-    kind: request.kind,
-    people: request.people,
-    estimateMs: request.estimateMs,
-    startedAt: row.createdAt.toISOString(),
-  };
+  const saved = work.kind === "search" ? await savedSoFar(prisma, run.threadId) : {};
+  const binding = work.binding;
+  if (binding && binding.roleId !== saved.roleId) return null;
+  const requestId = binding && !binding.candidateKeys.length ? binding.requestId ?? undefined : undefined;
+  return prisma.$transaction(async (tx) => {
+    // Start, choose and claim serialize on the same thread. Concurrent provider runs
+    // keep their own running rows so every one can still be followed or cancelled.
+    if (work.kind === "search") await lockSearchEstimate(tx, run);
+    const earlier = binding?.candidateKeys.length ? null :
+      await sameAsk(tx, run, saved, work.people, requestId);
+    const request: Request = earlier ?? {
+      threadId: run.threadId,
+      kind: work.kind,
+      people: work.people,
+      estimateMs: estimateWorkMs(work.kind, work.people),
+      ...saved,
+      ...(requestId ? { requestId } : {}),
+      ...(binding ? { since: binding.createdAt } : {}),
+    };
+    const row = await tx.externalEffect.create({
+      data: {
+        spaceId: run.spaceId,
+        runId: run.id,
+        kind: WORK_ESTIMATE_KIND,
+        idempotencyKey: key(work.ref),
+        status: "running",
+        request,
+      },
+      select: { createdAt: true },
+    });
+    if (earlier) return null;
+    return {
+      kind: request.kind,
+      people: request.people,
+      estimateMs: request.estimateMs,
+      startedAt: request.since ?? row.createdAt.toISOString(),
+    };
+  }).catch(() => null);
+}
+
+export async function lockSearchEstimate(tx: Prisma.TransactionClient, scope: { threadId: string; spaceId: string }) {
+  await tx.$queryRaw`SELECT id FROM threads WHERE id=${scope.threadId} AND "spaceId"=${scope.spaceId} FOR UPDATE`;
 }
 
 /**
- * The countdown of an earlier search for the same ask in this conversation: a new wave toward
- * the same Results target, with no new message from the recruiter since, continues it instead
- * of starting over; the earlier one stops counting so each run-out countdown is reported once.
+ * Bound searches keep their request across chat replies. For a search without a request,
+ * only another wave within the same Results target and recruiter turn shares the clock.
  */
 async function sameAsk(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   run: Turn,
   saved: { roleId?: string; saved?: number },
   people: number,
-): Promise<{ id: string; request: Request; reported: number } | null> {
+  requestId?: string,
+): Promise<Request | null> {
   if (!saved.roleId || saved.saved === undefined) return null;
-  // A new message from the recruiter is a new ask with its own countdown.
-  const asked = await prisma.message.findFirst({
+  // A chat reply can arrive between waves of the same bound discovery.
+  const asked = requestId ? null : await prisma.message.findFirst({
     where: { threadId: run.threadId, role: "user" },
     orderBy: { createdAt: "desc" },
     select: { createdAt: true },
@@ -121,7 +119,7 @@ async function sameAsk(
       kind: WORK_ESTIMATE_KIND,
       spaceId: run.spaceId,
       status: { in: ["running", "done"] },
-      createdAt: { gte: new Date(since) },
+      ...(requestId ? { request: { path: ["requestId"], equals: requestId } } : { createdAt: { gte: new Date(since) } }),
       run: { threadId: run.threadId },
     },
     orderBy: { createdAt: "desc" },
@@ -131,16 +129,12 @@ async function sameAsk(
   for (const row of rows) {
     const request = row.request as Partial<Request> | null;
     if (request?.kind !== "search" || request.roleId !== saved.roleId) continue;
-    if (typeof request.saved !== "number") continue;
+    if (request.requestId !== requestId || typeof request.saved !== "number") continue;
     // Still short of the earlier target, and this wave stays within it.
     const target = request.saved + (Number(request.people) || 0);
-    if (saved.saved >= target || saved.saved + people > target) continue;
+    if (!requestId && saved.saved + people > target) continue;
     const open = openEstimate(row);
-    return {
-      id: row.id,
-      request: { ...(request as Request), since: open?.startedAt, firstId: open?.firstId },
-      reported: open?.reported ?? 0,
-    };
+    return { ...(request as Request), since: open?.startedAt, firstId: open?.firstId };
   }
   return null;
 }
@@ -223,15 +217,16 @@ async function savedSoFar(prisma: PrismaClient, threadId: string) {
  * A search whose Results already hold the people asked for is done, even when the provider is
  * still working: the recruiter got what they asked for and the countdown ends.
  */
-async function reachedTarget(prisma: PrismaClient, row: { request: unknown }) {
+async function reachedTarget(prisma: Prisma.TransactionClient, row: { request: unknown }) {
   const request = row.request as Partial<Request> | null;
-  if (request?.kind !== "search" || !request.roleId || typeof request.saved !== "number")
+  // A bound wave can be smaller than the full request. Its provider reports completion.
+  if (request?.kind !== "search" || request.requestId || !request.roleId || typeof request.saved !== "number")
     return false;
   const target = request.saved + (Number(request.people) || 0);
   return (await prisma.recruitingCandidate.count({ where: { roleId: request.roleId } })) >= target;
 }
 
-async function finishReached(prisma: PrismaClient, row: { id: string; request: unknown }) {
+async function finishReached(prisma: Prisma.TransactionClient, row: { id: string; request: unknown }) {
   if (!(await reachedTarget(prisma, row).catch(() => false))) return false;
   await prisma.externalEffect.updateMany({
     where: { id: row.id, status: "running" },
@@ -303,7 +298,7 @@ export async function currentWorkEstimate(
 }
 
 export async function currentOpenEstimate(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   thread: { spaceId: string; threadId: string },
   now: number,
 ): Promise<Open | null> {
@@ -357,7 +352,7 @@ export async function waitWithCountdown<T extends { timedOut: boolean }>(
   if (!result.timedOut || !capped) return result;
   const due = countdownReportDue(open, clock());
   if (!due) return result;
-  await markCountdownReported(prisma, open.id, due).catch(() => undefined);
+  if (!(await markCountdownReported(prisma, open, due).catch(() => false))) return result;
   const more = minutes(open.estimateMs);
   return {
     ...result,
@@ -371,12 +366,29 @@ export function countdownReportDue(estimate: Open, now = Date.now()): number | n
   return elapsed > estimate.reported ? elapsed : null;
 }
 
-/** Each run-out countdown is reported once. */
-export async function markCountdownReported(prisma: PrismaClient, id: string, elapsed: number) {
-  await prisma.externalEffect.updateMany({
-    where: { id, status: "running" },
+/** Parallel runs and the agent's own wait claim the same clock on the first wave.
+ * Background polling reports only the original deadline. */
+export async function markCountdownReported(
+  prisma: Prisma.TransactionClient,
+  { id, firstId }: Pick<Open, "id" | "firstId">,
+  elapsed: number,
+  originalOnly = false,
+) {
+  if (id !== firstId && !(await prisma.externalEffect.findFirst({
+    where: { id, status: "running" }, select: { id: true },
+  }))) return false;
+  const { count } = await prisma.externalEffect.updateMany({
+    where: {
+      id: firstId,
+      status: id === firstId ? "running" : { in: ["running", "done"] },
+      OR: [
+        { result: { equals: Prisma.DbNull } },
+        { result: { path: ["reported"], lt: originalOnly ? 1 : elapsed } },
+      ],
+    },
     data: { result: { reported: elapsed } },
   });
+  return count > 0;
 }
 
 export function minutes(ms: number): number {
@@ -418,6 +430,7 @@ export async function workEstimateAfterAgentRun(
     const started = await startWorkEstimate(prisma, run, {
       ref: id,
       kind: "search",
+      binding: binding?.runId === id ? binding : undefined,
       // A re-check of named people carries no list size: its size is the people named (a re-check
       // of two people showed "Finding about 100 people", production review 12-14).
       people:
@@ -440,7 +453,7 @@ export async function contactLookupCountdownNote(
   const estimate = await readWorkEstimate(prisma, run.spaceId, `emails:${run.id}`);
   const due = estimate?.estimateMs ? countdownReportDue(estimate, now) : null;
   if (!estimate?.estimateMs || !due) return null;
-  await markCountdownReported(prisma, estimate.id, due);
+  if (!(await markCountdownReported(prisma, estimate, due))) return null;
   return `The estimated ${minutes(estimate.estimateMs)} minutes for this lookup are up and the recruiter's countdown started over; the lookup is still going.`;
 }
 

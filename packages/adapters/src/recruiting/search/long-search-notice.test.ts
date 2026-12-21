@@ -4,6 +4,7 @@ import { reconcileLongSearchEmails } from "./long-search-notice.js";
 it("claims a chosen email only after counting, so a failed count leaves it to the next sweep", async () => {
   const notice = { status: "intended" };
   const prisma = {
+    $transaction: (work: (tx: unknown) => Promise<unknown>) => work(prisma),
     $queryRaw: vi.fn(async () =>
       notice.status === "intended"
         ? [
@@ -20,10 +21,6 @@ it("claims a chosen email only after counting, so a failed count leaves it to th
         : [],
     ),
     externalEffect: {
-      updateMany: vi.fn(async ({ data }: { data: { status: string } }) => {
-        notice.status = data.status;
-        return { count: 1 };
-      }),
       update: vi.fn(async ({ data }: { data: { status: string } }) => {
         notice.status = data.status;
         return {};

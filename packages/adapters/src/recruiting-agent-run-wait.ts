@@ -27,6 +27,7 @@ import { mcpObject } from "./recruiting/search/research.js";
 import {
   countdownReportDue,
   finishWorkEstimate,
+  markCountdownReported,
   readWorkEstimate,
   runningSearchEstimates,
   workEstimateCancelled,
@@ -476,7 +477,7 @@ export async function waitForRecruitingAgentRun(
     await again();
     return;
   }
-  let overdue: { id: string; due: number; deadline: string } | undefined;
+  let overdue: { id: string; firstId: string; due: number; deadline: string } | undefined;
   if (!ended) {
     await again();
     if (discovery && deps.readEvents) {
@@ -508,6 +509,7 @@ export async function waitForRecruitingAgentRun(
     if (!due) return readOnTime();
     overdue = {
       id: estimate.id,
+      firstId: estimate.firstId,
       due,
       deadline: new Date(Date.parse(estimate.startedAt) + estimate.estimateMs).toISOString(),
     };
@@ -589,11 +591,7 @@ export async function waitForRecruitingAgentRun(
         })
       )
         return null;
-      const updated = await tx.externalEffect.updateMany({
-        where: { id: overdue.id, status: "running" },
-        data: { result: { reported: overdue.due } },
-      });
-      if (!updated.count) return null;
+      if (!(await markCountdownReported(tx, overdue, overdue.due, true))) return null;
     }
     let fulfilledInResults = false;
     let deliveryText = text;

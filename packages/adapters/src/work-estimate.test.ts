@@ -18,9 +18,10 @@ function store(rows: Array<Record<string, unknown>> = [], saved = 0) {
   }));
   const updateMany = vi.fn(async (_args: unknown) => ({ count: 1 }));
   const prisma = {
-    $transaction: (work: Promise<unknown>[]) => Promise.all(work),
+    $transaction: (work: (tx: unknown) => Promise<unknown>) => work(prisma),
+    $queryRaw: vi.fn(),
+    message: { findFirst: vi.fn(async () => null) },
     externalEffect: {
-      update: vi.fn(async () => ({ id: "e1" })),
       findUnique: vi.fn(async () => null),
       findFirst: vi.fn(async () => rows[0] ?? null),
       findMany: vi.fn(async () => rows),
