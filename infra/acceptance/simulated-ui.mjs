@@ -544,14 +544,18 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       if (current.pathname + current.search !== url) await open(url);
     },
     /** Read both documents, including a draft that disappears on a real navigation. */
-    async readChatAcrossReload() {
+    async readChatAcrossReload(chat = "main") {
       const read = async (label) => {
         const { url, text } = await this.view(20_000);
-        return { url, text, screenshot: await this.shot(label) };
+        // Preserve repetitions. A floating conversation must not prove a restored role transcript.
+        const messageIds = await page.locator("[data-message-id]:visible").evaluateAll(rows =>
+          rows.filter(row => !row.closest("[data-docked-conversation]")).map(row => row.dataset.messageId));
+        return { url, text, messageIds, screenshot: await this.shot(label) };
       };
-      const before = await read("main-before-reload");
+      const before = await read(chat + "-before-reload");
       await page.reload({ waitUntil: "domcontentloaded" });
-      return { before, after: await read("main-after-reload") };
+      lastLoad = null;
+      return { before, after: await read(chat + "-after-reload") };
     },
     /** Opens a page by name: home, an account page, or a page inside one role's chat. */
     async openPage(name, groupId) {

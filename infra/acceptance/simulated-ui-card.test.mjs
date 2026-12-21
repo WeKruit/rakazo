@@ -121,6 +121,27 @@ test("the main chat readback records the actual document after a browser reload"
   } finally { await ui.close(); }
 });
 
+test("a role reload records missing, repeated and docked messages separately from the requested chat", async () => {
+  const out = await mkdtemp(path.join(tmpdir(), "role-chat-readback-"));
+  const ui = await openUi({ origin: "http://127.0.0.1", cookie: "fixture=local", out });
+  try {
+    let reads = 0;
+    await ui.page.route("http://127.0.0.1/app/g/role-a**", route => route.fulfill({
+      contentType: "text/html",
+      body: `<main><p data-message-id="hidden" hidden>Old message</p>
+        ${++reads === 1 ? '<p data-message-id="note">The role has one saved note.</p>' :
+          '<p data-message-id="answer">Saved the requirements.</p>'.repeat(2)}
+        <aside data-docked-conversation><p data-message-id="global">Other chat</p></aside></main>`,
+    }));
+    await ui.openChat("role-a");
+    const { before, after } = await ui.readChatAcrossReload("role-1");
+    assert.deepEqual(before.messageIds, ["note"]);
+    assert.deepEqual(after.messageIds, ["answer", "answer"]);
+    assert.match(after.url, /role-a/);
+    assert.equal(reads, 2);
+  } finally { await ui.close(); }
+});
+
 test("a selected candidate document is readable only at its registered public link", async () => {
   const document = {
     url: "https://resume.example.test/selected-person.txt",

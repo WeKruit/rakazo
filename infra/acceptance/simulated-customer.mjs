@@ -1357,7 +1357,7 @@ async function play(journey, label, owner, mailbox, out) {
   if (journey.freshKruit && journey.account && !credentials.fresh)
     throw new InfraError("A clean main conversation needs a fresh account.");
   // A journey about pages can only be judged by looking at them, so it always uses the browser.
-  const browser = UI || journey.reloadMainChat || journey.mechanisms?.includes("pages");
+  const browser = UI || journey.reloadMainChat || journey.reloadRoleChats || journey.mechanisms?.includes("pages");
   const openRecruiterWindow = () => openUi({
     ...(originals.length && { readCandidateDocument }),
         origin: ORIGIN,
@@ -2051,6 +2051,14 @@ async function play(journey, label, owner, mailbox, out) {
       await ui.openChat(kruit.id);
       mainChatReload = await ui.readChatAcrossReload();
     }
+    const roleChatReloads = [];
+    if (journey.reloadRoleChats) {
+      if (!ui) throw new InfraError("A role chat reload requires the recruiter's browser.");
+      for (const { groupId } of openedRoles) {
+        await ui.openChat(groupId);
+        roleChatReloads.push({ groupId, ...await ui.readChatAcrossReload("role-" + (roleChatReloads.length + 1)) });
+      }
+    }
     const renderedScreens = await captureRecruitingScreens();
     let accountMemoryScreen;
     if (ui && journey.probeAccountMemory && !restored && (!journey.account || credentials.fresh)) {
@@ -2114,6 +2122,7 @@ async function play(journey, label, owner, mailbox, out) {
       ...(recoveryObservation ? { recoveryObservation } : {}),
       ...(accountMemoryScreen ? { accountMemoryScreen } : {}),
       ...(mainChatReload ? { mainChatReload } : {}),
+      ...(journey.reloadRoleChats ? { roleChatReloads } : {}),
       ...(renderedScreens ? { renderedScreens } : {}),
       records: finalRecords,
       finalRecordsAt,
