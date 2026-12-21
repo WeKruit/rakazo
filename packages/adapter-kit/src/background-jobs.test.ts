@@ -7,6 +7,7 @@ import {
   parseBackgroundJob,
   recruitingCandidateProfilesJob,
   recruitingCheckinStartJob,
+  recruitingRecheckRejudgeJob,
 } from "./background-jobs.js";
 import type { BackgroundJobHandlers } from "./types.js";
 
@@ -110,6 +111,30 @@ describe("background job contracts", () => {
         observation: { ...observation, emails: Array.from({ length: 101 }, () => email) },
       }),
     ).toThrow();
+  });
+  it("serializes a re-check batch with its own replacement in one of a few bounded queues", () => {
+    const batch = {
+      threadId: "role-thread",
+      botId: "bot",
+      roleId: "role",
+      requirementsRevision: 3,
+      automatic: true as const,
+      candidateKeys: ["b", "a"],
+    };
+    // A running job's replacement is a new Graphile row; only a shared named queue keeps the
+    // second paid read from starting beside the first.
+    const first = recruitingRecheckRejudgeJob({ ...batch, runId: "op-1" });
+    const again = recruitingRecheckRejudgeJob({ ...batch, runId: "op-2", candidateKeys: ["a", "b"] });
+    expect(again.replaceKey).toBe(first.replaceKey);
+    expect(first.queue).toMatch(/^recruiting_recheck:\d+$/);
+    expect(again.queue).toBe(first.queue);
+    const queues = new Set(
+      Array.from({ length: 50 }, (_, index) =>
+        recruitingRecheckRejudgeJob({ ...batch, runId: "op", candidateKeys: [`person-${index}`] }).queue,
+      ),
+    );
+    expect(queues.size).toBeGreaterThan(4);
+    for (const bucket of queues) expect(Number(bucket?.split(":")[1])).toBeLessThan(256);
   });
   it("queues only a candidate page reference and preserves an existing in-flight projection", async () => {
     const job = recruitingCandidateProfilesJob("page-effect-1");

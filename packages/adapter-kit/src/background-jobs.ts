@@ -382,16 +382,24 @@ export function recruitingSuppliedPeopleJob(
   };
 }
 
-/** One re-read per re-check request: role, requirements version, asking call and set of people. */
+/**
+ * One re-read per re-check request: role, requirements version, asking call and set of people.
+ * A request for a batch that is already running replaces it with a new row, so the batch's key
+ * also picks one of the re-check queues, and the new row waits for the running one there.
+ */
 export function recruitingRecheckRejudgeJob(
   payload: BackgroundJobPayloads["recruiting_recheck.rejudge"],
 ): BackgroundJob {
   const people = [...payload.candidateKeys].sort().join(",");
+  const replaceKey = `recruiting_recheck.rejudge:${payload.roleId}:${payload.requirementsRevision}:${payload.preferencesOnly ? "preferences:" : ""}${createHash("sha256").update(`${payload.invocationId ?? ""}|${people}`).digest("hex").slice(0, 32)}`;
+  // One byte bounds the queue count while allowing unrelated batches to use the full worker pool.
+  const slot = createHash("sha256").update(replaceKey).digest()[0]!;
   return {
     name: "recruiting_recheck.rejudge",
     payload,
-    replaceKey: `recruiting_recheck.rejudge:${payload.roleId}:${payload.requirementsRevision}:${payload.preferencesOnly ? "preferences:" : ""}${createHash("sha256").update(`${payload.invocationId ?? ""}|${people}`).digest("hex").slice(0, 32)}`,
+    replaceKey,
     keepExisting: true,
+    queue: `recruiting_recheck:${slot}`,
   };
 }
 
