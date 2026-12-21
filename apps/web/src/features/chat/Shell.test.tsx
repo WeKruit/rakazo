@@ -2839,34 +2839,14 @@ it("opens a saved candidate subset from the conversation message on reload", asy
   expect(allResults?.getAttribute("href")).toBe("/app/g/group-1?view=results");
 });
 
-it("opens role chat when it first fits beside the page, respecting a later manual collapse", async () => {
+it.each([390, 940])("keeps a pending role approval while resizing the inbox from %i and respects manual collapse", async (width) => {
   const previousWidth = window.innerWidth;
   const resize = (value: number) => act(() => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value });
     window.dispatchEvent(new Event("resize"));
   });
   try {
-    await resize(940);
-    const view = await renderFeedbackShell("group", undefined, {
-      isDeploymentOwner: false, openFeedback: false, initialPath: "/app/g/group-1?view=inbox",
-    });
-    const chat = container!.querySelector<HTMLElement>('section[aria-label="Role conversation"]')!;
-    expect(chat.hidden).toBe(true);
-    await resize(941);
-    expect(chat.hidden).toBe(false);
-    await view.click("Collapse role chat");
-    await resize(940);
-    await resize(941);
-    expect(chat.hidden).toBe(true);
-  } finally {
-    await resize(previousWidth);
-  }
-});
-
-it("opens the requested mobile role inbox with its pending approval available in chat", async () => {
-  const previousWidth = window.innerWidth;
-  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
-  try {
+    await resize(width);
     setToolActivityPreference("off");
     const view = await renderFeedbackShell("group", undefined, {
       isDeploymentOwner: false, openFeedback: false, initialPath: "/app/g/group-1?view=inbox",
@@ -2875,14 +2855,20 @@ it("opens the requested mobile role inbox with its pending approval available in
     expect(container!.querySelector('[data-message-id="pending-main"]')).not.toBeNull();
     expect(chat.hidden).toBe(true);
     expect(container!.querySelector("main")?.classList.contains("hire-role-chat-open")).toBe(false);
+    await resize(941);
+    expect(chat.hidden).toBe(false);
+    await resize(width);
+    expect(chat.hidden).toBe(true);
     await view.openRoleChat();
     expect(chat.hidden).toBe(false);
     expect(chat.querySelector('[data-message-id="pending-main"]')).not.toBeNull();
     await view.click("Collapse role chat");
     expect(chat.hidden).toBe(true);
+    await resize(941);
+    expect(chat.hidden).toBe(true);
     expect(shellApi.answer).not.toHaveBeenCalled();
   } finally {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: previousWidth });
+    await resize(previousWidth);
   }
 });
 
