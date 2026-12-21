@@ -9,7 +9,6 @@ import { recruitingCandidateProfilesJob } from "@rakazo/adapter-kit";
 import { quickSearchResult } from "./recruiting/search/quick-search.js";
 import type {
   Actor,
-  MessageBlock,
   RecruitingClientCompany,
   RecruitingResearchToolInput,
   RecruitingRoleClientInput,
@@ -128,74 +127,6 @@ function repairSourceRef(
     ...(url && /^https?:\/\//.test(url) ? { url } : {}),
     ...(quote ? { quote } : {}),
   };
-}
-
-/** The person's current message as a role citation, used when a criterion arrives uncited. */
-function currentMessageSourceRef(
-  message:
-    | {
-        id: string;
-        role: string;
-        botId: string | null;
-        blocks: readonly MessageBlock[];
-      }
-    | null
-    | undefined,
-) {
-  if (message?.role !== "user" || message.botId !== null) return undefined;
-  const blockIndex = message.blocks.findIndex(
-    (block) => block.kind === "text" && block.text.trim().length > 0,
-  );
-  const block = message.blocks[blockIndex];
-  if (block?.kind !== "text") return undefined;
-  return {
-    id: "current-message-source",
-    kind: "original_material",
-    anchor: {
-      kind: "message",
-      messageId: message.id,
-      locator: `blocks[${blockIndex}].text`,
-    },
-    readState: "read",
-    readAt: new Date().toISOString(),
-    quote: block.text.trim(),
-  };
-}
-
-/**
- * The citation the runtime records for a message citation: the run's own message (the newest
- * person's message it took in). The model is not shown message ids.
- */
-export async function runMessageCitation(
-  prisma: PrismaClient,
-  sourceMessageId: string | null,
-  turnMessage?: Parameters<typeof currentMessageSourceRef>[0],
-): Promise<ReturnType<typeof currentMessageSourceRef>> {
-  const load = (id: string) =>
-    prisma.message.findUnique({
-      where: { id },
-      select: { id: true, role: true, botId: true, blocks: true, runId: true },
-    });
-  let source = turnMessage && turnMessage.id === sourceMessageId
-    ? turnMessage
-    : sourceMessageId ? await load(sourceMessageId) : null;
-  // Work handed over by Kruit: the recruiter's own message is the one the handing-over run took in.
-  const handed = (source?.blocks as MessageBlock[] | undefined)?.find(
-    (block) => block.kind === "bot_message_received",
-  );
-  if (handed?.kind === "bot_message_received" && handed.returnToMessageId) {
-    const outbound = await load(handed.returnToMessageId);
-    const run = outbound?.runId
-      ? await prisma.run.findUnique({
-          where: { id: outbound.runId },
-          select: { sourceMessageId: true },
-        })
-      : null;
-    source = run?.sourceMessageId ? await load(run.sourceMessageId) : null;
-  }
-  return currentMessageSourceRef(
-    source ? { ...source, blocks: source.blocks as MessageBlock[] } : turnMessage,
-  );
 }
 
 export function repairSourceRefs(

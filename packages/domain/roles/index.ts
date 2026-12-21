@@ -21,5 +21,6 @@ export * from "./recruiting-test-roles.js";
 export * from "./recruiting-today.js";
 export * from "./recruiting-workspaces.js";
 export * from "./recruiting.js";
+export { fillRecruitingRoleArgs, runMessageCitation } from "./recruiting-role-fill.js";
 export * from "./role-links.js";
 export * from "./role-report.js";

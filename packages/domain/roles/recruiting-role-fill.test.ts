@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fillRecruitingRoleArgs } from "./recruiting.js";
+import { fillRecruitingRoleArgs } from "./recruiting-role-fill.js";
 
 const actor = { spaceId: "space-1", userId: "user-1", email: "", isDeploymentOwner: false };
 const hash = "a".repeat(64);

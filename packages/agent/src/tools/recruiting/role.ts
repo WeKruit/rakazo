@@ -1,13 +1,12 @@
 import { missingCompanyInfoJob } from "@rakazo/adapter-kit";
 import { agentRequestProgress } from "@rakazo/contracts";
 import type { JsonValue } from "@rakazo/contracts";
-import { fillRecruitingRoleArgs } from "@rakazo/domain/roles";
+import { fillRecruitingRoleArgs, runMessageCitation } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import {
   executeRecruitingRoleTool,
   normalizeRecruitingRoleArgs,
   repairedRoleSave,
-  runMessageCitation,
 } from "@rakazo/adapters/modules/recruiting-tools";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
 import { asRequest, recruitingToolText } from "./definition.js";
