@@ -318,6 +318,56 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(await noticesNow()).toBe(before + 1);
     await runBatch("linkedin:/in/bo");
     expect(await noticesNow()).toBe(before + 2);
+
+    // An approved, still-open request needs one continuation together with the saved findings.
+    await prisma.recruitingCalibrationRound.create({
+      data: { roleId, round: 1, ownerBotId: botId, effectId: crypto.randomUUID(),
+        candidateKeys: request.candidateKeys, approvedAt: new Date() },
+    });
+    await prisma.recruitingSearchRequest.updateMany({ where: { roleId }, data: { target: 20 } });
+    const criteriaNow = [hard("k8s", "Kubernetes in production"), hard("rust", "Production Rust")];
+    await recruiting.reviseRecruitingRole(prisma, actor, {
+      roleId, expectedRevision: changed.revision + 1, title: "SRE", sourceRefs: [ref],
+      preferences: [], definitionQuestions: [], criteria: criteriaNow,
+    });
+    const latest = await recruiting.roleSearchRequirementsSnapshot(prisma, scope);
+    const automaticBatch = (key: string, preferencesOnly?: true) => rejudgeSavedPeople(
+      { ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } },
+      { ...request, automatic: true, preferencesOnly, requirementsRevision: latest.revision, candidateKeys: [key] },
+    );
+    const openBefore = await noticesNow();
+    wakeSessions.mockClear();
+    await automaticBatch("linkedin:/in/ada");
+    expect(await noticesNow()).toBe(openBefore);
+    await Promise.all(request.candidateKeys.map((key) => automaticBatch(key)));
+    await Promise.all(request.candidateKeys.map((key) => automaticBatch(key)));
+    expect(await noticesNow()).toBe(openBefore + 1);
+    expect(wakeSessions).toHaveBeenCalledTimes(1);
+    const completion = await prisma.sessionInput.findFirstOrThrow({
+      where: { session: { threadId: thread.id } }, orderBy: { seq: "desc" },
+    });
+    expect(completion.payload).toMatchObject({
+      recruitingRequestId: message.id, text: expect.stringContaining("authorized sourcing"),
+    });
+    expect(await recruiting.roleRequestProgress(prisma, scope)).toMatchObject({ target: 20, remaining: 18 });
+
+    // A preference edit can share the hard revision and run. It cannot reopen a met target.
+    await prisma.recruitingSearchRequest.updateMany({ where: { roleId }, data: { target: 2 } });
+    await recruiting.reviseRecruitingRole(prisma, actor, {
+      roleId, expectedRevision: changed.revision + 2, title: "SRE", sourceRefs: [ref],
+      preferences: ["Prefer observability experience"], definitionQuestions: [], criteria: criteriaNow,
+    });
+    const preferenceBefore = await noticesNow();
+    wakeSessions.mockClear();
+    await Promise.all(request.candidateKeys.map((key) => automaticBatch(key, true)));
+    await automaticBatch("linkedin:/in/bo", true);
+    expect(await noticesNow()).toBe(preferenceBefore + 1);
+    expect(wakeSessions).toHaveBeenCalledTimes(1);
+    const preference = await prisma.sessionInput.findFirstOrThrow({
+      where: { session: { threadId: thread.id } }, orderBy: { seq: "desc" },
+    });
+    expect(preference.payload).toMatchObject({ text: expect.not.stringContaining("authorized sourcing") });
+    expect(await recruiting.roleRequestProgress(prisma, scope)).toMatchObject({ target: 2, remaining: 0 });
   });
 
   it("offers people already in our pool (any account's) to a new role first, reuses only those who really fit, and pays only for the rest", async () => {

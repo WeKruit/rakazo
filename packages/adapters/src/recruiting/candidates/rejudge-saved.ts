@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { BackgroundJobPayloads } from "@rakazo/adapter-kit";
 import type { Actor, ExaRunBinding, RecruitingSavedProfile, RunTrigger } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { continueRoleDiscovery, rolePreferredCriteria, roleRequestFacts, roleSearchRequirementsSnapshot, savePreferenceFindings, shownPeopleMissingPreferences, shownPeopleRecheck } from "@rakazo/domain/search"
+import { openRequestFacts, rolePreferredCriteria, roleRequestFacts, roleSearchRequirementsSnapshot, savePreferenceFindings, shownPeopleMissingPreferences, shownPeopleRecheck } from "@rakazo/domain/search"
 import { listRunToolResults } from "@rakazo/domain/candidates"
 import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
@@ -346,22 +346,26 @@ async function tellRole(
 ): Promise<void> {
   if (!run.botId) return;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
-  const sessions = await deps.prisma.$transaction(async (tx) => {
+  const notice = await deps.prisma.$transaction(async (tx) => {
     const facts = (await roleRequestFacts(tx, scope, [scope.roleId])).get(scope.roleId);
-    if (!facts) return [];
+    if (!facts) return null;
     const requestId = facts.progress.requestId;
-    const receipt = payload.automatic
-      ? `auto:${scope.roleId}:${payload.requirementsRevision}:${payload.runId}`
-      : creationKey;
-    let text: string | undefined;
+    let receipt = creationKey;
+    let text: string;
     if (payload.automatic) {
+      // Preferences can change without a new hard revision, and another turn can finish the same edit.
+      const role = await tx.recruitingRole.findUniqueOrThrow({
+        where: { id: scope.roleId }, select: { currentRevisionId: true },
+      });
+      receipt = `auto:${scope.roleId}:${role.currentRevisionId}`;
       // All batches from the role edit share one receipt. Check the saved findings, not
       // the queue: a later batch may not have been submitted yet.
       const preferred = await rolePreferredCriteria(tx, scope.roleId);
       const pending = await shownPeopleRecheck(tx, scope);
-      if (!pending.notStarted.length && !pending.running.length &&
-        !(await shownPeopleMissingPreferences(tx, scope.roleId, preferred.map((item) => item.id))).length)
-        text = `The automatic checks of saved profiles for this role have finished in Results. Hard checks without a result: ${pending.finishedWithoutResult.length}.`;
+      if (pending.notStarted.length || pending.running.length ||
+        (await shownPeopleMissingPreferences(tx, scope.roleId, preferred.map((item) => item.id))).length)
+        return null;
+      text = `The automatic checks of saved profiles for this role have finished in Results. Hard checks without a result: ${pending.finishedWithoutResult.length}.`;
     } else {
       // Facts only, the same ones a finished search re-check delivers (recruiting-agent-run-wait.ts).
       text = `The re-check of ${candidateKeys.length} people under the role's current hard requirements finished: the judge re-read the full profile the search had returned for each. Re-checked people, as saved in Results: ${JSON.stringify(
@@ -372,16 +376,14 @@ async function tellRole(
         })),
       )}. ${recruitingCompletionMessage(undefined, requestId ? await recruiterRequestText(tx, run.threadId, requestId) : "")}`;
     }
-    const notice = text === undefined ? null : await submitConversationWakeOnce(tx, key, {
+    // The saved facts and any remaining authorized work belong to the same turn.
+    const open = requestId ? await openRequestFacts(tx, scope, requestId) : null;
+    if (open) text += "\n" + open.text;
+    return submitConversationWakeOnce(tx, key, {
       kind: "followUp",
       trigger: "recruiting_research" satisfies RunTrigger,
       payload: { text, internal: true, wakeKey: `recruiting-rejudge:${receipt}`, ...(requestId ? { recruitingRequestId: requestId } : {}) },
     });
-    // An open search still continues independently of the completion notice.
-    const continued = requestId && !payload.preferencesOnly
-      ? await continueRoleDiscovery(tx, { ...key, roleId: scope.roleId }, `rechecked:${creationKey}`, requestId)
-      : null;
-    return [notice?.sessionId, continued].filter((id): id is string => Boolean(id));
   });
-  if (sessions.length) await deps.events.wakeSessions([...new Set(sessions)]);
+  if (notice) await deps.events.wakeSessions([notice.sessionId]);
 }
