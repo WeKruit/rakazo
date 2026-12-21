@@ -1,7 +1,7 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { mailboxOrderJob } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { FREE_ADDRESS_PACK, requestFreeAddress } from "./mailbox-orders.js";
+import { FREE_ADDRESS_PACK, openingAddressStates, requestFreeAddress } from "./mailbox-orders.js";
 
 /**
  * An account that holds no sending address after the ready pool gave it none gets a new address
@@ -25,7 +25,7 @@ export async function queueOpeningAddresses(
   jobs: Pick<JobPublisher, "enqueue">,
 ): Promise<number> {
   const opening = await prisma.accountMailboxOrder.findMany({
-    where: { pack: FREE_ADDRESS_PACK, status: { in: ["pending", "ordering", "ordered"] } },
+    where: { pack: FREE_ADDRESS_PACK, status: { in: openingAddressStates } },
     select: { userId: true },
   });
   await Promise.all(opening.map(({ userId }) => jobs.enqueue(mailboxOrderJob(userId, new Date()))));

@@ -12,6 +12,8 @@ import type { ThreadEvents } from "@rakazo/domain/conversations";
 import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { recruitingGlobalGroupId } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
+import { mailboxPoll } from "./instantly-senders.js";
+import { freeOrderFor, openingAddressStates } from "./mailbox-orders.js";
 import { memberOf } from "./recruiting-agent-run-wait.js";
 
 /**
@@ -31,9 +33,6 @@ export function sendingMailboxActivePrompt(email: string): string {
   // Facts only, like a background-task notification: what to do with it is the skill's.
   return `The sending address ${email} is now active: email can be sent from it. Nobody asked for this message: it is a notice about this account's mailbox.`;
 }
-
-// A background read borrows the latest run for authorization only. Its origin could be unrelated.
-const mailboxPoll = Symbol("mailboxPoll");
 
 function pendingMailboxes(result: object) {
   const { senders, pending } = result as { senders?: unknown; pending?: unknown };
@@ -101,32 +100,41 @@ async function delegationOrigin(
       messageIds: { has: source.id },
       parentThread: owner,
     },
-    select: { parentThreadId: true, parentBotId: true },
+    select: { parentThreadId: true, parentBotId: true, status: true },
   });
+  if (job?.status === "stopped" || job?.status === "failed") return null;
   if (job) return { originThreadId: job.parentThreadId, originBotId: job.parentBotId };
 }
 
-/** Both the refused send's address and the sender tool's result use the same run binding. */
+/** An empty pool has no sender yet. Only an actual account order can arm that wait. */
 export async function armSendingMailboxWait(
   deps: { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueue"> },
   context: Pick<AdapterContext, "spaceId" | "userId" | "botId" | "runId">,
   serverId: string,
-  sender: string | object,
+  sender?: string | object,
   now = Date.now(),
 ): Promise<void> {
   if (!context.runId || !context.botId || mailboxPoll in context) return;
   try {
-    const addresses = typeof sender === "string" ? [sender] : pendingMailboxes(sender);
-    if (!addresses.length) return;
+    const targets: ({ email: string } | { freeOrder: NonNullable<Payload["freeOrder"]> })[] = [];
+    if (sender !== undefined) {
+      const addresses = typeof sender === "string" ? [sender] : pendingMailboxes(sender);
+      if (!addresses.length) return;
+      for (const email of addresses) targets.push({ email });
+    }
     const owner = { spaceId: context.spaceId, userId: context.userId };
     const run = await deps.prisma.run.findFirst({
-      where: { id: context.runId, ...owner, botId: context.botId },
+      where: { id: context.runId, ...owner, botId: context.botId, ...runningRequest },
       select: {
         threadId: true,
+        initialRecruitingRoleRevision: { select: { roleId: true } },
+        thread: { select: { activeRecruitingRoleId: true } },
         sourceMessage: { select: { id: true, threadId: true, clientNonce: true } },
       },
     });
     if (!run) return;
+    const roleId = run.thread?.activeRecruitingRoleId ?? null;
+    if (run.initialRecruitingRoleRevision && run.initialRecruitingRoleRevision.roleId !== roleId) return;
     const origin = await delegationOrigin(
       deps.prisma,
       owner,
@@ -134,16 +142,30 @@ export async function armSendingMailboxWait(
       context.botId,
       run.sourceMessage,
     );
-    for (const email of addresses) {
+    if (origin === null) return;
+    if (sender === undefined) {
+      if (!roleId) return;
+      const order = await freeOrderFor(deps.prisma, owner.userId);
+      if (!order || (!openingAddressStates.includes(order.status) && order.status !== "delivered")) return;
+      targets.push({
+        freeOrder: {
+          userId: owner.userId,
+          createdAt: order.createdAt.toISOString(),
+        },
+      });
+    }
+    for (const target of targets) {
       await deps.jobs.enqueue(
         sendingMailboxWaitJob(
           {
             threadId: run.threadId,
+            runId: context.runId,
+            roleId,
+            sourceMessageId: run.sourceMessage?.id ?? null,
             botId: context.botId,
             serverId,
-            email,
+            ...target,
             since: new Date(now).toISOString(),
-            ...(typeof sender !== "string" ? { provisioned: true as const } : {}),
             ...origin,
           },
           new Date(now + SENDING_MAILBOX_POLL_MS),
@@ -161,54 +183,31 @@ export function sendingMailboxUnclearPrompt(email: string): string {
 
 /** The account's sender read, as the agent would call it, on this conversation's mail connection. */
 async function mailboxActive(
-  deps: { prisma: PrismaClient; connector: ConnectorProvider },
+  connector: ConnectorProvider,
+  revision: number,
   thread: { id: string; spaceId: string; userId: string },
   payload: Payload,
+  email: string,
   stillHere: () => Promise<void>,
 ): Promise<boolean | "unclear" | undefined> {
-  const run = await deps.prisma.run.findFirst({
-    where: {
-      threadId: thread.id,
-      botId: payload.botId,
-      spaceId: thread.spaceId,
-      userId: thread.userId,
-    },
-    orderBy: { createdAt: "desc" },
-    select: { id: true },
-  });
-  const mail = await deps.prisma.botMcpServer.findFirst({
-    where: {
-      botId: payload.botId,
-      userId: thread.userId,
-      spaceId: thread.spaceId,
-      server: {
-        id: payload.serverId,
-        userId: thread.userId,
-        spaceId: thread.spaceId,
-        enabled: true,
-      },
-    },
-    include: { server: true },
-  });
-  if (!run || !mail) return undefined;
-  const context: AdapterContext & { [mailboxPoll]: true } = {
-    [mailboxPoll]: true,
+  const context: AdapterContext & { [mailboxPoll]: true | string } = {
+    [mailboxPoll]: payload.freeOrder ? email : true,
     reauthorize: stillHere,
     operationId: randomUUID(),
     traceId: randomUUID(),
     spaceId: thread.spaceId,
     userId: thread.userId,
     botId: payload.botId,
-    runId: run.id,
+    runId: payload.runId,
     signal: AbortSignal.timeout(30_000),
   };
-  for await (const event of deps.connector.execute(
+  for await (const event of connector.execute(
     {
       tool: "native_instantly_ensure_sender",
       route: {
         connectorId: "mcp",
-        resourceId: mail.server.id,
-        resourceRevision: mail.server.revision,
+        resourceId: payload.serverId,
+        resourceRevision: revision,
         toolName: "native_instantly_ensure_sender",
       },
       executionId: randomUUID(),
@@ -221,7 +220,7 @@ async function mailboxActive(
     const result = (event.data as { structuredContent?: { result?: { senders?: unknown } } })
       .structuredContent?.result;
     const senders = Array.isArray(result?.senders) ? result.senders : [];
-    const wanted = payload.email.trim().toLowerCase();
+    const wanted = email.trim().toLowerCase();
     for (const row of senders) {
       if (!row || typeof row !== "object") continue;
       const sender = row as { email?: unknown; usable?: unknown };
@@ -233,6 +232,49 @@ async function mailboxActive(
     return false;
   }
   return undefined;
+}
+
+const runningRequest = { status: { notIn: ["cancelled", "failed"] }, stopKind: null };
+
+async function requestedMailbox(
+  prisma: PrismaClient,
+  thread: { id: string; spaceId: string; userId: string },
+  payload: Payload,
+) {
+  const { botId, roleId, sourceMessageId, freeOrder: request } = payload;
+  const owner = { userId: thread.userId, spaceId: thread.spaceId };
+  const run = await prisma.run.findFirst({
+    where: {
+      id: payload.runId,
+      ...owner,
+      threadId: thread.id,
+      botId,
+      sourceMessageId,
+      ...runningRequest,
+      thread: roleId
+        ? { activeRecruitingRole: { id: roleId, ...owner, archivedAt: null } }
+        : { activeRecruitingRoleId: null },
+    },
+    select: { sourceMessage: { select: { id: true, threadId: true, clientNonce: true } } },
+  });
+  if (!run) return;
+  const origin = await delegationOrigin(prisma, owner, thread.id, botId, run.sourceMessage);
+  if (
+    origin === null ||
+    origin?.originThreadId !== payload.originThreadId ||
+    origin?.originBotId !== payload.originBotId
+  )
+    return;
+  if (!request) return payload.email;
+  if (!roleId || thread.userId !== request.userId) return;
+  const order = await freeOrderFor(prisma, request.userId);
+  if (!order || order.createdAt.toISOString() !== request.createdAt) return;
+  if (openingAddressStates.includes(order.status)) return null;
+  if (order.status !== "delivered" || !order.email) return;
+  const held = await prisma.sendingMailboxAssignment.count({
+    where: { userId: request.userId, email: order.email },
+  });
+  if (held) return order.email;
 }
 
 export async function waitForSendingMailbox(
@@ -258,20 +300,39 @@ export async function waitForSendingMailbox(
   });
   if (!thread || !(await memberOf(deps.prisma, thread, payload.botId)))
     return skipped("not in the conversation");
+  const owner = { userId: thread.userId, spaceId: thread.spaceId };
+  const connection = () => deps.prisma.botMcpServer.findFirst({
+    where: {
+      ...owner,
+      botId: payload.botId,
+      server: { ...owner, id: payload.serverId, enabled: true },
+    },
+    select: { server: { select: { revision: true } } },
+  });
+  const mail = await connection();
+  if (!mail) return skipped("no mail connection");
+  const requeue = () =>
+    deps.jobs.enqueue(sendingMailboxWaitJob(payload, new Date(now + SENDING_MAILBOX_POLL_MS)));
+  const email = await requestedMailbox(deps.prisma, thread, payload);
+  if (email === undefined) return skipped("order or request no longer active");
+  if (email === null) return requeue();
   const stillHere = async () => {
     if (!(await memberOf(deps.prisma, thread, payload.botId)))
       throw new Error("The agent left this conversation.");
   };
   const active = await mailboxActive(
-    { prisma: deps.prisma, connector: deps.connector },
+    deps.connector,
+    mail.server.revision,
     thread,
     payload,
+    email,
     stillHere,
   ).catch((error: unknown) => {
     getLogger().warn("sending_mailbox.wait.read_failed", { ...payload, error: String(error) });
     return "unclear" as const;
   });
-  if (active === undefined) return skipped("no mail connection");
+  if (active === undefined || (await connection())?.server.revision !== mail.server.revision)
+    return skipped("mail connection changed");
   const originId = payload.originThreadId ?? thread.id;
   const originBotId = payload.originBotId ?? payload.botId;
   const origin =
@@ -288,24 +349,22 @@ export async function waitForSendingMailbox(
     !(await memberOf(deps.prisma, origin, originBotId))
   )
     return skipped("origin left the account");
+  if (
+    (originId !== thread.id && !(await memberOf(deps.prisma, thread, payload.botId))) ||
+    (await requestedMailbox(deps.prisma, thread, payload)) !== email
+  )
+    return skipped("order or request changed during read");
+  if (!active || (payload.freeOrder && active === "unclear")) return requeue();
   if (active === "unclear") {
     const sessionId = await wakeMailbox(
       deps,
       origin,
       originBotId,
-      sendingMailboxUnclearPrompt(payload.email),
-      `sending-mailbox:${payload.email.trim().toLowerCase()}:unconfirmed`,
+      sendingMailboxUnclearPrompt(email),
+      `sending-mailbox:${email.trim().toLowerCase()}:unconfirmed`,
     );
-    await deps.jobs.enqueue(
-      sendingMailboxWaitJob(payload, new Date(now + SENDING_MAILBOX_POLL_MS)),
-    );
+    await requeue();
     if (sessionId) await deps.events.wakeSessions([sessionId]);
-    return;
-  }
-  if (!active) {
-    await deps.jobs.enqueue(
-      sendingMailboxWaitJob(payload, new Date(now + SENDING_MAILBOX_POLL_MS)),
-    );
     return;
   }
   // One notice per mailbox and conversation: the session's wake key dedupes it across retries.
@@ -313,8 +372,8 @@ export async function waitForSendingMailbox(
     deps,
     origin,
     originBotId,
-    sendingMailboxActivePrompt(payload.email),
-    `sending-mailbox:${payload.email.trim().toLowerCase()}:active`,
+    sendingMailboxActivePrompt(email),
+    `sending-mailbox:${email.trim().toLowerCase()}:active`,
   );
   if (!sessionId) return skipped("already told");
   getLogger().info("sending_mailbox.wait.woken", { ...payload, sessionId });

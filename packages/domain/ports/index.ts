@@ -38,6 +38,7 @@ export interface AdapterContext {
   reauthorize?: () => Promise<void>;
   /** Native in-process read timing; never a provider argument or recruiter-facing output. */
   recruitingCampaignSourceRevision?: number;
+  onFreeAddressRequest?: () => Promise<void>;
   onRecruitingCampaignRead?: (read: {
     roleId: string;
     campaignId: string;
@@ -751,17 +752,20 @@ export interface BackgroundJobPayloads {
   "recruiting_agent_run.wait": { threadId: string; botId: string; agentRunId: string };
   /** Tell a conversation once when the sending mailbox a send waited on becomes active. */
   "sending_mailbox.wait": {
+    runId: string;
+    roleId: string | null;
+    sourceMessageId: string | null;
     threadId: string;
     botId: string;
     serverId: string;
-    email: string;
     since: string;
     /** The conversation that asked, when it is not the thread that armed the wait. */
     originThreadId?: string;
     originBotId?: string;
-    /** A newly provisioned address, not only one that already existed and was inactive. */
-    provisioned?: true;
-  };
+  } & (
+    | { email: string; freeOrder?: never }
+    | { email?: never; freeOrder: { userId: string; createdAt: string } }
+  );
   /** Tell the originating conversation once when a delayed email lookup is stored. */
   "email_lookup.wait": {
     roleId?: string;

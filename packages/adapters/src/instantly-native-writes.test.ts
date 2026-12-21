@@ -38,6 +38,20 @@ const ORIGINAL = {
   thread_id: "thread-1",
 };
 const context = { spaceId: "s", userId: "u", botId: "b" } as never;
+const ACTIVE_MAILBOX = { email: ORIGINAL.eaccount, status: 1, setup_pending: false };
+
+it("matches reply preview and dispatch when a connected mailbox is still pending", async () => {
+  const rest = vi.fn(async (_method: string, path: string) => path.startsWith("/accounts/")
+    ? { email: ORIGINAL.eaccount, status: 1, setup_pending: true } : ORIGINAL);
+  const invoke = (tool: string, args: object) =>
+    runInstantlyWrite({} as never, rest, context, "server", tool, args);
+  await expect(invoke("native_instantly_get_email", { id: ORIGINAL.id, check_sender: true }))
+    .resolves.toMatchObject({ replySenderCheck: { ready: false, error: "sender_not_ready" } });
+  await expect(invoke("native_instantly_reply_to_email", {
+    reply_to_uuid: ORIGINAL.id, body: { text: "Thanks." },
+  })).rejects.toMatchObject({ code: "sender_not_ready", email: ORIGINAL.eaccount });
+  expect(rest.mock.calls.every(([method]) => method === "GET")).toBe(true);
+});
 
 it.each(["preserved", "flattened", "conflicting-fallback"])(
   "sends approved paragraph HTML and verifies the real rendered receipt: %s",
@@ -59,7 +73,7 @@ it.each(["preserved", "flattened", "conflicting-fallback"])(
     let raw: Record<string, unknown> = {};
     const rest = vi.fn(async (method: string, path: string, payload?: unknown) => {
       if (path === `/emails/${ORIGINAL.id}`) return ORIGINAL;
-      if (path === "/accounts/team%40example.test") return { email: ORIGINAL.eaccount };
+      if (path === "/accounts/team%40example.test") return ACTIVE_MAILBOX;
       if (method !== "POST" || path !== "/emails/reply")
         throw new Error("Unexpected synthetic call");
       expect(payload).toMatchObject({ body: { text: text.replace(/\r\n/g, "\n"), html } });
@@ -118,7 +132,7 @@ describe("native reply_to_email", () => {
   const followUp = (recordedTo: string) =>
     vi.fn(async (method: string, path: string) => {
       if (method === "GET" && path === `/emails/${ORIGINAL.id}`) return OWN;
-      if (method === "GET" && path === "/accounts/team%40example.test") return { email: "team@example.test" };
+      if (method === "GET" && path === "/accounts/team%40example.test") return ACTIVE_MAILBOX;
       if (method === "POST" && path === "/emails/forward") return { id: "sent-2", to_address_email_list: recordedTo };
       throw new Error(`unexpected ${method} ${path}`);
     });
@@ -156,7 +170,7 @@ describe("native reply_to_email", () => {
     const rest = vi.fn(async (method: string, path: string) => {
       if (method === "GET" && path === `/emails/${ORIGINAL.id}`) return ORIGINAL;
       if (method === "GET" && path === "/accounts/team%40example.test")
-        return { email: "team@example.test" };
+        return ACTIVE_MAILBOX;
       if (method === "POST" && path === "/emails/reply") return { id: "sent-1" };
       throw new Error(`unexpected ${method} ${path}`);
     });

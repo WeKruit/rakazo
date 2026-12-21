@@ -678,16 +678,27 @@ export async function recruitingSendReceipts(
         const result = object(row.result);
         const native = object(result?.structuredContent);
         const receipt = object(native?.result);
-        const acknowledged = row.status === "completed" && row.decision === true &&
+        const sent = receipt?.sent;
+        const approved = row.decision === true &&
           row.requestHash === campaignSendCardHash(row.request) &&
           native?.source === "local_native_instantly_rest" && !native.error &&
-          !result?.isError && !result?.error && result?.dispatched !== false &&
+          !result?.isError && result?.dispatched !== false &&
           receipt && !receipt.error && sameEmail(receipt.from, test?.from) &&
           to.length > 0 && to.every((address) => typeof address === "string" && address.trim()) &&
           Array.isArray(receipt.to) && stableJsonValue(receipt.to) === stableJsonValue(to) &&
           emails.length > 0 && emails.every((email) =>
             Number.isInteger(email.step) && typeof email.subject === "string" && email.body !== null) &&
-          Array.isArray(receipt.sent) && stableJsonValue(receipt.sent) === stableJsonValue(emails);
+          Array.isArray(sent);
+        const acknowledged = approved && row.status === "completed" && !result?.error &&
+          stableJsonValue(sent) === stableJsonValue(emails);
+        // Dispatch stops at the first failure. Only the next step can be uncertain.
+        const partition = approved && typeof result?.error === "string" && result.error.trim() &&
+          Array.isArray(receipt.unknown) && Array.isArray(receipt.notSent) &&
+          ((row.status === "failed" && result.uncertain === undefined &&
+            receipt.unknown.length === 0 && receipt.notSent.length > 0) ||
+           (row.status === "uncertain" && result.uncertain === true && receipt.unknown.length === 1)) &&
+          new Set(emails.map((email) => email.step)).size === emails.length &&
+          stableJsonValue([...sent, ...receipt.unknown, ...receipt.notSent]) === stableJsonValue(emails);
         const testStatus = row.decision === false || row.status === "denied" ? "denied"
           : acknowledged ? "provider_acknowledged"
           : row.status === "intended" ? "awaiting_confirmation"
@@ -697,7 +708,10 @@ export async function recruitingSendReceipts(
         return {
           ...card, kind: "test" as const, effectStatus: row.status, testStatus,
           cardDraft: { from: test?.from, to, emails },
-          provider: acknowledged ? { from: receipt.from, to: receipt.to, sent: receipt.sent } : null,
+          provider: acknowledged || partition ? {
+            from: receipt.from, to: receipt.to, sent,
+            ...(partition ? { unknown: receipt.unknown, notSent: receipt.notSent } : {}),
+          } : null,
         };
       }
       if (row.campaign) {

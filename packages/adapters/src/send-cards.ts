@@ -5,6 +5,8 @@ import {
   isSenderIdentityTool,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db"
+import { readRoleDecisionPeople } from "@rakazo/domain/roles";
+import type { ReviewedCandidateAddress } from "./recruiting/candidates/candidate-contact-address.js";
 import type { EmailNotice } from "@rakazo/domain/candidates";
 import { campaignSendCardHash, candidateMailSinceApproval, earlierConfirmedSends } from "@rakazo/domain/mail"
 import { interviewBookingOwners } from "@rakazo/domain/interviews"
@@ -505,8 +507,18 @@ export async function candidateMailCardRefusal(
   emails: string[],
   createdAt: Date,
   shown?: unknown,
+  candidate?: ReviewedCandidateAddress,
 ): Promise<string | undefined> {
   if (!emails.length) return undefined;
+  // A first private address may exist only on the approved card, before any delivery.
+  if (candidate) {
+    if (candidate.roleId !== scope.roleId) return "The approved role changed. Nothing was sent.";
+    const [person] = await readRoleDecisionPeople(
+      prisma, { ...scope, email: "", isDeploymentOwner: false }, candidate.roleId, [candidate.candidateKey],
+    );
+    if (!person) return "Could not verify the approved candidate in this role. Nothing was sent.";
+    if (person.removedAt) return "The approved candidate was removed from this role. Nothing was sent.";
+  }
   const stops = await outreachStops(prisma, scope, scope.roleId, emails);
   if (stops.size) return outreachStopRefusal(stops, true);
   const state = await candidateMailSinceApproval(prisma, scope, emails, createdAt, shown);

@@ -89,6 +89,7 @@ export type SendOne = (
   effectId: string,
   key: string,
   createdAt: Date,
+  candidate?: ReviewedCandidateAddress,
 ) => Promise<SendOutcome>;
 
 export function gmailBatchDefinition(
@@ -312,6 +313,7 @@ export function gmailBatchDefinition(
             batch.attachments?.[email.to[0]],
             typeof email.replyThreadId === "string" ? batch.replyHeaders?.[email.to[0]] : undefined,
             sendOne,
+            batch.candidateBindings?.[email.to[0]],
           ),
         );
       }
@@ -449,6 +451,7 @@ export function gmailBatchDefinition(
     attachment: ReviewedRolePdf | undefined,
     headers: GmailReplyHeaders | undefined,
     sendOne: SendOne,
+    candidate?: ReviewedCandidateAddress,
   ): Promise<Record<string, unknown>> {
     const to = email.to[0];
     const key = personKey(batchKey, to);
@@ -477,7 +480,7 @@ export function gmailBatchDefinition(
         headers,
         attachment,
       });
-      const outcome = await sendOne(call, email, claimed.effectId, key, createdAt);
+      const outcome = await sendOne(call, email, claimed.effectId, key, createdAt, candidate);
       return outcome.status === "unknown"
         ? {
             to,

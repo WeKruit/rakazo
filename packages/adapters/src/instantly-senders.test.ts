@@ -14,8 +14,10 @@ import {
   defaultSendingMailbox,
   ensureSendingIdentity,
   isSenderRead,
+  mailboxPoll,
   ownMailboxSendingAllowed,
   requireSendingMailboxReady,
+  SenderSetupPending,
   sendingMailboxState,
 } from "./instantly-senders.js";
 
@@ -198,10 +200,12 @@ function fixture(limit = 2, senderSelfSetup = true) {
     recruitingRoleCampaign: roles.delegate,
     recruitingSendingMailbox: senders.delegate,
     accountMailboxOrder: {
+      createMany: vi.fn(async () => ({ count: 0 })),
       findMany: vi.fn(async () => []),
       findUnique: vi.fn(async () => null),
     },
     sendingMailboxAssignment: {
+      count: async () => assignments.length,
       findMany: vi.fn(async ({ where }: any) =>
         assignments.filter((row) => row.userId === where.userId),
       ),
@@ -408,23 +412,73 @@ it("requires the genuine exact-address card, then orders once, warms up and reus
     readyAt: null,
   });
 });
+it("does not reserve a mailbox during simulation or order on a withdrawn approval", async () => {
+  const f = fixture(1);
+  approve("paused@product.test");
+  const rest: InstantlyRest = async (method, path, body) => {
+    if ((body as { simulation?: boolean })?.simulation) {
+      expect(f.rows).toHaveLength(0);
+      approvedAnswer = "deny";
+    }
+    return f.rest(method, path, body);
+  };
+  await expect(ensureSendingIdentity(f.prisma, rest, context, "source", approvedArgs))
+    .rejects.toThrow("not confirmed");
+  expect(f.orders()).toBe(0);
+  expect(f.rows).toHaveLength(0);
+});
+
+it("keeps the confirmed address on first read failure and replay without ordering again", async () => {
+  const f = fixture();
+  const email = "uncertain@product.test";
+  approve(email);
+  const timeout = new Error("read timeout");
+  const rest: InstantlyRest = async (method, path, body) => {
+    if (method === "GET" && path.startsWith("/accounts/")) throw timeout;
+    return f.rest(method, path, body);
+  };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await expect(ensureSendingIdentity(f.prisma, rest, context, "source", approvedArgs))
+      .rejects.toMatchObject({ email, cause: timeout });
+    expect(f.rows[0]?.status).toBe("completed");
+    expect(f.orders()).toBe(1);
+  }
+});
 it("retains an uncertain paid order and reconciles it without a duplicate purchase", async () => {
   const f = fixture();
   const email = "uncertain@product.test";
   approve(email);
   f.loseNextResponse();
   const args = { operation: "confirm", email, display_name: "Acme" };
-  await expect(ensureSendingIdentity(f.prisma, f.rest, context, "source", args)).rejects.toThrow(
-    "connection lost",
-  );
+  await expect(ensureSendingIdentity(f.prisma, f.rest, context, "source", args)).rejects.toMatchObject({
+    email,
+    message: expect.stringContaining("connection lost"),
+  });
   expect(f.rows[0]?.status).toBe("unknown");
+  plan.pool.push("replacement@product.test");
   expect(await ensureSendingIdentity(f.prisma, f.rest, context, "source", args)).toMatchObject({
     state: "setup_pending",
   });
+  expect(plan.pool).toEqual(["replacement@product.test"]);
+  const poll = { ...context, [mailboxPoll]: true };
+  await expect(ensureSendingIdentity(f.prisma, f.rest, poll, "source", { operation: "read" }))
+    .resolves.toMatchObject({ senders: [{ email, usable: true }] });
+  expect(f.rows[0]?.status).toBe("unknown");
   await ensureSendingIdentity(f.prisma, f.rest, context, "source", { operation: "read" });
   expect(f.rows[0]?.status).toBe("completed");
   expect(f.orders()).toBe(1);
 });
+it("counts an assigned address on confirmation without claiming another one", async () => {
+  const f = fixture(1);
+  const email = "assigned@product.test";
+  f.accounts.set(email, { email, first_name: "Acme", status: 1, setup_pending: false });
+  f.assignments.push({ email, userId: "owner", displayName: "Acme", createdAt: new Date() });
+  approve("new@product.test");
+  await expect(ensureSendingIdentity(f.prisma, f.rest, context, "source", approvedArgs))
+    .rejects.toThrow("up to 1");
+  expect(f.orders()).toBe(0);
+});
+
 it("enforces the account limit and refuses another account's claimed address", async () => {
   const f = fixture(1);
   const email = "one@product.test";
@@ -474,7 +528,7 @@ it("blocks unprovisioned, paused, unknown or changed senders using real state, w
     code: "sender_not_ready",
     email,
     message: expect.stringContaining(
-      `Nothing was sent: the sending address ${email} is not active yet (provisioning). The draft is saved`,
+      `Nothing was sent: the sending address ${email} is not active yet (provisioning). You can still read and edit saved drafts.`,
     ),
   });
   f.accounts.get(email)!.setup_pending = false;
@@ -626,9 +680,9 @@ it.each(["structured", 400, 402, 408] as const)(
       }
       return f.rest(method, path, body);
     };
-    await expect(
-      ensureSendingIdentity(f.prisma, rest, context, "source", approvedArgs),
-    ).rejects.toThrow();
+    const result = ensureSendingIdentity(f.prisma, rest, context, "source", approvedArgs);
+    if (rejection === 408) await expect(result).rejects.toBeInstanceOf(SenderSetupPending);
+    else await expect(result).rejects.not.toBeInstanceOf(SenderSetupPending);
     expect(f.rows[0]?.status).toBe(rejection === 408 ? "unknown" : "failed");
     expect(f.orders()).toBe(0);
   },
@@ -936,6 +990,75 @@ it("never adopts an assigned mailbox another account already holds", async () =>
   expect(f.accounts.get(email)?.first_name).toBe("Other");
 });
 
+it("registers the empty pool request without turning a wait failure into a failed read", async () => {
+  const f = fixture(1, false);
+  Object.assign(f.prisma.accountMailboxOrder, { createMany: async () => ({ count: 1 }) });
+  const onFreeAddressRequest = vi.fn(async () => { throw new Error("queue unavailable"); });
+  const read = await ensureSendingIdentity(f.prisma, f.rest, { ...context, onFreeAddressRequest },
+    "source", { operation: "read" });
+  expect(read).toMatchObject({ senders: [] });
+  expect(onFreeAddressRequest).toHaveBeenCalledOnce();
+  expect(f.orders()).toBe(0);
+});
+
+it("does not claim a replacement or open an order from an ordinary mailbox poll", async () => {
+  const f = fixture(1, false);
+  plan.pool.push("replacement@product.test");
+  const onFreeAddressRequest = vi.fn();
+  const poll = { ...context, [mailboxPoll]: true, onFreeAddressRequest };
+  await ensureSendingIdentity(f.prisma, f.rest, poll, "source", { operation: "read" });
+  expect(plan.pool).toEqual(["replacement@product.test"]);
+  expect(f.assignments).toEqual([]);
+  expect(onFreeAddressRequest).not.toHaveBeenCalled();
+  expect(f.rest).not.toHaveBeenCalled();
+});
+
+it("serializes an empty pool request with a concurrent claim after replenishment", async () => {
+  const f = fixture(1, false);
+  let placed = false;
+  Object.assign(f.prisma.accountMailboxOrder, {
+    findUnique: async () => placed ? { status: "pending" } : null,
+    createMany: async () => {
+      placed = true;
+      plan.pool.push("replacement@product.test");
+      return { count: 1 };
+    },
+  });
+  const claim = () => claimPlanPoolMailboxes(f.prisma, context);
+  expect(await Promise.all([claim(), claim()])).toEqual([[], []]);
+  expect(plan.pool).toEqual(["replacement@product.test"]);
+  expect(f.assignments).toEqual([]);
+});
+
+it.each(["pending", "ordering", "ordered"])("does not take a refilled pool address while a free order is %s", async (status) => {
+  const f = fixture(1, false);
+  Object.assign(f.prisma.accountMailboxOrder, { findUnique: async () => ({ status }) });
+  plan.pool.push("replacement@product.test");
+  const onFreeAddressRequest = vi.fn();
+  const request = { ...context, onFreeAddressRequest };
+  expect(await claimPlanPoolMailboxes(f.prisma, request)).toEqual([]);
+  expect(onFreeAddressRequest).toHaveBeenCalledOnce();
+  await expect(ensureSendingIdentity(f.prisma, f.rest, request, "source", {
+    operation: "propose", display_name: "Pat Owner",
+  })).resolves.toMatchObject({ state: "setup_pending" });
+  expect(plan.pool).toEqual(["replacement@product.test"]);
+  expect(f.assignments).toEqual([]);
+  expect(f.rest).not.toHaveBeenCalled();
+});
+
+it("only reads the delivered address during an order wait", async () => {
+  const f = fixture(1, false);
+  const email = "pool1@product.test";
+  f.accounts.set(email, { email, status: 1, setup_pending: false, warmup_status: 0 });
+  plan.pool.push(email);
+  const poll = { ...context, [mailboxPoll]: email };
+  const result = await ensureSendingIdentity(f.prisma, f.rest, poll, "source", { operation: "read" });
+  expect(result).toMatchObject({ senders: [{ email, usable: true }] });
+  expect(f.rest).toHaveBeenCalledExactlyOnceWith("GET", `/accounts/${encodeURIComponent(email)}`);
+  expect(plan.pool).toEqual([email]);
+  expect(f.rows).toHaveLength(0);
+});
+
 it("gives a new account the pool mailboxes its plan allows, under the account's name", async () => {
   const f = fixture(1, false);
   const email = "pool1@product.test";
@@ -957,10 +1080,11 @@ it("gives a new account the pool mailboxes its plan allows, under the account's 
   expect(f.orders()).toBe(0);
 });
 
-it("adds the next pool mailbox on request while the plan allows, then reports the limit", async () => {
+it.each([true, false])("reports readiness for the added pool mailbox (pending %s)", async (pending) => {
   const f = fixture(2, false);
   for (const email of ["a@product.test", "b@product.test", "c@product.test"])
     f.accounts.set(email, { email, first_name: "Pool", status: 1, setup_pending: false });
+  f.accounts.get("b@product.test")!.setup_pending = pending;
   plan.pool.push("a@product.test", "b@product.test", "c@product.test");
   plan.limit = 1;
   await claimPlanPoolMailboxes(f.prisma, context);
@@ -971,7 +1095,7 @@ it("adds the next pool mailbox on request while the plan allows, then reports th
       operation: "propose",
       display_name: "Acme Hiring",
     }),
-  ).toMatchObject({ state: "added", email: "b@product.test", displayName: "Acme Hiring" });
+  ).toMatchObject({ state: "added", usable: !pending, email: "b@product.test", displayName: "Acme Hiring" });
   expect(
     await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
       operation: "propose",

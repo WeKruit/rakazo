@@ -2249,35 +2249,49 @@ export type RoleRemovalReceipt = {
   queued?: { candidateKey: string; email: string }[];
 };
 
-// The first successful queue deletion can erase the only local address for a later retry.
+// Keep the identity and its decision paired. Another person or a later pass cannot inherit this receipt.
+export async function readRoleRemovalAddresses(
+  tx: Pick<Tx, "$queryRaw">, actor: Pick<Actor, "spaceId" | "userId">, roleId: string,
+  decisions: readonly { candidateKey: string; sourceMessageId: string }[],
+) {
+  if (!decisions.length) return [];
+  return tx.$queryRaw<NonNullable<RoleRemovalReceipt["queued"]>>`
+    SELECT DISTINCT q."candidateKey", q.email
+    FROM jsonb_to_recordset(${JSON.stringify(decisions)}::jsonb) d("candidateKey" text, "sourceMessageId" text)
+    JOIN messages m ON m.id = d."sourceMessageId"
+    JOIN runs r ON r."threadId" = m."threadId"
+    JOIN external_effects e ON e."runId" = r.id
+    CROSS JOIN LATERAL jsonb_to_recordset(e.result#>'{removal,queued}') q("candidateKey" text, email text)
+    WHERE r."userId" = ${actor.userId} AND r."spaceId" = ${actor.spaceId}
+      AND e."spaceId" = ${actor.spaceId} AND e.kind = 'recruiting_feedback' AND e.status = 'completed'
+      AND e.request->>'roleId' = ${roleId} AND e.result#>>'{removal,effectId}' = e.id
+      AND e.result#>>'{removal,sourceMessageId}' = m.id AND e.result#>>'{source,anchor,messageId}' = m.id
+      AND q."candidateKey" = d."candidateKey"
+    ORDER BY q."candidateKey", q.email
+  `;
+}
+
 async function queuedRemovalAddresses(
   tx: Tx, actor: Actor, roleId: string, people: DecisionPerson[], retry?: SourceMessage,
 ) {
-  const keys = new Set(people.flatMap(p => [p.stateKey, p.candidateKey, p.requestedKey]));
+  const owners = new Map(people.flatMap(p =>
+    [p.stateKey, p.candidateKey, p.requestedKey].map(key => [key, p.stateKey] as const)));
+  if (retry) return readRoleRemovalAddresses(tx, actor, roleId,
+    [...owners.keys()].map(candidateKey => ({ candidateKey, sourceMessageId: retry.id })));
   const campaigns = await listRoleCampaigns(tx, { spaceId: actor.spaceId, userId: actor.userId, roleId });
-  // A new tool invocation can retry a subset of the same decision after a partial deletion.
-  const queued = retry ? await tx.$queryRaw<NonNullable<RoleRemovalReceipt["queued"]>>`
-    SELECT DISTINCT q."candidateKey", q.email
-    FROM runs r JOIN external_effects e ON e."runId" = r.id
-    CROSS JOIN LATERAL jsonb_to_recordset(e.result#>'{removal,queued}') q("candidateKey" text, email text)
-    WHERE r."threadId" = ${retry.threadId} AND r."userId" = ${actor.userId} AND r."spaceId" = ${actor.spaceId}
-      AND e."spaceId" = ${actor.spaceId} AND e.kind = 'recruiting_feedback' AND e.status = 'completed'
-      AND e.request->>'roleId' = ${roleId} AND e.result#>>'{removal,effectId}' = e.id
-      AND e.result#>>'{removal,sourceMessageId}' = ${retry.id}
-      AND e.result#>>'{source,anchor,messageId}' = ${retry.id}
-      AND q."candidateKey" = ANY(${[...keys]}::text[])
-    ORDER BY q."candidateKey", q.email
-  ` : [];
+  const queued: NonNullable<RoleRemovalReceipt["queued"]> = [];
+  function add(key: string, address: string) {
+    const candidateKey = owners.get(key);
+    const email = address.trim().toLowerCase();
+    if (candidateKey && email && !queued.some(row => row.candidateKey === candidateKey && row.email === email))
+      queued.push({ candidateKey, email });
+  }
   for (const { binding } of campaigns) {
     for (const [candidateKey, address] of roleCampaignLeadAddresses([
       { binding }, { binding: { campaignId: binding.campaignId, leads: binding.staged } },
-    ])) {
-      if (!keys.has(candidateKey)) continue;
-      const email = address.trim().toLowerCase();
-      if (email && !queued.some(row => row.candidateKey === candidateKey && row.email === email))
-        queued.push({ candidateKey, email });
-    }
+    ])) add(candidateKey, address);
   }
+  for (const person of people) for (const email of person.decisionEmails) add(person.stateKey, email);
   return queued;
 }
 

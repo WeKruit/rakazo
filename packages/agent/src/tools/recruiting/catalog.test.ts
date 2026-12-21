@@ -638,7 +638,7 @@ describe("recruiting_feedback", () => {
     Object.assign(prisma, {
       recruitingCandidate: {
         findMany: async ({ where }: { where: { candidateKey?: { in?: string[] } } }) =>
-          where.candidateKey?.in?.includes(key) ? [{ candidateKey: key, revision: 2 }] : [],
+          (where.candidateKey?.in ?? []).map(candidateKey => ({ candidateKey, revision: 2 })),
       },
       recruitingRoleCampaign: { findMany: bindings },
     });
@@ -661,6 +661,9 @@ describe("recruiting_feedback", () => {
     expect(response).toMatchObject({
       status: "recorded", outreach: { status: "no_campaign" },
     });
+    await expect(tool.run({ ...feedback, removeFromRole: false }, callWith(effects))).rejects.toThrow(IsolationError);
+    const other = { ...feedback, candidateKeys: ["other"], candidateRevisions: undefined };
+    await expect(tool.run(other, callWith(effects))).rejects.toThrow(IsolationError);
     expect(bindings).toHaveBeenCalledOnce();
     expect(effects.complete).not.toHaveBeenCalled();
   });

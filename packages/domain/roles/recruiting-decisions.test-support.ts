@@ -110,7 +110,9 @@ export function candidateDecisionTests(fixture: () => {
     const { role, message, thread, run } = await roleRunFixture(quote);
     const roleId = role.role.id;
     const candidateKey = "linkedin:/in/ada";
-    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey, contactName: "Ada" } });
+    await prisma.recruitingCandidate.create({ data: {
+      roleId, candidateKey, contactName: "Ada", contactEmail: "saved@example.test",
+    } });
     const { spaceId, userId } = actor;
     const server = await prisma.mcpServer.create({ data: {
       spaceId, userId, name: "Campaign", slug: roleId, transport: "http", endpoint: "https://example.test",
@@ -157,7 +159,7 @@ export function candidateDecisionTests(fixture: () => {
     if (removeFromRole)
       expect.soft(result).toHaveProperty("removal", {
         effectId: current.id, sourceMessageId: message.id,
-        queued: [{ candidateKey, email: "ada@example.test" }, { candidateKey, email: "next@example.test" }],
+        queued: ["ada", "next", "saved"].map(name => ({ candidateKey, email: name + "@example.test" })),
       });
     else expect(result).not.toHaveProperty("removal");
     expect((await current.read()).result).toEqual(result);
@@ -170,6 +172,17 @@ export function candidateDecisionTests(fixture: () => {
       await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: "unrelated" } });
       const other = await decision(0, "unrelated");
       expect((await other.execute()).removal?.queued).toEqual([{ candidateKey: "unrelated", email: "other@example.test" }]);
+      const selected = [{ candidateKey, sourceMessageId: message.id }];
+      const read = recruiting.readRoleRemovalAddresses;
+      expect(await read(prisma, actor, roleId, selected)).toEqual(result.removal?.queued);
+      expect(await read(prisma, actor, otherRoleId, selected)).toEqual([]);
+      expect(await read(prisma, { ...actor, userId: otherUserId }, roleId, selected)).toEqual([]);
+      expect(await read(prisma, actor, roleId, [
+        { candidateKey, sourceMessageId: "other" }, { candidateKey: "other", sourceMessageId: message.id },
+      ])).toEqual([]);
+      await prisma.recruitingCandidate.updateMany({
+        where: { roleId, candidateKey }, data: { contactEmail: "changed@example.test" },
+      });
     }
     await saveRoleCampaign(prisma, campaign.id, { campaignId: roleId });
     expect(await current.execute()).toEqual(result);

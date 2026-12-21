@@ -564,13 +564,17 @@ describe("a connector read through the runner", () => {
     expect(world.calls()).toBe(1);
   });
 
-  it("immediately returns the REST 402 without retrying the paid POST past the SDK deadline", async () => {
+  it.each([
+    { args: { query: "more" }, status: 402 },
+    { args: { runId: "agent_run_1" }, status: 402 },
+    { args: { runId: "agent_run_1" }, status: 422 },
+  ])("returns REST $status for $args without repeating the call", async ({ args, status }) => {
     vi.useFakeTimers();
     const abort = new AbortController();
     const fetch = vi.fn(async () =>
       Response.json(
-        { message: "Acceptance search or total target limit reached" },
-        { status: 402 },
+        { message: status === 402 ? "Payment Required" : "Invalid query with 402 profiles" },
+        { status },
       ),
     );
     const world = setup();
@@ -592,7 +596,7 @@ describe("a connector read through the runner", () => {
     );
     if (definition?.effect !== "read") throw new Error("Expected a read tool.");
     const outcome = definition
-      .run({ query: "more" }, { ...call(), signal: abort.signal } as never)
+      .run(args, { ...call(), signal: abort.signal } as never)
       .then(
         () => "",
         (e) => String(e),
@@ -600,7 +604,7 @@ describe("a connector read through the runner", () => {
     try {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(fetch).toHaveBeenCalledTimes(1);
-      expect(await outcome).toContain("Acceptance search or total target limit reached");
+      expect(await outcome).toContain(status === 402 ? "Payment Required" : "Invalid query with 402 profiles");
     } finally {
       abort.abort();
       await outcome;

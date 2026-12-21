@@ -1,13 +1,51 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { IsolationError } from "@rakazo/db";
+import { requireActiveSendingMailbox } from "./instantly-senders.js";
 import { GmailSendInput } from "./gmail-send.js";
 import { campaignFieldRefusal } from "./campaign-send-card.js";
-import { EMPTY_ACTIVATION_DISPLAY, Step } from "./instantly-native-writes.js";
+import { EMPTY_ACTIVATION_DISPLAY, InstantlyRestError, Step } from "./instantly-native-writes.js";
 import {
   composeTestEmails,
   confirmedTestRequest,
+  sendTestEmails,
   testEmailDisplay,
   testEmailRequest,
 } from "./instantly-test-email.js";
+
+it("checks the exact confirmed sender before the first test step", async () => {
+  const from = "sender@example.test";
+  const input = testEmailRequest({ to: ["reader@example.test"] }, from, [
+    { step: 1, subject: "[Test] Hello", html: "<p>Hello</p>" },
+  ]);
+  const active = { email: from, status: 1, setup_pending: false };
+  const rest = vi.fn();
+  for (const state of [{ ...active, setup_pending: true }, new InstantlyRestError(404), { ...active, status: 2 }]) {
+    if (state instanceof Error) rest.mockRejectedValueOnce(state);
+    else rest.mockResolvedValueOnce(state);
+    await expect(sendTestEmails(rest, input, requireActiveSendingMailbox)).rejects.toMatchObject({ code: "sender_not_ready", email: from });
+  }
+  rest.mockResolvedValueOnce({ ...active, email: "other@example.test" });
+  await expect(sendTestEmails(rest, input, requireActiveSendingMailbox)).rejects.toBeInstanceOf(IsolationError);
+  expect(rest.mock.calls.map(([method]) => method)).toEqual(["GET", "GET", "GET", "GET"]);
+  rest.mockResolvedValueOnce(active);
+  await expect(sendTestEmails(rest, input, requireActiveSendingMailbox)).resolves.toMatchObject({ sent: [{ step: 1 }], from });
+  expect(rest).toHaveBeenCalledTimes(6);
+  expect(rest).toHaveBeenLastCalledWith("POST", "/emails/test", expect.objectContaining({ eaccount: from }));
+});
+
+it.each([400, 402, 503])("preserves the acknowledged prefix when a later test step fails (%i)", async (status) => {
+  const from = "sender@example.test";
+  const to = ["reader@example.test"];
+  const emails = [1, 2, 3].map(step => ({ step, subject: `[Test] ${step}`, html: "<p>Body</p>" }));
+  const rest = vi.fn().mockResolvedValueOnce({ email: from, status: 1, setup_pending: false })
+    .mockResolvedValueOnce({ status: "success" }).mockRejectedValueOnce(new InstantlyRestError(status));
+  const [first, second, last] = emails.map(({ step, subject }) => ({ step, subject, body: "Body" }));
+  await expect(sendTestEmails(rest, testEmailRequest({ to }, from, emails), requireActiveSendingMailbox)).rejects.toMatchObject({
+    receipt: { from, to, sent: [first], unknown: status === 503 ? [second] : [],
+      notSent: status === 503 ? [last] : [second, last] },
+  });
+  expect(rest.mock.calls.map(([method]) => method)).toEqual(["GET", "POST", "POST"]);
+});
 
 it("rejects editor markers in templates, literal mail and the final test card", () => {
   const to = ["reader@example.test"];

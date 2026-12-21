@@ -16,7 +16,7 @@ import type {
   ConnectorProvider,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
-import { MessageBlock } from "@rakazo/contracts";
+import { MessageBlock, type JsonValue } from "@rakazo/contracts";
 import { boundDirectApprovalRequest, GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { createDb, createThreadMessage, conversationWork, createThreadMessageInTransaction, type Prisma, type PrismaClient } from "@rakazo/db"
 import { getRecruitingWorkspace } from "@rakazo/domain/roles";
@@ -417,6 +417,43 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     await expect(dispatchApproved(set, approved, call(services, current.id))).rejects.toThrow();
     expect(execute).toHaveBeenCalledTimes(1);
   });
+
+  it.each([402, 503])("keeps a partial send receipt without replay after HTTP %i", async (status) => {
+    const uncertain = status === 503;
+    const result = {
+      error: `Step 1 accepted, step 2 returned HTTP ${status}`,
+      ...(uncertain ? { uncertain: true } : {}),
+      structuredContent: { source: "local_native_instantly_rest", result: {
+        sent: [{ step: 1 }], unknown: uncertain ? [{ step: 2 }] : [], notSent: uncertain ? [] : [{ step: 2 }],
+      } },
+    };
+    let invoked = false;
+    const { set, execute, services } = harness(() => {
+      if (invoked) return [{ type: "result", data: { error: "duplicate" } }];
+      invoked = true;
+      return [{ type: "result", data: result }];
+    });
+    const current = await run();
+    const pressed = invocation(current.id);
+    await set.tools[0]!.execute("call", REQUEST, () => undefined, scope, pressed, context);
+    const effect = await p.externalEffect.update({
+      where: { idempotencyKey: effectKey(pressed.invocationId) }, data: { status: "approved" },
+    });
+    const approved = { id: effect.id, kind: effect.kind, request: REQUEST };
+    const dispatch = () => dispatchApproved(set, approved, call(services, current.id));
+    if (uncertain) {
+      for (let i = 0; i < 2; i++) expect((await dispatch()).details).toMatchObject({
+        uncertain: true, deliveryStatus: "unknown", providerResult: result,
+      });
+    } else {
+      await expect(dispatch()).rejects.toThrow(result.error);
+      await expect(dispatch()).rejects.toThrow();
+    }
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(await p.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).toMatchObject({
+      status: uncertain ? "uncertain" : "failed", result,
+    });
+  }, 30_000);
 
   it("a send whose outcome is unknown is not sent again", async () => {
     const { set, execute, services } = harness(() => [
@@ -970,6 +1007,16 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     ).rejects.toThrow(/cancelled/);
     expect(execute.mock.calls.map(([command]) => command.tool)).not.toContain(gmail.name);
   });
+  async function activateRole() {
+    const selectedRole = randomUUID();
+    await p.$transaction(async (tx) => {
+      await tx.recruitingRole.create({ data: { id: selectedRole, spaceId: id, userId: id, title: "Portfolio role", currentRevisionId: selectedRole, revision: 1, sourceThreadId: scope.threadId } });
+      await tx.recruitingRoleRevision.create({ data: { id: selectedRole, roleId: selectedRole, revision: 1, sourceRefs: [], criteria: [], preferences: [], definitionQuestions: [] } });
+      await tx.thread.update({ where: { id: scope.threadId }, data: { activeRecruitingRoleId: selectedRole } });
+    });
+    return selectedRole;
+  }
+
   it.each([true, false])("checks portfolio withdrawal at Gmail card creation and dispatch, separate filing: %s", async (filed) => {
     const gmail: ConnectorTool = {
       name:"mcp__gmail__send_message", description:"Send",inputSchema:{type:"object"},
@@ -977,12 +1024,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     };
     const { execute, services }=harness(()=>[{type:"result",data:{sent:true}}],gmail);
     const current=await run();
-    const selectedRole = randomUUID();
-    await p.$transaction(async (tx) => {
-      await tx.recruitingRole.create({ data: { id: selectedRole, spaceId: id, userId: id, title: "Portfolio role", currentRevisionId: selectedRole, revision: 1, sourceThreadId: scope.threadId } });
-      await tx.recruitingRoleRevision.create({ data: { id: selectedRole, roleId: selectedRole, revision: 1, sourceRefs: [], criteria: [], preferences: [], definitionQuestions: [] } });
-      await tx.thread.update({ where: { id: scope.threadId }, data: { activeRecruitingRoleId: selectedRole } });
-    });
+    const selectedRole = await activateRole();
     const effect=await p.externalEffect.create({data:{
       runId:current.id,spaceId:id,kind:gmail.name,status:"approved",idempotencyKey:randomUUID(),
       request:{},result:{gmailSend:true},
@@ -1463,6 +1505,81 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       call(resumed.services, current.id),
     );
     expect(resumed.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("rechecks the approved Gmail candidate after removal even on a first private address", async () => {
+    const { set, execute, services } = harness(gmailSent, gmail, new Map([["gmail-server", GMAIL_MCP_ENDPOINT]]));
+    const roleId = await activateRole();
+    const target = { ...scope, roleId };
+    // A CRM member can disappear from the role directory after the card was approved.
+    const owner = { spaceId: id, userId: id };
+    const server = await p.mcpServer.create({ data: {
+      ...owner, name: "CRM", slug: "crm", transport: "streamable_http", endpoint: "https://crm.example.test/mcp",
+    } });
+    await p.botMcpServer.create({ data: { ...owner, botId: scope.botId, serverId: server.id, allowAllTools: true } });
+    const crm = { mcpServerId: server.id, organizationId: randomUUID(), crmRoleId: randomUUID() };
+    const labels = { clientLabel: "Client", roleLabel: "Engineer" };
+    const syncedAt = new Date();
+    const crmRole = await p.recruitingCrmRole.create({ data: { ...owner, ...crm, ...labels, clientId: randomUUID(), syncedAt } });
+    await p.recruitingCrmWorkspaceAttachment.create({ data: {
+      roleId, ...owner, ...crm, serverRevision: server.revision, observedAt: syncedAt, sourceMaterial: "test",
+      target: { ...crm, ...labels, serverRevision: server.revision, crmClientId: crmRole.clientId },
+    } });
+    const contact = await p.recruitingCrmContact.create({ data: {
+      ...owner, ...crm, ...labels, syncedAt, name: "Bo", crmCandidateId: randomUUID(), contactStatus: "active", outreachStatus: "",
+    } });
+    const membership = { roleId: crmRole.id, contactId: contact.id };
+    await p.recruitingCrmRoleContact.create({ data: { ...membership, syncedAt } });
+    const crmKey = `crm-contact:${contact.id}`;
+    const recipients = ["Ada", "Lin"].map(name => ({
+      ...email(`${name.toLowerCase()}-private@example.test`), candidateKey: `profile-${name}`,
+    }));
+    recipients.push({ ...email("bo-private@example.test"), candidateKey: crmKey });
+    await p.recruitingCandidate.createMany({ data: recipients.map(({ candidateKey }) => ({
+      roleId, candidateKey, contactName: candidateKey,
+    })) });
+    async function approve(emails: typeof recipients) {
+      const current = await run();
+      await set.tools[0]!.execute("call", { emails }, () => undefined, target, invocation(current.id), context);
+      const card = await p.message.findFirstOrThrow({ where: { runId: current.id, role: "bot" } });
+      const batch = await p.externalEffect.findFirstOrThrow({ where: { runId: current.id } });
+      await answerRunInput(p, {
+        spaceId: id, threadId: scope.threadId, runId: current.id, messageId: card.id, answeredByUserId: id, answer: "allow",
+      });
+      const approved = { id: batch.id, kind: batch.kind, request: batch.request as JsonValue };
+      const dispatch = () => dispatchApproved(set, approved, { ...call(services, current.id), scope: target });
+      return { batch, dispatch };
+    }
+    const { batch, dispatch } = await approve(recipients);
+    expect(batch.request).toMatchObject({ candidateBindings: { "bo-private@example.test": { roleId, candidateKey: crmKey } } });
+    await p.recruitingCandidate.updateMany({
+      where: { roleId, candidateKey: { in: ["profile-Ada", crmKey] } },
+      data: { removedAt: new Date(), revision: { increment: 1 }, consideration: {
+        operation: "pass", source: { messageId: randomUUID(), threadId: target.threadId, seq: 2,
+          createdAt: new Date().toISOString(), quote: "Remove Ada and Bo", actor: { userId: id, spaceId: id } },
+      } },
+    });
+    await p.recruitingCrmRoleContact.update({ where: { roleId_contactId: membership }, data: { archivedAt: new Date() } });
+    execute.mockClear();
+    const first = await dispatch();
+    const replay = await dispatch();
+    expect(replay.details).toEqual(first.details);
+    expect(await p.externalEffect.findUniqueOrThrow({ where: { id: batch.id } })).toMatchObject({
+      request: batch.request, status: "completed", result: first.details,
+    });
+    expect(execute.mock.calls.map(([sent]) => sent.args.to)).toEqual([["lin-private@example.test"]]);
+    expect(first.details).toMatchObject({ emails: [
+      { to: "ada-private@example.test", status: expect.stringMatching(/^(not_sent|failed)$/), reason: expect.stringMatching(/removed/) },
+      { to: "lin-private@example.test", status: "sent" },
+      { to: "bo-private@example.test", status: "failed", reason: expect.stringMatching(/verify/) },
+    ] });
+    // A separate single-recipient approval binds that same private address to Lin.
+    const single = await approve([{ ...email("ada-private@example.test"), candidateKey: "profile-Lin" }]);
+    execute.mockClear();
+    await single.dispatch();
+    expect(execute.mock.calls.map(([sent]) => sent.args.to)).toEqual([["ada-private@example.test"]]);
+    await p.thread.update({ where: { id: scope.threadId }, data: { activeRecruitingRoleId: null } });
+    await p.recruitingRole.delete({ where: { id: roleId } });
   });
 
   it("a stop after a Gmail batch card preserves the other person's approved send across a repeated press", async () => {

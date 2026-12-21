@@ -20,9 +20,9 @@ import {
   beginOwnMailboxDelivery,
   ownMailboxSendRecord,
 } from "@rakazo/adapters/modules/own-mailbox-sends";
-import { retryWhileOutOfCredits } from "@rakazo/adapters/modules/provider-credits";
 import { isPeopleSearchEndpoint } from "@rakazo/adapters/modules/recruiting/candidates/profiles";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/adapters/modules/recruiting/search/people-search-runs";
+import type { ReviewedCandidateAddress } from "@rakazo/adapters/modules/recruiting/candidates/candidate-contact-address";
 import type { SendCardInput } from "@rakazo/adapters/modules/send-cards";
 import {
   ApprovalSourceUnavailable,
@@ -214,7 +214,6 @@ async function execute(
   call: ToolCall,
   executionId: string,
   extra: Partial<AdapterContext> = {},
-  paidSearch = false,
 ): Promise<{ result: unknown } | { unknown: unknown }> {
   const connectorCall: ConnectorCall = {
     tool: tool.name,
@@ -223,38 +222,29 @@ async function execute(
     ...(tool.route ? { route: tool.route } : {}),
   };
   const context = { ...(await deps.context(call.scope, call)), ...extra, signal: call.signal };
-  const once = async (): Promise<{ result: unknown } | { unknown: unknown }> => {
-    let result: unknown = { error: `unknown tool ${tool.name}` };
-    for await (const event of deps.connector.execute(connectorCall, context)) {
-      if (event.type === "result") {
-        result = event.data;
-        for (const logId of collectLogIds(event.data))
-          await deps.recordLog?.(call, tool.name, logId);
-      }
-      if (event.type === "error") {
-        for (const logId of event.logIds ?? []) await deps.recordLog?.(call, tool.name, logId);
-        if (event.outcome === "uncertain")
-          return {
-            unknown: {
-              error: event.message,
-              ...(event.code ? { code: event.code, nextStep: event.nextStep } : {}),
-            },
-          };
-        result = {
-          error: event.message,
-          ...(event.code ? { code: event.code, nextStep: event.nextStep } : {}),
-        };
-      }
+  let result: unknown = { error: `unknown tool ${tool.name}` };
+  for await (const event of deps.connector.execute(connectorCall, context)) {
+    if (event.type === "result") {
+      result = event.data;
+      for (const logId of collectLogIds(event.data))
+        await deps.recordLog?.(call, tool.name, logId);
     }
-    return { result };
-  };
-  // A drained balance that auto top-up refills soon is waited out with the same call, which the
-  // provider refused without doing or charging anything (provider-credits.ts).
-  if (paidSearch) return once();
-  return retryWhileOutOfCredits(once, {
-    failure: (outcome) => ("result" in outcome ? failureText(outcome.result) : undefined),
-    signal: call.signal,
-  });
+    if (event.type === "error") {
+      for (const logId of event.logIds ?? []) await deps.recordLog?.(call, tool.name, logId);
+      if (event.outcome === "uncertain")
+        return {
+          unknown: {
+            error: event.message,
+            ...(event.code ? { code: event.code, nextStep: event.nextStep } : {}),
+          },
+        };
+      result = {
+        error: event.message,
+        ...(event.code ? { code: event.code, nextStep: event.nextStep } : {}),
+      };
+    }
+  }
+  return { result };
 }
 
 function failure(deps: ConnectorCatalogDeps, error: unknown): Error {
@@ -330,7 +320,7 @@ export function readDefinition(
       };
       let result: unknown;
       try {
-        const executed = await execute(deps, tool, args, call, key, {}, paidSearch);
+        const executed = await execute(deps, tool, args, call, key);
         result = "result" in executed ? executed.result : executed.unknown;
       } catch (error) {
         await fail({ error: sanitizeConnectorError(error, [...(deps.secrets ?? [])]) });
@@ -582,7 +572,7 @@ async function dispatchOnce(
   key: string,
   from: "approved" | "intended" | "begun",
   extra: Partial<AdapterContext> = {},
-  approval?: { result: unknown; createdAt: Date; recipients: string[]; ownGmail?: boolean },
+  approval?: { result: unknown; createdAt: Date; recipients: string[]; ownGmail?: boolean; candidate?: ReviewedCandidateAddress },
   gmailRecovery = false,
 ): Promise<SendOutcome> {
   const begin = async () =>
@@ -622,6 +612,7 @@ async function dispatchOnce(
             approval.recipients,
             approval.createdAt,
             approval.result,
+            approval.candidate,
           )) ??
           (tool.route?.toolName === "native_instantly_activate_campaign"
             ? await activationCardChanged(
@@ -705,6 +696,11 @@ async function dispatchOnce(
   }
   const error = failureText(executed.result);
   if (error !== undefined) {
+    if ((executed.result as { uncertain?: unknown }).uncertain === true) {
+      const result = executed.result as JsonValue;
+      await deps.effects.complete(effectId, "unknown", result);
+      return { status: "unknown", result };
+    }
     await deps.effects.complete(effectId, "failed", executed.result as JsonValue);
     if (
       approval?.result &&
@@ -756,7 +752,7 @@ export function connectorDefinitions(
           deps,
           tool,
           exposed,
-          (call, args, effectId, key, createdAt) =>
+          (call, args, effectId, key, createdAt, candidate) =>
             dispatchOnce(
               deps,
               tool,
@@ -770,6 +766,7 @@ export function connectorDefinitions(
                 result: null,
                 createdAt,
                 ownGmail: true,
+                candidate,
                 recipients: approvedMailRecipients({ gmailSend: true }, args),
               },
             ),

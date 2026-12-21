@@ -121,6 +121,13 @@ export const threadHistoryAnchor = {
   body: { text: "Full original reply" },
   ue_type: 2,
 };
+export function mailboxResponse(encodedEmail: string, accounts: string[], pending = false) {
+  const email = decodeURIComponent(encodedEmail);
+  return accounts.includes(email)
+    ? Response.json({ email, status: 1, setup_pending: pending })
+    : new Response("{}", { status: 404 });
+}
+
 export function createInstantlyMailboxFixture(endpoint = "https://mcp.instantly.ai/mcp") {
   const context = {
     userId: "u1",
@@ -213,10 +220,7 @@ export function createInstantlyMailboxFixture(endpoint = "https://mcp.instantly.
     if (new URL(request.url).pathname === "/api/v2/accounts")
       return Response.json({ items: state.mailboxes.map((email) => ({ email })) });
     const account = new URL(request.url).pathname.match(/^\/api\/v2\/accounts\/(.+)$/);
-    if (account)
-      return new Response("{}", {
-        status: state.accounts.includes(decodeURIComponent(account[1]!)) ? 200 : 404,
-      });
+    if (account) return mailboxResponse(account[1]!, state.accounts);
     const campaign = new URL(request.url).pathname.match(/^\/api\/v2\/campaigns\/(.+)$/);
     if (campaign) {
       const body = state.campaigns[decodeURIComponent(campaign[1]!)];

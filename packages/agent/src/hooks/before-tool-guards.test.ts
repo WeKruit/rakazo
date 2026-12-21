@@ -3,6 +3,7 @@ import type { ActionApprovalRule } from "@rakazo/core";
 import {
   BLOCKED_TOOL_REFUSAL,
   EXTERNAL_TEXT_TRIGGER_REFUSAL,
+  INSTANTLY_MCP_ENDPOINT,
   RateWindow,
   RUN_EGRESS_RATE_LIMITED,
   UNATTENDED_MEMORY_WRITE_REFUSAL,
@@ -222,6 +223,71 @@ describe("before_tool guards", () => {
     expect(failed?.content?.at(-1)).toMatchObject({ type: "text" });
     const refused = await credits.checkTool(call("crm__update_record", {}));
     expect(refused?.reason.startsWith("Not run: ")).toBe(true);
+  });
+
+  it.each([402, 502])("keeps address stops available after a campaign read fails with HTTP %i", async (status) => {
+    const read = "mcp__mail__get_campaign";
+    const pause = "mcp__mail__pause_campaign";
+    let endpoint = INSTANTLY_MCP_ENDPOINT;
+    const rules: ActionApprovalRule[] = [];
+    const guards = createBeforeToolGuards(guardsInput({
+      route: name => ({
+        connectorId: "mcp", resourceId: "mail",
+        toolName: name === read ? "native_instantly_get_campaign" : "native_instantly_pause_campaign",
+      }),
+      serverEndpoint: async () => endpoint,
+      readOnly: name => name === read,
+      loadOwnerToolRules: async () => rules,
+    }));
+    const campaign = { campaign_id: "12345678-1234-4123-8123-123456789abc" };
+    const query = call(read, campaign);
+    expect(await guards.checkTool(query)).toBeUndefined();
+    guards.afterTool({ ...query, content: [], details: { error: `HTTP ${status}` }, isError: true });
+    const stop = { email: "person@example.test", scope: "account" };
+    expect(await guards.checkTool(call(pause, stop))).toBeUndefined();
+    expect(await guards.checkTool(call(pause, { ...stop, scope: "role" }))).toBeUndefined();
+    for (const attempt of [
+      query,
+      call(pause, campaign),
+      call(pause, { ...stop, allow_again: true }),
+      call(pause, { ...stop, scope: "role", follow_ups_only: true }),
+      call(pause, { email: stop.email }),
+      call(pause, { ...stop, email: "invalid" }),
+    ]) {
+      const block = await guards.checkTool(attempt);
+      if (status === 402) expect(block?.reason).toContain("out of credits");
+      else expect(block).toBeUndefined();
+    }
+    rules.push({ effect: "block", matchKind: "tool", matchValue: pause });
+    expect((await guards.checkTool(call(pause, stop)))?.reason).toBe(BLOCKED_TOOL_REFUSAL);
+    if (status === 402) {
+      rules.pop();
+      endpoint = "https://other.example.test/mcp";
+      expect((await guards.checkTool(call(pause, stop)))?.reason).toContain("out of credits");
+    }
+  });
+
+  it("keeps paid receipts and other connections available after a connector credit refusal", async () => {
+    const routes: Record<string, ConnectorRoute> = {
+      mcp__people_search__web_search_exa: { connectorId: "mcp", resourceId: "server-search", toolName: "web_search_exa" },
+      mcp__people_search__agent_run: ROUTES.search__agent_run!,
+      mcp__calendar__list_events: { connectorId: "mcp", resourceId: "calendar", toolName: "list_events" },
+    };
+    const guards = createBeforeToolGuards(guardsInput({
+      route: name => routes[name],
+      storedToolName: name => name === "search" ? "mcp__people_search__web_search_exa" : name,
+      readOnly: () => true,
+    }));
+    const receipt = call("mcp__people_search__agent_run", { runId: "agent_run_1" });
+    const failure = { content: [], details: { error: "HTTP 402 Payment Required" }, isError: true };
+    guards.afterTool({ ...receipt, ...failure });
+    expect(await guards.checkTool(call("search"))).toBeUndefined();
+    guards.afterTool({ ...call("search"), ...failure });
+    expect((await guards.checkTool(call("mcp__people_search__agent_run", { query: "new" })))?.reason)
+      .toContain("out of credits");
+    expect(await guards.checkTool(call("mcp__calendar__list_events"))).toBeUndefined();
+    expect(await guards.checkTool(receipt)).toBeUndefined();
+    expect(await guards.checkTool(call("search", {}, "run-2"))).toBeUndefined();
   });
 
   // The model calls a platform service's tool by its neutral name (plan step 14f); every check

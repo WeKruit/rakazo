@@ -49,6 +49,7 @@ import {
   ASSIGNMENT,
   threadHistoryAnchor as anchor,
   createInstantlyMailboxFixture as fixture,
+  mailboxResponse,
   logicalHref,
   mcpFetch,
   threadHistoryRoute as route,
@@ -1329,7 +1330,7 @@ describe("local native Instantly thread history", () => {
           changed = ["completed-cancel", "uncertain-reschedule", "executing-cancel"].includes(
             mutation,
           );
-          return Response.json({ email: anchor.eaccount });
+          return Response.json({ email: anchor.eaccount, status: 1, setup_pending: false });
         }
         if (path.endsWith("/emails")) {
           if (
@@ -1744,58 +1745,6 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
-});
-
-it("refuses a direct contact-lookup service call before connecting or loading credentials", async () => {
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  const load = vi.fn();
-  const connector = new McpConnector(
-    {
-      botMcpServer: {
-        findFirst: vi.fn().mockResolvedValue({
-          ...ASSIGNMENT,
-          server: { ...SERVER, endpoint: "https://mcp.fullenrich.com/mcp" },
-        }),
-      },
-      $queryRaw: vi.fn().mockResolvedValue([]),
-    } as never,
-    { load } as never,
-    { network: TEST_NETWORK },
-  );
-  try {
-    const events = [];
-    for await (const event of connector.execute(
-      {
-        tool: "mcp__fullenrich__get_enrichment_results",
-        executionId: "unowned-job",
-        route: {
-          connectorId: "mcp",
-          resourceId: SERVER.id,
-          resourceRevision: 1,
-          toolName: "get_enrichment_results",
-        },
-        args: { enrichment_id: "foreign-job" },
-      },
-      {
-        spaceId: "w1",
-        userId: "u1",
-        botId: "bot-1",
-        signal: new AbortController().signal,
-      } as never,
-    ))
-      events.push(event);
-    expect(events).toEqual([
-      expect.objectContaining({
-        type: "error",
-        message: expect.stringMatching(/go through find_emails/),
-      }),
-    ]);
-    expect(fetch).not.toHaveBeenCalled();
-    expect(load).not.toHaveBeenCalled();
-  } finally {
-    await connector.close();
-  }
 });
 
 describe("MCP connector session cache", () => {
@@ -3950,6 +3899,8 @@ describe("local native Instantly campaign and lead tools", () => {
     const state = {
       key: "fixture-private-api-key",
       accounts: ["team@example.test"],
+      testResponses: [] as number[],
+      setupPending: false,
       campaign: {
         id: CAMPAIGN,
         status: 0,
@@ -4084,17 +4035,19 @@ describe("local native Instantly campaign and lead tools", () => {
         const path = `${url.pathname}${url.search}`;
         state.requests.push({ method: request.method, path, ...(body ? { body } : {}) });
         const account = url.pathname.match(/^\/api\/v2\/accounts\/(.+)$/);
-        if (account)
-          return new Response("{}", {
-            status: state.accounts.includes(decodeURIComponent(account[1]!)) ? 200 : 404,
-          });
+        if (account) return mailboxResponse(account[1]!, state.accounts, state.setupPending);
         if (url.pathname === "/api/v2/dfy-email-account-orders/accounts")
           return Response.json({ items: [] });
         if (url.pathname === "/api/v2/accounts")
           return Response.json({ items: state.accounts.map((email) => ({ email })) });
         if (url.pathname === "/api/v2/campaigns" && request.method === "GET")
           return Response.json({ items: state.campaigns });
-        if (url.pathname === "/api/v2/emails/test") return Response.json({ status: "success" });
+        if (url.pathname === `/api/v2/emails/${anchor.id}`) return Response.json(anchor);
+        if (url.pathname === "/api/v2/emails/test") {
+          const status = state.testResponses.shift() ?? 200;
+          return status === 200 ? Response.json({ status: "success" })
+            : Response.json({ message: "test provider refused" }, { status });
+        }
         if (url.pathname === "/api/v2/campaigns") return Response.json({ id: CAMPAIGN, ...body });
         if (url.pathname === `/api/v2/campaigns/${CAMPAIGN}`) {
           if (state.deleted) return new Response("{}", { status: 404 });
@@ -4137,6 +4090,7 @@ describe("local native Instantly campaign and lead tools", () => {
           };
           return Response.json(entry);
         }
+        if (url.pathname === "/api/v2/leads/list" && state.leadPages.length) return Response.json(state.leadPages.shift());
         if (url.pathname === "/api/v2/leads/list" && body.campaign && !body.contacts)
           return Response.json({
             items:
@@ -4146,7 +4100,6 @@ describe("local native Instantly campaign and lead tools", () => {
                   ? state.campaignLeads
                   : [],
           });
-        if (url.pathname === "/api/v2/leads/list" && state.leadPages.length) return Response.json(state.leadPages.shift());
         if (url.pathname === "/api/v2/leads/list" && body.campaign === "imported")
           return Response.json({
             items: state.importedLeads.filter((lead) =>
@@ -4203,6 +4156,26 @@ describe("local native Instantly campaign and lead tools", () => {
     return { state, run, result, prisma, context, roles, senders, connector };
   }
 
+  it("arms one wait for a pending reply sender only on the authorized preflight", async () => {
+    const enqueue = vi.fn(async () => undefined);
+    const f = fixture(undefined, enqueue);
+    f.senders.seed({ email: anchor.eaccount, spaceId: "w1", userId: "u1", mcpServerId: SERVER.id });
+    const owner = { spaceId: "w1", userId: "u1" };
+    Object.assign(f.prisma, {
+      thread: { findFirst: async () => ({ id: "thread-1", ...owner, botId: "bot-1" }) },
+      bot: { findFirst: async () => owner },
+    });
+    f.state.setupPending = true;
+    await f.run("get_email", { id: anchor.id });
+    expect(enqueue).not.toHaveBeenCalled();
+    const result = await f.run("get_email", { id: anchor.id, check_sender: true });
+    expect(result[0]).not.toHaveProperty("message");
+    expect(f.result(result).replySenderCheck).toEqual({ ready: false, error: "sender_not_ready" });
+    expect(enqueue.mock.calls).toMatchObject([[{
+      name: "sending_mailbox.wait", payload: { email: anchor.eaccount, runId: "run-1", threadId: "thread-1" },
+    }]]);
+  });
+
   it("queues pending and provisioning sender rows from an authorized read at their request origin", async () => {
     const enqueue = vi.fn(async () => undefined);
     const f = fixture(undefined, enqueue);
@@ -4234,8 +4207,8 @@ describe("local native Instantly campaign and lead tools", () => {
       [mailbox, pending].map((email) => [
         {
           name: "sending_mailbox.wait",
-          replaceKey: `sending_mailbox.wait:parent:${email}`,
-          payload: { originThreadId: "parent", originBotId: "lead", email, provisioned: true },
+          replaceKey: `sending_mailbox.wait:parent:run-1:${email}`,
+          payload: { originThreadId: "parent", originBotId: "lead", email, runId: "run-1" },
         },
       ]),
     );
@@ -5208,6 +5181,35 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(f.state.campaign.status).toBe(status);
   });
 
+  it.each([402, 503])("retains each approved test step when the second one returns %i", async (status) => {
+    const f = fixture();
+    await f.run("ensure_role_campaign", { role_id: "role-1" });
+    f.state.testResponses = [200, status, 200];
+    const from = "team@example.test";
+    const to = ["me@example.test"];
+    const emails = [1, 2, 3].map(step => ({ step, subject: `[Test] ${step}`, html: "<p>Hello</p>" }));
+    const [first, second, third] = emails.map(({ step, subject }) => ({ step, subject, body: "Hello" }));
+    const [event] = await f.run("send_test_email", { to, test: { from, emails } });
+    expect(event).toMatchObject({
+      type: "result",
+      data: {
+        error: expect.stringContaining(`HTTP ${status}`),
+        structuredContent: {
+          source: "local_native_instantly_rest",
+          result: {
+            from, to, sent: [first],
+            unknown: status === 503 ? [second] : [],
+            notSent: status === 503 ? [third] : [second, third],
+          },
+        },
+      },
+    });
+    expect(event).toHaveProperty("data.error", expect.stringContaining("accepted by the provider: 1"));
+    if (status === 503) expect(event).toHaveProperty("data.uncertain", true);
+    else expect(event).not.toHaveProperty("data.uncertain");
+    expect(f.state.testResponses).toEqual([200]);
+  });
+
   it("emails a guest on the role's booked interview on its own, never as a campaign lead", async () => {
     const f = fixture();
     await f.run("ensure_role_campaign", { role_id: "role-1" });
@@ -5228,6 +5230,11 @@ describe("local native Instantly campaign and lead tools", () => {
     expect((stranger[0] as { message: string }).message).toMatch(
       /x@example.test is not a guest on this role's booked interview/,
     );
+    f.state.setupPending = true;
+    const pending = await f.run("email_interview_guests", { to: ["hm@example.test"], ...email, from });
+    expect(pending).toMatchObject([{ type: "error", message: expect.stringContaining("not active yet") }]);
+    expect(f.state.requests.some(r => r.method === "POST")).toBe(false);
+    f.state.setupPending = false;
     const sent = await f.run("email_interview_guests", { to: ["hm@example.test"], ...email, from });
     const out = f.result(sent);
     expect(out).toMatchObject({ to: ["hm@example.test"], subject: email.subject });
@@ -5508,7 +5515,10 @@ describe("local native Instantly campaign and lead tools", () => {
           ? { candidateKey: `key-${email}` }
           : { candidateKey: `contact:${email}`, contactEmail: email.toUpperCase() }),
         occurrences: [],
-        consideration: { operation: "pass" },
+        consideration: { operation: "pass", source: {
+          actor: { userId: "u1", spaceId: "w1" }, messageId: "remove", threadId: "thread-1",
+          seq: 1, createdAt: new Date().toISOString(), quote: "Remove these four",
+        } },
         removedAt: new Date(),
       }));
       // Existing provider leads can use different keys than the saved contacts.
@@ -5704,6 +5714,8 @@ describe("local native Instantly campaign and lead tools", () => {
         kind === "blank" ? { items: [], next_starting_after: "" } :
         kind === "invalid" ? { items: [], next_starting_after: 42 } : { items: kind === "gone" ? [] : [ABE] }];
       const events = await f.run("pause_campaign", removalArgs);
+      expect(f.state.leadPages).toHaveLength(0);
+      expect(f.state.requests[0]?.body).not.toHaveProperty("contacts");
       expect(f.state.requests.map(r => [r.method, (r.body as { starting_after?: string })?.starting_after])).toEqual([
         ["POST", undefined], ["POST", "next"], ["DELETE", undefined], ["POST", undefined], ["POST", "next"],
       ]);

@@ -161,10 +161,67 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
         display_name: "Proof company",
         email: `${id}-${n}@product.test`,
       }));
+      const first = args[0]!;
+      const stopped = await approval(first);
+      const revoked = await approval(first);
+      const where = { idempotencyKey: `instantly-sender-mailbox:${first.email}` };
+      for (const ctx of [revoked, stopped]) {
+        const stopDuringSimulation: InstantlyRest = async (method, path, body) => {
+          if ((body as { simulation?: boolean })?.simulation) {
+            if (ctx === revoked)
+              await p.externalEffect.update({
+                where: { id: ctx.senderConfirmationEffectId },
+                data: { status: "cancelled" },
+              });
+            else await p.run.update({ where: { id: ctx.runId }, data: { status: "cancelled" } });
+          }
+          return rest(method, path, body);
+        };
+        await expect(ensureSendingIdentity(p, stopDuringSimulation, ctx, id, first)).rejects.toThrow();
+        expect(orders).toBe(0);
+        expect(await p.externalEffect.findUnique({ where })).toBeNull();
+      }
+
+      // An interrupted pre-dispatch claim from the previous implementation.
+      const stale = await p.externalEffect.create({
+        data: {
+          ...where,
+          kind: "instantly_sender_account",
+          status: "executing",
+          runId: stopped.runId!,
+          spaceId: id,
+          request: { serverId: id, confirmation: { effectId: stopped.senderConfirmationEffectId! } },
+          result: {
+            email: first.email,
+            displayName: first.display_name,
+            domain: "product.test",
+            emailProvider: 1,
+          },
+        },
+      });
+      const retry = await approval(first);
+      const rejected: InstantlyRest = async (method, path, body) =>
+        (body as { simulation?: boolean })?.simulation === false
+          ? { order_placed: false }
+          : rest(method, path, body);
+      await expect(ensureSendingIdentity(p, rejected, retry, id, first)).rejects.toThrow("not confirmed");
+      expect(await p.externalEffect.findUnique({ where })).toMatchObject({
+        status: "failed",
+        runId: retry.runId,
+        request: { confirmation: { effectId: retry.senderConfirmationEffectId } },
+      });
+      expect(await p.externalEffect.findUnique({ where: { id: stale.id } })).toBeNull();
+      await expect(ensureSendingIdentity(p, rest, retry, id, first)).rejects.toThrow();
+      expect(orders).toBe(0);
+      await p.externalEffect.update({
+        where: { id: retry.senderConfirmationEffectId },
+        data: { status: "failed" },
+      });
       const contexts = await Promise.all(args.map(approval));
       const results = await Promise.allSettled(
         args.map((a, i) => ensureSendingIdentity(p, rest, contexts[i]!, id, a)),
       );
+      expect(await p.accountMailboxOrder.count({ where: { userId: id, pack: 0 } })).toBe(0);
       expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
       expect(
         results
@@ -172,6 +229,16 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           .map((r) => String((r as PromiseRejectedResult).reason)),
       ).toEqual([expect.stringContaining("up to 2")]);
       expect(orders).toBe(2);
+      for (const [i, result] of results.entries()) {
+        if (result.status !== "fulfilled") continue;
+        expect(await p.externalEffect.findUnique({
+          where: { idempotencyKey: `instantly-sender-mailbox:${args[i]!.email}` },
+        })).toMatchObject({
+          status: "completed",
+          runId: contexts[i]!.runId,
+          request: { confirmation: { effectId: contexts[i]!.senderConfirmationEffectId } },
+        });
+      }
       const success = results.findIndex((r) => r.status === "fulfilled");
       await ensureSendingIdentity(p, rest, contexts[success]!, id, args[success]);
       expect(orders).toBe(2);

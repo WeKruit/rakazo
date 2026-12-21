@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fulfilMailboxOrders } from "./mailbox-orders.js";
 import { openAddressWhenPoolEmpty, queueOpeningAddresses } from "./open-sending-address.js";
 
 function fake(held: number) {
@@ -38,3 +39,76 @@ describe("openAddressWhenPoolEmpty", () => {
     expect(orders).toEqual([]);
   });
 });
+
+it.each(["lost response", "restart", "incomplete response", "incomplete quote", "refused", "cancelled during read"])(
+  "reconciles a free order after %s without placing it twice",
+  async (scenario) => {
+    const domain = "example.test";
+    const email = `test@${domain}`;
+    const restart = scenario === "restart";
+    const order = {
+      firstName: "Test",
+      status: restart ? "ordering" : "pending",
+      email: restart ? email : null,
+      error: null as string | null,
+    };
+    let posts = 0;
+    let held = false;
+    const items = [{ domain, email_provider: 1, email: `other@${domain}`, first_name: "Test" }];
+    const deps = {
+      simulate: scenario === "incomplete quote",
+      prisma: {
+        accountMailboxPurchase: { findUnique: async () => null },
+        accountMailboxOrder: {
+          findUnique: async () => ({ ...order }),
+          findMany: async () => [],
+          updateMany: async ({ where, data }: { where: { status?: string }; data: object }) => {
+            if (typeof where.status === "string" && where.status !== order.status) return { count: 0 };
+            Object.assign(order, data);
+            return { count: 1 };
+          },
+        },
+        sendingMailboxAssignment: {
+          createMany: async () => { held = true; },
+          count: async () => Number(held),
+        },
+      } as never,
+      rest: async (method: string, path: string) => {
+        if (method === "POST") {
+          posts++;
+          if (scenario === "incomplete quote") return {};
+          if (scenario === "refused") return { order_placed: false };
+          if (scenario === "incomplete response") return { order_is_valid: true };
+          throw new Error("Response lost");
+        }
+        if (path.startsWith("/dfy-email-account-orders/accounts")) return { items };
+        if (path === `/accounts/${encodeURIComponent(email)}`) {
+          if (scenario === "cancelled during read") order.status = "released";
+          return { email };
+        }
+        throw new Error("Unexpected read");
+      },
+    };
+    if (deps.simulate || scenario === "refused") {
+      expect(await fulfilMailboxOrders(deps, "u1")).toBeNull();
+      expect(order.status).toBe("failed");
+      expect(held).toBe(false);
+      return;
+    }
+    if (!restart) expect(await fulfilMailboxOrders(deps, "u1")).toBeInstanceOf(Date);
+    items.push({ domain, email_provider: 1, email, first_name: "Different" });
+    expect(await fulfilMailboxOrders(deps, "u1")).toBeInstanceOf(Date);
+    expect(order).toMatchObject({ status: "ordering", email, error: expect.stringMatching(/unverified/i) });
+    expect(held).toBe(false);
+    items[1]!.first_name = "Test";
+    expect(await fulfilMailboxOrders(deps, "u1")).toBeNull();
+    if (scenario === "cancelled during read") {
+      expect(order.status).toBe("released");
+      expect(held).toBe(false);
+      return;
+    }
+    expect(order).toMatchObject({ status: "delivered", error: null });
+    expect(held).toBe(true);
+    expect(posts).toBe(restart ? 0 : 1);
+  },
+);

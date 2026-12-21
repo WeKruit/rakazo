@@ -3,6 +3,7 @@ import type { PrismaClient, RoleCampaignBinding } from "@rakazo/db";
 import { findRoleCampaign, IsolationError, listRoleCampaigns, Prisma, roleCampaignKey, saveRoleCampaign } from "@rakazo/db"
 import { cancelStoppedMailApprovals, candidateMailDispatchLock, lockCandidateMailDispatch } from "@rakazo/domain/mail"
 import { isRoleCrmDecisionKey, readRoleCrmDecisionPeople } from "@rakazo/domain/candidates";
+import { candidateConsideration, readRoleRemovalAddresses } from "@rakazo/domain/roles";
 import { z } from "zod";
 import { oneAtATime } from "./one-at-a-time.js";
 import { roleContactAddressRows } from "./recruiting/candidates/candidate-contact-address.js";
@@ -118,6 +119,7 @@ export async function outreachStops(
     select: {
       candidateKey: true,
       contactEmail: true,
+      removedAt: true,
       consideration: true,
       occurrences: { select: { linkedinUrl: true } },
     },
@@ -127,16 +129,31 @@ export async function outreachStops(
     return operation === "hold" || operation === "pass" ? [{ ...candidate, operation }] : [];
   });
   if (!held.length) return stops;
+  // A successful deletion on one connection can clear the binding before another fails.
+  const removals = held.flatMap(({ candidateKey, removedAt, consideration }) => {
+    if (!removedAt) return [];
+    const decision = candidateConsideration(context, consideration);
+    if (!decision) return [];
+    return (decision.removalMessageIds ?? [decision.source.messageId]).map(sourceMessageId => ({ candidateKey, sourceMessageId }));
+  });
+  const reasons = new Map(held.map(person =>
+    [person.candidateKey, person.operation === "hold" ? "on_hold" as const : "passed" as const]));
+  function block(candidateKey: string, email: string) {
+    const key = address(email);
+    const reason = reasons.get(candidateKey);
+    if (reason && wanted.includes(key) && !stops.has(key)) stops.set(key, reason);
+  }
+  for (const { candidateKey, email } of await readRoleRemovalAddresses(prisma, context, roleId, removals))
+    block(candidateKey, email);
   const addressesOf = await roleAddressBook(
     prisma,
     context,
     roleId,
-    held.map((person) => person.candidateKey),
+    [...reasons.keys()],
+    true,
   );
   for (const candidate of held)
-    for (const email of addressesOf(candidate))
-      if (wanted.includes(email) && !stops.has(email))
-        stops.set(email, candidate.operation === "hold" ? "on_hold" : "passed");
+    for (const email of addressesOf(candidate)) block(candidate.candidateKey, email);
   return stops;
 }
 
@@ -231,8 +248,8 @@ type Rest = (
   body?: unknown,
 ) => Promise<Record<string, unknown>>;
 type Binding = RoleCampaignBinding & {
-  leads?: Record<string, { email?: unknown }>;
-  staged?: Record<string, { email?: unknown }>;
+  leads?: Record<string, { email?: unknown; leadId?: unknown }>;
+  staged?: Record<string, { email?: unknown; leadId?: unknown }>;
   stopAfterFirst?: string[];
   sentNow?: string[];
 };
@@ -366,16 +383,36 @@ async function stopContactUnderDispatchLock(
     throw new Error("New sends are blocked for this role. An existing campaign is shared with another role; its queued follow-ups could not be stopped independently.");
   const stoppedIn: string[] = [];
   for (const campaignId of campaigns) {
+    const queuedIds = new Set<string>(), otherIds = new Set<string>();
+    if (removal) {
+      for (const { row, binding } of allBindings) {
+        if (binding.campaignId !== campaignId) continue;
+        for (const [key, lead] of queuedEntries(binding)) {
+          if (typeof lead?.leadId !== "string" || !lead.leadId.trim()) continue;
+          if (!removal.candidateKeys.includes(key)) otherIds.add(lead.leadId);
+          else if (row.mcpServerId === serverId && typeof lead.email === "string" && address(lead.email) === email)
+            queuedIds.add(lead.leadId);
+        }
+      }
+    }
+    // Filtering by the old address would hide a queued lead edited at the provider.
+    const filter = queuedIds.size ? {} : { contacts: [email] };
     const matching = async () => {
       const ids = new Set<string>();
       for await (const items of campaignLeadPages(paging =>
-        rest("POST", "/leads/list", { campaign: campaignId, contacts: [email], distinct_contacts: false, ...paging }))) {
+        rest("POST", "/leads/list", { campaign: campaignId, ...filter, distinct_contacts: false, ...paging }))) {
         for (const lead of items) {
           if (typeof lead?.email !== "string") throw new Error("Could not verify the queued recipient.");
-          if (address(lead.email) !== email) continue;
+          const matches = address(lead.email) === email;
+          if (!matches && !queuedIds.size) continue;
           if (lead.campaign !== undefined && lead.campaign !== campaignId)
             throw new IsolationError("The recipient belongs to another campaign.");
           if (typeof lead.id !== "string" || !lead.id.trim()) throw new Error("The queued recipient has no id to remove.");
+          if (!matches) {
+            if (queuedIds.has(lead.id)) throw new IsolationError("The queued lead changed address.");
+            continue;
+          }
+          if (otherIds.has(lead.id)) throw new IsolationError("Another candidate owns this queued lead.");
           ids.add(lead.id);
         }
       }

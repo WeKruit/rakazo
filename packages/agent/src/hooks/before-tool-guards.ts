@@ -1,4 +1,5 @@
 import { ORDINARY_CRM_WRITES, NATIVE_CRM_WRITES } from "@rakazo/adapters/modules/crm-write-operations";
+import { isInstantlyContactStop } from "@rakazo/adapters/modules/instantly-native-writes";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule } from "@rakazo/core";
@@ -7,6 +8,7 @@ import {
   containsSecret,
   EXTERNAL_TEXT_TRIGGER_REFUSAL,
   externalTextTriggerToolRefusal,
+  INSTANTLY_MCP_ENDPOINT,
   internalMcpWriteEndpoint,
   oneTimeMcpWriteEndpoint,
   RateWindow,
@@ -27,6 +29,7 @@ import type { ToolBlock, ToolCallFacts } from "../runtime/guardrails.js";
 import { toolResultError } from "../runtime/run-projection.js";
 import type { ToolGateInput } from "../runtime/tool-gate.js";
 import { createToolGate, runHasReadExternalText } from "../runtime/tool-gate.js";
+import { readsPaidWork } from "../runtime/tool-checks.js";
 import type { ToolEffect } from "../../tools/_kit/contract.js";
 
 // Plan step 6: the per-call checks before a call runs, as Pi hooks for the runner (Pi 0.87.1
@@ -127,15 +130,27 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
   const trigger = (runId: string) => input.trigger?.(runId) ?? "user";
   const stored = input.storedToolName ?? ((name: string) => name);
 
+  // Receipt and balance reads never spend credits or disable a connection.
+  const creditScope = (name: string, args: ToolCallFacts["args"]) => {
+    const route = input.route(name);
+    if (!route?.resourceId || readsPaidWork(route, args)) return;
+    return JSON.stringify([route.connectorId, route.resourceId]);
+  };
+
   const checkTool = async (exposed: ToolCallFacts): Promise<ToolBlock | undefined> => {
     const call = { ...exposed, toolName: stored(exposed.toolName) };
     const name = call.toolName;
     const run = stateFor(call.runId);
     const blocked = await gate(call);
     if (blocked) return blocked;
-    const outOfCredits = run.credits.refusal(name);
-    if (outOfCredits) return { reason: outOfCredits.error };
+    const outOfCredits = run.credits.refusal(creditScope(name, call.args));
     const { args } = takeCardConfirmation(call.args);
+    if (outOfCredits) {
+      const route = input.route(name);
+      const stopsContact = route?.connectorId === "mcp" && isInstantlyContactStop(route.toolName, args) &&
+        sameEndpoint(await input.serverEndpoint?.(route), INSTANTLY_MCP_ENDPOINT);
+      if (!stopsContact) return { reason: outOfCredits.error };
+    }
     const outbound = !BUILTIN_AGENT_TOOL_NAMES.has(name) || EGRESS_BUILTIN_TOOLS.has(name);
     if (outbound && !egress.take(call.runId)) {
       getLogger().warn("rate_limit.egress", { runId: call.runId, tool: name });
@@ -185,7 +200,7 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
         typeof failure === "string" ? failure : JSON.stringify(failure),
         [...(input.secrets?.() ?? [])],
       );
-      const note = run.credits.failed(name, errorText);
+      const note = run.credits.failed(creditScope(name, event.args), errorText);
       if (!note) return undefined;
       getLogger().warn("connector.out_of_credits", { runId: event.runId, tool: name });
       return { content: [...event.content, { type: "text", text: note }] };

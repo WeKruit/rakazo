@@ -17,10 +17,8 @@ import type { RecruitingThreadTarget } from "../../recruiting-reads.js";
 
 /**
  * The candidate page's "don't contact again" control: an internal record, so no card (P17). It
- * runs the agent's own stop (pause_campaign with an address, or allow_again) on this
- * conversation's mail connection for every address the role's records hold for the person; with
- * no mail connection no campaign can hold them, so the stop record is the whole stop. Only a
- * person of this conversation's role, read by key, never a typed address.
+ * stops each role-verified address across the account's mail connections. Lifting the account
+ * record is a single operation and does not put anyone back in a campaign.
  */
 export async function executeCandidateContact(
   deps: {
@@ -86,57 +84,78 @@ export async function executeCandidateContact(
     select: { id: true, botId: true },
   });
   if (!run) throw new IsolationError();
-  const mail = await deps.prisma.botMcpServer.findFirst({
-    where: {
-      userId: actor.userId,
-      spaceId: actor.spaceId,
-      botId: { in: botIds },
-      server: {
-        userId: actor.userId,
-        spaceId: actor.spaceId,
-        enabled: true,
-        endpoint: INSTANTLY_MCP_ENDPOINT,
-        transport: "streamable_http" as const,
+  const owner = { userId: actor.userId, spaceId: actor.spaceId };
+  const official = { endpoint: INSTANTLY_MCP_ENDPOINT, transport: "streamable_http" };
+  // A campaign can outlive its assignment. Never use another conversation's bot to reach it.
+  const servers = await deps.prisma.mcpServer.findMany({
+    where: { ...owner, OR: [official, { recruitingRoleCampaigns: { some: owner } }] },
+    select: {
+      id: true, revision: true,
+      assignments: {
+        where: { ...owner, botId: { in: botIds }, server: { ...official, enabled: true } },
+        orderBy: { botId: "asc" }, select: { botId: true, allowAllTools: true, allowedTools: true },
       },
     },
-    orderBy: { botId: "asc" },
-    include: { server: true },
+  });
+  const mail = servers.flatMap(({ id, revision, assignments }) => {
+    const grant = assignments.find(({ allowAllTools, allowedTools }) => allowAllTools ||
+      (Array.isArray(allowedTools) && ["get_email", "list_emails"].every(tool => allowedTools.includes(tool))));
+    return grant ? [{ id, revision, botId: grant.botId }] : [];
   });
   const context: AdapterContext = {
     reauthorize: guard,
     operationId: randomUUID(),
     traceId: randomUUID(),
-    userId: actor.userId,
-    spaceId: actor.spaceId,
-    botId: mail?.botId ?? run.botId,
+    ...owner,
+    botId: run.botId,
     runId: run.id,
     signal: deps.signal ?? AbortSignal.timeout(30_000),
   };
+  const lift = input.action === "allow_again";
+  if (lift && !mail.length && servers.some(server => server.assignments.length)) throw new IsolationError();
+  let confirmed = lift || mail.length === servers.length;
   for (const email of addresses) {
-    await guard();
-    if (!mail) {
-      if (input.action === "stop") await recordContactStop(deps.prisma, context, email, null);
-      else await liftContactStop(deps.prisma, context, email);
+    if (lift && !mail.length) {
+      await guard();
+      await liftContactStop(deps.prisma, context, email);
       continue;
     }
-    for await (const event of deps.connectors.execute(
-      {
-        tool: "native_instantly_pause_campaign",
-        route: {
-          connectorId: "mcp",
-          resourceId: mail.server.id,
-          resourceRevision: mail.server.revision,
-          toolName: "native_instantly_pause_campaign",
-        },
-        executionId: randomUUID(),
-        args: { email, scope: "account", ...(input.action === "allow_again" ? { allow_again: true } : {}) },
-      },
-      context,
-    ))
-      if (event.type === "error") throw new Error("Could not change who is contacted");
+    let recorded = false;
+    for (const server of lift ? mail.slice(0, 1) : mail) {
+      await guard();
+      let stopped = false;
+      try {
+        for await (const event of deps.connectors.execute({
+          tool: "native_instantly_pause_campaign",
+          route: {
+            connectorId: "mcp", resourceId: server.id, resourceRevision: server.revision,
+            toolName: "native_instantly_pause_campaign",
+          },
+          executionId: randomUUID(),
+          args: { email, scope: "account", ...(lift ? { allow_again: true } : {}) },
+        }, { ...context, botId: server.botId })) {
+          if (event.type === "error") throw new Error("Could not change who is contacted");
+          if (event.type !== "result") continue;
+          const result = (event.data as { structuredContent?: { result?: Record<string, unknown> } })?.structuredContent?.result;
+          stopped = result?.stopped === true && result.email === email && result.contactScope === "person_across_account";
+        }
+      } catch (error) {
+        context.signal.throwIfAborted();
+        if (lift || error instanceof IsolationError) throw error;
+        stopped = false;
+      }
+      if (stopped) recorded = true;
+      else if (!lift) confirmed = false;
+    }
+    // A connector can fail before reaching the local stop. Its receipt is idempotent per address.
+    if (!lift && !recorded) {
+      await guard();
+      await recordContactStop(deps.prisma, context, email, null);
+    }
   }
   await guard();
-  return read();
+  const state = await read();
+  return { ...state, stopped: state.stopped && confirmed };
 }
 
 /** A committed removal authorizes only this person's existing queue in this role.
@@ -170,17 +189,7 @@ export async function reconcileRemovedOutreach(
       select: { server: { select: { id: true, revision: true } } },
     });
     const people = await prisma.$transaction(tx => readRoleDecisionPeople(tx, actor, roleId, keys));
-    const identities = people.map(person => [...new Set([person.stateKey, person.candidateKey, person.requestedKey])]);
-    const allKeys = [...new Set(identities.flat())];
-    const [byKey, stored] = await Promise.all([
-      roleAddressBook(prisma, actor, roleId, allKeys, true),
-      prisma.recruitingCandidate.findMany({
-        where: { roleId, candidateKey: { in: allKeys } },
-        select: { candidateKey: true, contactEmail: true, occurrences: { select: { linkedinUrl: true } } },
-      }),
-    ]);
-    const rows = new Map(stored.map(row => [row.candidateKey, row]));
-    for (const [index, person] of people.entries()) {
+    for (const person of people) {
       const check = async () => {
         signal.throwIfAborted();
         await context.reauthorize?.();
@@ -192,12 +201,11 @@ export async function reconcileRemovedOutreach(
         if (!current?.removedAt || current.revision !== person.revision || decision?.operation !== "pass" ||
           decision.source.messageId !== removal.sourceMessageId) throw new IsolationError();
       };
-      const candidateKeys = identities[index]!;
-      const addresses = new Set(candidateKeys.flatMap(candidateKey => [
-        ...(candidateKey.startsWith("email:") ? [candidateKey.slice(6)] : []),
-        ...(removal.queued ?? []).filter(lead => lead.candidateKey === candidateKey).map(lead => lead.email),
-        ...byKey(rows.get(candidateKey) ?? { candidateKey, occurrences: [] }),
-      ]));
+      const candidateKeys = [...new Set([person.stateKey, person.candidateKey, person.requestedKey])];
+      // A later address edit cannot expand the removal authorized by this decision.
+      const addresses = new Set((removal.queued ?? [])
+        .filter(lead => lead.candidateKey === person.stateKey)
+        .map(lead => lead.email));
       if (!addresses.size) continue;
       let confirmed = servers.length === bindings.length;
       for (const { server } of servers) for (const email of addresses) {

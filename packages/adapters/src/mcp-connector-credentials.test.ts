@@ -70,6 +70,58 @@ describe("deployment Instantly credentials", () => {
   });
 });
 
+it("refuses a direct contact-lookup service call before connecting or loading credentials", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const load = vi.fn();
+  const connector = new McpConnector(
+    {
+      botMcpServer: {
+        findFirst: vi.fn().mockResolvedValue({
+          ...ASSIGNMENT,
+          server: { ...SERVER, endpoint: "https://mcp.fullenrich.com/mcp" },
+        }),
+      },
+      $queryRaw: vi.fn().mockResolvedValue([]),
+    } as never,
+    { load } as never,
+    { network: TEST_NETWORK },
+  );
+  try {
+    const events = [];
+    for await (const event of connector.execute(
+      {
+        tool: "mcp__fullenrich__get_enrichment_results",
+        executionId: "unowned-job",
+        route: {
+          connectorId: "mcp",
+          resourceId: SERVER.id,
+          resourceRevision: 1,
+          toolName: "get_enrichment_results",
+        },
+        args: { enrichment_id: "foreign-job" },
+      },
+      {
+        spaceId: "w1",
+        userId: "u1",
+        botId: "bot-1",
+        signal: new AbortController().signal,
+      } as never,
+    ))
+      events.push(event);
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: "error",
+        message: expect.stringMatching(/go through find_emails/),
+      }),
+    ]);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+  } finally {
+    await connector.close();
+  }
+});
+
 describe("deployment contact enrichment", () => {
   afterEach(() => vi.unstubAllEnvs());
   const context = { userId: "user", spaceId: "space", signal: new AbortController().signal };

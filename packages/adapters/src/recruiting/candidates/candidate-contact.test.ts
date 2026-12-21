@@ -38,7 +38,9 @@ function setup(options: { candidate?: boolean; mail?: boolean } = {}) {
     const email = String(call.args.email);
     if (call.args.allow_again) stops.stopped.delete(email);
     else stops.stopped.add(email);
-    yield { type: "result" as const, data: {} };
+    yield { type: "result" as const, data: { structuredContent: { result: {
+      email, stopped: !call.args.allow_again, contactScope: "person_across_account",
+    } } } };
   });
   db.selected = options.candidate !== false;
   const prisma = {
@@ -49,9 +51,9 @@ function setup(options: { candidate?: boolean; mail?: boolean } = {}) {
       ),
     },
     run: { findFirst: vi.fn(async () => ({ id: "run", botId: "bot" })) },
-    botMcpServer: {
-      findFirst: vi.fn(async () =>
-        options.mail === false ? null : { botId: "bot", server: { id: "mail", revision: 1 } },
+    mcpServer: {
+      findMany: vi.fn(async () =>
+        options.mail === false ? [] : [{ assignments: [{ botId: "bot", allowAllTools: true }], id: "mail", revision: 1 }],
       ),
     },
   };
@@ -63,7 +65,7 @@ function setup(options: { candidate?: boolean; mail?: boolean } = {}) {
   };
   const run = (action: "read" | "stop" | "allow_again", candidateKey = "ada") =>
     executeCandidateContact(deps, actor, target, { roleId: "role", candidateKey, action });
-  return { calls, run, prisma };
+  return { calls, run, prisma, execute };
 }
 beforeEach(() => {
   db.roleId = "role";
@@ -101,6 +103,35 @@ it("records the stop itself when no mail connection can hold the person", async 
   const { calls, run } = setup({ mail: false });
   await expect(run("stop")).resolves.toMatchObject({ stopped: true });
   expect(calls).toEqual([]);
+  expect(stops.recordContactStop).toHaveBeenCalledTimes(2);
+});
+
+it("uses one authorized bot per server and lifts the account stop only once per address", async () => {
+  const { run, prisma, calls } = setup();
+  prisma.mcpServer.findMany.mockResolvedValue(["first", "second"].map(id => ({
+    id, revision: 1, assignments: [{ botId: "bot", allowAllTools: true }, { botId: "other", allowAllTools: true }],
+  })));
+  await expect(run("stop")).resolves.toMatchObject({ stopped: true });
+  expect(calls).toHaveLength(4);
+  await expect(run("allow_again")).resolves.toMatchObject({ stopped: false });
+  expect(calls.filter(call => call.args.allow_again)).toHaveLength(2);
+  prisma.mcpServer.findMany.mockResolvedValue([{ id: "first", revision: 1, assignments: [{ botId: "bot", allowAllTools: false }] }]);
+  await expect(run("stop")).resolves.toMatchObject({ stopped: false, stoppedAddresses: ["ada@x.test", "ada@work.test"] });
+  await expect(run("allow_again")).rejects.toThrow();
+  expect(calls).toHaveLength(6);
+});
+
+it("keeps local stops without claiming clearance from a failed connection or another address's receipt", async () => {
+  const { run, execute } = setup();
+  execute.mockImplementationOnce(async function* () { throw new Error("offline"); });
+  execute.mockImplementationOnce(async function* () {
+    yield { type: "result", data: { structuredContent: { result: {
+      stopped: true, email: "another@x.test", contactScope: "person_across_account",
+    } } } };
+  });
+  await expect(run("stop")).resolves.toMatchObject({
+    stopped: false, stoppedAddresses: ["ada@x.test", "ada@work.test"],
+  });
   expect(stops.recordContactStop).toHaveBeenCalledTimes(2);
 });
 

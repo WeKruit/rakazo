@@ -15,7 +15,7 @@ import { IsolationError, Prisma as Sql } from "@rakazo/db"
 import { accountPlan, claimPoolMailbox, planRoom, releasePoolMailbox } from "@rakazo/domain/accounts";
 import { z } from "zod";
 import type { InstantlyRest } from "./instantly-native-writes.js";
-import { orderedAccounts, paidMailboxesHeld } from "./mailbox-orders.js";
+import { freeOrderFor, openingAddressStates, orderedAccounts, paidMailboxesHeld } from "./mailbox-orders.js";
 import { toolOperation } from "./turn-report.js";
 
 const DisplayName = z
@@ -135,8 +135,8 @@ const recordedSender = (db: Pick<PrismaClient, "recruitingSendingMailbox">, emai
     where: { email: email.trim().toLowerCase() },
     select: { userId: true, spaceId: true, mcpServerId: true },
   });
-const own = (context: AdapterContext) => ({ userId: context.userId, spaceId: context.spaceId });
-const receiptScope = (context: AdapterContext) => ({
+const own = (context: Pick<AdapterContext, "userId" | "spaceId">) => ({ userId: context.userId, spaceId: context.spaceId });
+const receiptScope = (context: Pick<AdapterContext, "userId" | "spaceId">) => ({
   spaceId: context.spaceId,
   run: own(context),
   kind: "instantly_sender_account",
@@ -256,6 +256,9 @@ export async function defaultSendingMailbox(
 }
 
 /** Provisioning and warmup are distinct: active warmup is ongoing, never a promised ready date. */
+const accountUsable = (account: Record<string, unknown>) =>
+  account.status === 1 && account.setup_pending === false;
+
 export async function sendingMailboxState(rest: InstantlyRest, email: string) {
   let account: Record<string, unknown>;
   try {
@@ -274,10 +277,10 @@ export async function sendingMailboxState(rest: InstantlyRest, email: string) {
     state:
       account.setup_pending === true
         ? "provisioning"
-        : account.status === 1 && account.setup_pending === false
+        : accountUsable(account)
           ? "active"
           : "unavailable",
-    usable: account.status === 1 && account.setup_pending === false,
+    usable: accountUsable(account),
     warmup:
       account.warmup_status === 1
         ? "active"
@@ -291,6 +294,17 @@ export async function sendingMailboxState(rest: InstantlyRest, email: string) {
   };
 }
 
+export async function requireActiveSendingMailbox(rest: InstantlyRest, email: string) {
+  const state = await sendingMailboxState(rest, email);
+  if (!state.usable)
+    throw new SendingMailboxError(
+      "sender_not_ready",
+      `Nothing was sent: the sending address ${email} is not active yet (${state.state}). You can still read and edit saved drafts.`,
+      email,
+    );
+  return state;
+}
+
 export async function requireSendingMailboxReady(
   prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
   rest: InstantlyRest,
@@ -299,19 +313,22 @@ export async function requireSendingMailboxReady(
 ) {
   const mine = await confirmedSendingMailbox(prisma, context, email);
   if (!mine) throw new IsolationError("Confirm this account's sending address before sending.");
-  const state = await sendingMailboxState(rest, email);
-  if (!state.usable)
-    throw new SendingMailboxError(
-      "sender_not_ready",
-      `Nothing was sent: the sending address ${email} is not active yet (${state.state}). The draft is saved and can still be read and edited; this conversation is told once when the address is active.`,
-      email,
-    );
+  const state = await requireActiveSendingMailbox(rest, email);
   if (!("displayName" in state) || state.displayName !== mine.displayName)
     throw new SendingMailboxError(
       "sender_changed",
       "The sending display name changed. Review this account's sender before sending.",
     );
   return state;
+}
+
+/** Preserve the provider error for the connector while carrying the verified setup address. */
+export class SenderSetupPending extends Error {
+  readonly state = "setup_pending";
+
+  constructor(readonly email: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
 }
 
 /** A confirmed sending mailbox that cannot send as it stands. */
@@ -347,7 +364,7 @@ async function validateOrder(rest: InstantlyRest, value: Sender) {
 }
 
 async function requireSenderApproval(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   context: AdapterContext,
   serverId: string,
   args: unknown,
@@ -357,7 +374,7 @@ async function requireSenderApproval(
   const [effect, source] = await Promise.all([
     prisma.externalEffect.findUnique({
       where: { id: context.senderConfirmationEffectId },
-      include: { run: { select: { userId: true, spaceId: true, botId: true, threadId: true } } },
+      include: { run: { select: { userId: true, spaceId: true, botId: true, threadId: true, status: true } } },
     }),
     prisma.mcpServer.findFirst({
       where: { id: serverId, ...own(context), enabled: true },
@@ -368,6 +385,8 @@ async function requireSenderApproval(
     !effect ||
     !source ||
     effect.status !== "executing" ||
+    effect.run.status === "cancelled" ||
+    effect.run.status === "failed" ||
     effect.runId !== context.runId ||
     effect.spaceId !== context.spaceId ||
     effect.run.userId !== context.userId ||
@@ -463,6 +482,46 @@ async function ownedLegacySender(
   };
 }
 
+// Serialize the empty-pool decision with rakazo_claim_pool_mailbox, including the first
+// request when there is no order row to lock. An unverified purchase keeps its place.
+async function freeAddressOpening(tx: Prisma.TransactionClient, userId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"account-plan-mailbox:" + userId}, 0))`;
+  const order = await freeOrderFor(tx, userId);
+  return order && openingAddressStates.includes(order.status);
+}
+
+// Before orders were claimed as unknown, simulation held an executing row. Retire only
+// pre-dispatch reservations whose own approval stopped. Removing the old id also fences
+// a suspended worker: its update to unknown must succeed before it can place an order.
+async function releaseStoppedSimulations(
+  tx: Prisma.TransactionClient,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+) {
+  await tx.$executeRaw`
+    DELETE FROM external_effects reservation USING external_effects approval, runs r
+    WHERE reservation.kind = 'instantly_sender_account' AND reservation.status = 'executing'
+      AND reservation."spaceId" = ${context.spaceId} AND reservation."runId" = r.id
+      AND r."userId" = ${context.userId} AND r."spaceId" = reservation."spaceId"
+      AND reservation.result->>'emailProvider' IS NOT NULL AND NOT (reservation.result ? 'attached')
+      AND approval.id = reservation.request #>> '{confirmation,effectId}'
+      AND approval."runId" = r.id AND approval."spaceId" = reservation."spaceId"
+      AND (approval.status IN ('cancelled', 'failed')
+        OR (approval.status = 'executing' AND r.status IN ('cancelled', 'failed')))`;
+}
+
+// Automatic claims wait for every pending purchase. Distinct approved addresses share the cap.
+async function addressOpening(
+  tx: Prisma.TransactionClient,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+) {
+  if (await freeAddressOpening(tx, context.userId)) return true;
+  await releaseStoppedSimulations(tx, context);
+  return !!(await tx.externalEffect.findFirst({
+    where: { ...receiptScope(context), status: { in: ["executing", "unknown"] } },
+    select: { id: true },
+  }));
+}
+
 /**
  * An account on a plan with no sending address yet takes the product's ready mailboxes up to its
  * plan's own allowance on its first mail call, under its sign-up name; the recruiter never picks or
@@ -474,7 +533,7 @@ async function ownedLegacySender(
  */
 export async function claimPlanPoolMailboxes(
   prisma: PrismaClient,
-  context: Pick<AdapterContext, "userId" | "spaceId">,
+  context: Pick<AdapterContext, "userId" | "spaceId" | "onFreeAddressRequest">,
 ): Promise<string[]> {
   if (await hasOutreachMailbox(prisma, context)) return [];
   const legacy = await prisma.recruitingRoleCampaign.findFirst({
@@ -485,18 +544,23 @@ export async function claimPlanPoolMailboxes(
   const plan = await accountPlan(prisma, context.userId);
   if (!plan) return [];
   const allowance = plan.limits.mailboxes - plan.purchasedMailboxes;
-  const taken: string[] = [];
-  // Each claim is atomic and stops at the allowance, so a parallel request never passes it.
-  for (let i = 0; i < allowance; i++) {
-    const claimed = await claimPoolMailbox(prisma, context.userId, allowance);
-    if (!claimed) break;
-    taken.push(claimed.email);
-  }
-  // Opening an address is side bookkeeping: it never holds up the call that needed one.
+  const taken = await prisma.$transaction(async (tx) => {
+    if (await addressOpening(tx, context)) return [];
+    const addresses: string[] = [];
+    for (let i = 0; i < allowance; i++) {
+      const claimed = await claimPoolMailbox(tx, context.userId, allowance);
+      if (!claimed) break;
+      addresses.push(claimed.email);
+    }
+    if (!addresses.length) await openAddressWhenPoolEmpty(tx, context.userId);
+    return addresses;
+  });
   if (!taken.length)
-    await openAddressWhenPoolEmpty(prisma, context.userId).catch((error: unknown) =>
-      getLogger().warn("sending address not requested", { error: String(error) }),
-    );
+    try {
+      await context.onFreeAddressRequest?.();
+    } catch (error) {
+      getLogger().warn("sending address wait failed", { error: String(error) });
+    }
   return taken;
 }
 
@@ -513,10 +577,14 @@ export async function adoptAssignedSenders(
   rest: InstantlyRest,
   context: AdapterContext,
   serverId: string,
+  { claimPool = true, claimed }: {
+    claimPool?: boolean;
+    claimed?: { email: string; usable?: boolean };
+  } = {},
 ) {
   if (!context.runId) return [];
   // A new account takes its addresses here; one given back as unusable is replaced.
-  await claimPlanPoolMailboxes(prisma, context);
+  if (claimPool) await claimPlanPoolMailboxes(prisma, context);
   const assignments = await prisma.sendingMailboxAssignment.findMany({
     where: { userId: context.userId },
     orderBy: [{ createdAt: "asc" }, { email: "asc" }],
@@ -574,7 +642,12 @@ export async function adoptAssignedSenders(
     });
     if (recorded !== "other") adopted.push(email);
     if (recorded !== "new") continue;
-    if (value.displayName !== current) await refreshMailbox(rest, email, value.displayName);
+    const claim = claimed?.email === email ? claimed : undefined;
+    const usable =
+      value.displayName === current
+        ? accountUsable(account)
+        : (await refreshMailbox(rest, email, value.displayName, claim && readSetupMailbox)).usable;
+    if (claim) claim.usable = usable;
   }
   return adopted;
 
@@ -660,6 +733,9 @@ export async function adoptLegacySender(
   });
 }
 
+/** The wait passes the delivered address only after verifying the order and assignment. */
+export const mailboxPoll = Symbol("mailboxPoll");
+
 /** A confirmed sender is an existing native receipt, never authority to activate a campaign. */
 export async function ensureSendingIdentity(
   prisma: PrismaClient,
@@ -670,13 +746,20 @@ export async function ensureSendingIdentity(
 ) {
   const input = EnsureSenderInput.parse(raw);
   await context.reauthorize?.();
+  if (input.operation === "read" && mailboxPoll in context && typeof context[mailboxPoll] === "string") {
+    const email = context[mailboxPoll];
+    return { senders: [{ email, ...(await sendingMailboxState(rest, email)) }] };
+  }
   const settings = await prisma.deploymentSettings.findUnique({
     where: { id: "default" },
     select: { senderSelfSetup: true },
   });
   // Mailboxes are added for an account by us; a recruiter sets one up only where the deployment allows it.
   const selfSetup = settings?.senderSelfSetup === true;
-  await adoptAssignedSenders(prisma, rest, context, serverId);
+  const polling = mailboxPoll in context;
+  // An exact-address confirmation must not first claim or order another address.
+  if (!polling)
+    await adoptAssignedSenders(prisma, rest, context, serverId, { claimPool: input.operation !== "confirm" });
   // The account's plan sets how many sending addresses it may hold (null: no limit).
   const plan = await accountPlan(prisma, context.userId);
   const limit = plan?.limits.mailboxes ?? null;
@@ -697,16 +780,20 @@ export async function ensureSendingIdentity(
           observed.some(
             (account) => account.email === value.email && account.displayName === value.displayName,
           )
-        )
-          await completeSender(prisma, row, context, serverId, value);
+        ) {
+          if (polling) mine.push(value);
+          else await completeSender(prisma, row, context, serverId, value);
+        }
       }
     }
-    const current = await confirmedSendingMailboxes(prisma, context);
+    const current = polling || !pending.length ? mine : await confirmedSendingMailboxes(prisma, context);
     return {
       senders: await Promise.all(
         current.map(async ({ email, displayName }) => ({
           email,
-          ...(await refreshMailbox(rest, email, displayName)),
+          ...(polling
+            ? await sendingMailboxState(rest, email)
+            : await refreshMailbox(rest, email, displayName, readSetupMailbox)),
         })),
       ),
       pending: pending.flatMap((row) => {
@@ -771,7 +858,11 @@ export async function ensureSendingIdentity(
       limit === null || !plan
         ? limit
         : limit - plan.purchasedMailboxes + (await paidMailboxesHeld(prisma, context.userId));
-    const pooled = await claimPoolMailbox(prisma, context.userId, poolLimit);
+    const pooled = await prisma.$transaction(async (tx) => {
+      if (await addressOpening(tx, context)) return;
+      return claimPoolMailbox(tx, context.userId, poolLimit);
+    });
+    if (pooled === undefined) return { state: "setup_pending", ...limitFacts };
     if (!pooled && limit !== null && planRoom(plan, "mailboxes") === 0)
       return {
         state: "limit_reached",
@@ -783,11 +874,13 @@ export async function ensureSendingIdentity(
         where: { email: pooled.email, userId: context.userId },
         data: { displayName: input.display_name },
       });
-      await adoptAssignedSenders(prisma, rest, context, serverId);
+      const claimed: { email: string; usable?: boolean } = { email: pooled.email };
+      await adoptAssignedSenders(prisma, rest, context, serverId, { claimPool: false, claimed });
       const added = await confirmedSendingMailbox(prisma, context, pooled.email);
       if (added)
         return {
           state: "added",
+          usable: claimed.usable ?? (await readSetupMailbox(rest, added.email)).usable,
           email: added.email,
           displayName: added.displayName,
           ...limitFacts,
@@ -870,8 +963,24 @@ export async function ensureSendingIdentity(
           emailProvider: domainAccounts[0]!.emailProvider,
         };
   const confirmation = await requireSenderApproval(prisma, context, serverId, raw);
+  const prior = await prisma.externalEffect.findUnique({
+    where: { idempotencyKey: key(email) },
+    select: { status: true },
+  });
+  const simulate = !value.attached && prior?.status !== "unknown" && prior?.status !== "completed";
+  if (simulate) {
+    if (accounts.some((row) => row.email === email))
+      throw new Error("That address is already in use. Choose a different address.");
+    await validateOrder(rest, value);
+    await context.reauthorize?.();
+  }
   const outcome = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["sending-identity", context.userId, context.spaceId])}, 0))`;
+    await tx.$queryRaw`SELECT e.id FROM external_effects e JOIN runs r ON r.id = e."runId"
+      JOIN mcp_servers m ON m.id = ${serverId} WHERE e.id = ${confirmation.effectId} FOR SHARE`;
+    const current = await requireSenderApproval(tx, context, serverId, raw);
+    if (current.requestHash !== confirmation.requestHash) throw new IsolationError();
+    if (simulate) await releaseStoppedSimulations(tx, context);
     const existing = await tx.externalEffect.findUnique({
       where: { idempotencyKey: key(email) },
       include: { run: { select: { userId: true, spaceId: true } } },
@@ -887,46 +996,43 @@ export async function ensureSendingIdentity(
       const recorded = sender(existing.result);
       if (!recorded || recorded.displayName !== value.displayName || recorded.email !== email)
         throw new IsolationError();
-      if (existing.status === "failed") {
-        const used = await tx.externalEffect.count({
-          where: {
-            ...receiptScope(context),
-            status: { in: ["executing", "unknown", "completed"] },
-          },
-        });
-        if (limit !== null && used >= limit)
-          throw new Error(`This account can have up to ${limit} sending addresses.`);
-        await tx.externalEffect.update({
-          where: { id: existing.id },
-          data: { status: "executing" },
-        });
-        return { created: true, effect: existing };
-      }
-      return { created: false, effect: existing };
+      if (existing.status !== "failed") return { created: false, effect: existing };
+      const previous = (existing.request as { confirmation?: typeof confirmation })?.confirmation;
+      if (!value.attached && previous?.effectId === confirmation.effectId)
+        throw new IsolationError("Confirm this sending address again before retrying.");
     }
-    if (!context.runId) throw new IsolationError();
+    if (!context.runId || (!value.attached && !simulate)) throw new IsolationError();
+    if (!value.attached && (await freeAddressOpening(tx, context.userId)))
+      throw new Error("A sending address is already being opened for this account.");
     const used = await tx.externalEffect.count({
       where: { ...receiptScope(context), status: { in: ["executing", "unknown", "completed"] } },
     });
     if (limit !== null && used >= limit)
       throw new Error(`This account can have up to ${limit} sending addresses.`);
-    const effect = await tx.externalEffect.create({
-      data: {
-        spaceId: context.spaceId,
-        runId: context.runId,
-        kind: "instantly_sender_account",
-        status: "executing",
-        idempotencyKey: key(email),
-        request: { serverId, confirmation },
-        result: value as unknown as Prisma.InputJsonValue,
-      },
-    });
+    context.signal.throwIfAborted();
+    // Commit the exact approval with the dispatch claim. A lost response must never allow a retry.
+    const claim = {
+      runId: context.runId,
+      status: value.attached ? "executing" : "unknown",
+      request: { serverId, confirmation },
+      result: value as unknown as Prisma.InputJsonValue,
+    };
+    const effect = existing
+      ? await tx.externalEffect.update({ where: { id: existing.id }, data: claim })
+      : await tx.externalEffect.create({
+          data: {
+            ...claim,
+            spaceId: context.spaceId,
+            kind: "instantly_sender_account",
+            idempotencyKey: key(email),
+          },
+        });
     return { created: true, effect };
   });
   if (!outcome.created) {
     if (outcome.effect.status !== "completed")
       return { state: "setup_pending", email, displayName: value.displayName, readyAt: null };
-    return { email, ...(await refreshMailbox(rest, email, value.displayName)) };
+    return { email, ...(await refreshMailbox(rest, email, value.displayName, readSetupMailbox)) };
   }
   try {
     if (value.attached) {
@@ -936,14 +1042,6 @@ export async function ensureSendingIdentity(
       await completeSender(prisma, outcome.effect, context, serverId, value);
       return { email, ...state };
     }
-    if (accounts.some((row) => row.email === email))
-      throw new Error("That address is already in use. Choose a different address.");
-    await validateOrder(rest, value);
-    await context.reauthorize?.();
-    await prisma.externalEffect.update({
-      where: { id: outcome.effect.id },
-      data: { status: "unknown" },
-    });
     let ordered: Record<string, unknown>;
     try {
       ordered = await rest("POST", "/dfy-email-account-orders", orderBody(value, false));
@@ -958,6 +1056,7 @@ export async function ensureSendingIdentity(
           where: { id: outcome.effect.id, status: "unknown" },
           data: { status: "failed" },
         });
+      else if (!(error instanceof IsolationError)) throw new SenderSetupPending(email, error);
       throw error;
     }
     if (
@@ -975,25 +1074,44 @@ export async function ensureSendingIdentity(
       );
     await context.reauthorize?.();
     await completeSender(prisma, outcome.effect, context, serverId, value);
-    return { email, ...(await refreshMailbox(rest, email, value.displayName)) };
+    return { email, ...(await refreshMailbox(rest, email, value.displayName, readSetupMailbox)) };
   } catch (error) {
-    await prisma.externalEffect.updateMany({
-      where: { id: outcome.effect.id, status: "executing" },
-      data: { status: "failed" },
-    });
+    if (value.attached)
+      await prisma.externalEffect.updateMany({
+        where: { id: outcome.effect.id, status: "executing" },
+        data: { status: "failed" },
+      });
     // A provider order can have succeeded before a lost response. Retain its claim; never POST twice.
     throw error;
   }
 }
 
-async function refreshMailbox(rest: InstantlyRest, email: string, displayName: string) {
-  let state = await sendingMailboxState(rest, email);
+async function readSetupMailbox(rest: InstantlyRest, email: string) {
+  try {
+    return await sendingMailboxState(rest, email);
+  } catch (error) {
+    if (
+      error instanceof IsolationError ||
+      (error instanceof Error && "status" in error && (error.status === 401 || error.status === 403))
+    )
+      throw error;
+    throw new SenderSetupPending(email, error);
+  }
+}
+
+async function refreshMailbox(
+  rest: InstantlyRest,
+  email: string,
+  displayName: string,
+  read = sendingMailboxState,
+) {
+  let state = await read(rest, email);
   if (state.usable && (!("displayName" in state) || state.displayName !== displayName)) {
     await rest("PATCH", `/accounts/${encodeURIComponent(email)}`, {
       first_name: displayName,
       last_name: "",
     });
-    state = await sendingMailboxState(rest, email);
+    state = await read(rest, email);
     if (!("displayName" in state) || state.displayName !== displayName)
       throw new Error("The sending display name has not been saved yet. Sending must wait.");
   }

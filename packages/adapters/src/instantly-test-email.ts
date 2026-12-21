@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import { IsolationError, type PrismaClient } from "@rakazo/db";
 import {
   type EmailPersonFields,
   literalEmailReady,
@@ -20,9 +20,9 @@ import {
   isTemplated,
   liveSteps,
   type Person,
-  requireOwnMailbox,
   SendTestEmailInput,
 } from "./instantly-native-writes.js";
+import { writeOutcomeUnknown } from "./send-outcome.js";
 import { outreachStops } from "./outreach-stops.js";
 import { requireInternalRecipients } from "./stage-delivery.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
@@ -275,28 +275,51 @@ export function confirmedTestRequest(args: unknown) {
   return parsed.data;
 }
 
+/** The provider has no test inbox to read back. Preserve what was accepted before the failure. */
+export class TestEmailDispatchError extends Error {
+  constructor(readonly receipt: {
+    from: string;
+    to: string[];
+    sent: InstantlyTestDisplay["emails"];
+    unknown: InstantlyTestDisplay["emails"];
+    notSent: InstantlyTestDisplay["emails"];
+  }, cause: unknown) {
+    const accepted = receipt.sent.map(({ step }) => step).join(", ") || "none";
+    const missing = receipt.notSent.map(({ step }) => step).join(", ") || "none";
+    super(`Test steps accepted by the provider: ${accepted}. Unconfirmed: ${receipt.unknown[0]?.step ?? "none"}. Not sent: ${missing}.`, { cause });
+  }
+}
+
 /** Sends the confirmed test emails, one provider test send each, from the role's mailbox. */
-export async function sendTestEmails(rest: InstantlyRest, args: unknown) {
+export async function sendTestEmails(
+  rest: InstantlyRest,
+  args: unknown,
+  ready: (rest: InstantlyRest, from: string) => Promise<unknown>,
+) {
   const request = confirmedTestRequest(args);
-  await requireOwnMailbox(rest, request.test.from);
-  for (const email of request.test.emails)
-    await rest("POST", "/emails/test", {
-      eaccount: request.test.from,
-      to_address_email_list: request.to.join(","),
-      subject: email.subject,
-      body: { html: email.html },
-    });
+  await ready(rest, request.test.from);
+  const { from, to, emails } = testEmailDisplay(request);
+  const steps = emails.map(email => ({ ...email, body: email.body.trim() }));
+  for (const [index, email] of request.test.emails.entries()) {
+    try {
+      await rest("POST", "/emails/test", {
+        eaccount: from,
+        to_address_email_list: to.join(","),
+        subject: email.subject,
+        body: { html: email.html },
+      });
+    } catch (error) {
+      const unknown = !(error instanceof IsolationError) && writeOutcomeUnknown(error);
+      throw new TestEmailDispatchError({
+        from, to, sent: steps.slice(0, index),
+        unknown: unknown ? steps.slice(index, index + 1) : [],
+        notSent: steps.slice(unknown ? index + 1 : index),
+      }, error);
+    }
+  }
   return {
-    // Each email's text exactly as delivered, names filled in: prod 12-19 a role told the
-    // recruiter its test greeted "{{firstName}}" from its draft while the mail read "Hi Adam".
-    sent: request.test.emails.map(({ step, subject, html }) => ({
-      step,
-      subject,
-      body: htmlToPlainText(html).trim(),
-    })),
-    from: request.test.from,
-    to: request.to,
-    state: `Sent now as a test to ${request.to.join(", ")} from ${request.test.from}. Nobody in the role was emailed, and the role's emails and sending did not change.`,
+    sent: steps, from, to,
+    state: `The provider accepted the test for ${to.join(", ")} from ${from}. The role's campaign did not change.`,
   };
 }
 

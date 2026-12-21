@@ -24,7 +24,7 @@ function compareHumanMessages(
     : left.createdAt.getTime() - right.createdAt.getTime();
 }
 
-export function candidateConsideration(actor: Actor, value: Prisma.JsonValue | null) {
+export function candidateConsideration(actor: Pick<Actor, "userId" | "spaceId">, value: Prisma.JsonValue | null) {
   if (value === null) return null;
   const state = RecruitingCandidateConsiderationSchema.parse(value);
   if (state.source.actor.userId !== actor.userId || state.source.actor.spaceId !== actor.spaceId)
@@ -42,13 +42,13 @@ export async function readRoleDecisionPeople(
   // Directory rows qualify source identities for display. Resolve decisions against the
   // role's stored identity, retaining the caller's key for correlating the result.
   const keys = inputKeys.map(key => key.replace(/^sourced:/, ""));
-  const known = new Map<string, { candidateKey: string; displayName: string }>();
+  const known = new Map<string, { candidateKey: string; displayName: string; email?: string | null }>();
   if (keys.some((key) => key.startsWith("email:") || key.startsWith("contact:"))) {
     for (const contact of await readRoleMailContacts(tx, actor, roleId)) {
       if (!contact.sources.length)
-        known.set(contact.key, { candidateKey: contact.key, displayName: contact.email });
+        known.set(contact.key, { candidateKey: contact.key, displayName: contact.email, email: contact.email });
       else if (contact.key.startsWith("contact:") && contact.sources.length === 1)
-        known.set(contact.key, { candidateKey: contact.sources[0]!, displayName: contact.email });
+        known.set(contact.key, { candidateKey: contact.sources[0]!, displayName: contact.email, email: contact.email });
     }
   }
   for (const member of await readRoleCrmDecisionPeople(tx, actor, roleId, keys))
@@ -101,6 +101,7 @@ export async function readRoleDecisionPeople(
         requestedKey: inputKey,
         candidateKey,
         stateKey,
+        decisionEmails: [member?.email, row?.contactEmail].filter((email): email is string => !!email),
         revision: row?.revision ?? 0,
         consideration: row?.consideration ?? null,
         verdict: row?.verdict ?? null,
@@ -205,11 +206,15 @@ export async function setCandidateDecisionInTransaction(
   });
   await persistRoleDecisionPeople(tx, roleId, candidates);
   for (const candidate of candidates) {
+    const prior = candidate.removedAt && operation !== "resume"
+      ? candidateConsideration(actor, candidate.consideration) : null;
+    const removalMessageIds = new Set(prior?.removalMessageIds ?? (prior ? [prior.source.messageId] : []));
+    if (operation === "pass" && removeFromRole) removalMessageIds.add(human.id);
     const changed = await tx.recruitingCandidate.updateMany({
       where: { roleId, candidateKey: candidate.stateKey, revision: candidate.revision },
       data: {
         revision: { increment: 1 },
-        consideration,
+        consideration: removalMessageIds.size ? { ...consideration, removalMessageIds: [...removalMessageIds] } : consideration,
         // Off the role on the recruiter's word; a resume puts them back (user 12-20).
         ...(operation === "pass" && removeFromRole ? { removedAt: new Date(), shortlisted: false, shortlistedAt: null } : {}),
         ...(operation === "resume" ? { removedAt: null } : {}),

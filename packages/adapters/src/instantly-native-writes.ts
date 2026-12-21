@@ -69,6 +69,7 @@ import {
   ensureSendingIdentity,
   noSelfSetup,
   ownMailboxSendingAllowed,
+  requireActiveSendingMailbox,
   requireSendingMailboxReady,
   SendingMailboxError,
   sendingMailboxState,
@@ -418,6 +419,20 @@ const tool = (name: string, schema: z.ZodType, readOnly: boolean, description: s
   readOnly,
   description,
 });
+const pauseCampaign = tool(
+  "pause_campaign",
+  PauseCampaignInput,
+  false,
+  "Pauses a campaign; stops further sends. With email and scope=role, stop that person only for the current role, including queued follow-ups. Use scope=account for account-wide opt-out. Report the returned outcome before claiming they are paused. allow_again lifts that stop.",
+);
+
+/** A local opt-out still takes effect if the provider has run out of credits. */
+export function isInstantlyContactStop(toolName: string, args: unknown) {
+  if (toolName !== pauseCampaign.toolName) return false;
+  const parsed = PauseCampaignInput.safeParse(args);
+  return parsed.success && !!parsed.data.email && !parsed.data.allow_again && !parsed.data.follow_ups_only;
+}
+
 export const nativeInstantlyWrites = [
   tool(
     "ensure_sender",
@@ -473,12 +488,7 @@ export const nativeInstantlyWrites = [
     false,
     "This campaign cannot carry file attachments. An email that requires a role PDF goes from the recruiter's Gmail send (send_message with attachmentArtifactId) when it is offered; otherwise leave it unsent and report that no connected mailbox can attach it. Sends the campaign's first email by activating it (also resumes a paused one), after its confirmation card; the campaign needs its email saved first (ensure_role_campaign steps). With recipients, only those people are emailed and the card lists only them; people staged with add_shortlist_leads on a campaign already sending are emailed this way. Without recipients it sends to everyone in the campaign. send_now sends people who are queued (for later sending hours, or behind the gap between emails) as soon as the mail service picks them up (usually a few minutes, at most about 15), one a minute; its card lists who is queued.",
   ),
-  tool(
-    "pause_campaign",
-    PauseCampaignInput,
-    false,
-    "Pauses a campaign; stops further sends. With email and scope=role, stop that person only for the current role, including queued follow-ups. Use scope=account for account-wide opt-out. Report the returned outcome before claiming they are paused. allow_again lifts that stop.",
-  ),
+  pauseCampaign,
   tool(
     "get_email",
     EmailIdInput,
@@ -2071,9 +2081,8 @@ export async function requireReplySendingMailboxReady(
     try {
       return await requireSendingMailboxReady(prisma, rest, context, email);
     } catch (error) {
-      throw new MailReplySendingError(
-        error instanceof SendingMailboxError ? error.code : "sender_unavailable",
-      );
+      if (error instanceof SendingMailboxError) throw new MailReplySendingError(error.code, error.email);
+      throw new MailReplySendingError("sender_unavailable");
     }
   }
   const roleId = await activeRoleId(prisma, context);
@@ -2151,10 +2160,10 @@ async function replyToEmail(
   const eaccount =
     input.eaccount ?? (typeof original.eaccount === "string" ? original.eaccount : "");
   if (!eaccount) throw new Error("The original email names no mailbox; pass eaccount");
-  await requireOwnMailbox(rest, eaccount);
-  await ready?.(eaccount, original);
   if (typeof original.eaccount === "string" && !sameAddress(original.eaccount, eaccount))
     throw new Error(`${input.reply_to_uuid} is not in the ${eaccount} mailbox`);
+  if (ready) await ready(eaccount, original);
+  else await requireActiveSendingMailbox(rest, eaccount);
   const subject =
     input.subject ??
     (typeof original.subject === "string" && original.subject.trim()
@@ -4212,7 +4221,7 @@ export async function runInstantlyWrite(
         activateCampaign(prisma, rest, context, serverId, input, Boolean(owned)),
       );
     }
-    case "native_instantly_pause_campaign": {
+    case pauseCampaign.toolName: {
       const input = PauseCampaignInput.parse(args);
       if (context.removedFromRole !== undefined &&
           (!input.email || input.scope !== "role" || !input.role_id || input.allow_again || input.follow_ups_only))
@@ -4248,19 +4257,22 @@ export async function runInstantlyWrite(
       const original = await readEmail(rest, input.id);
       if (!input.check_sender) return original;
       let error: MailReplyErrorCode | undefined;
-      if (owned) {
-        try {
+      try {
+        const mailbox = String(original.eaccount ?? "");
+        if (!mailbox) throw new MailReplySendingError("sender_unavailable");
+        if (owned)
           await requireReplySendingMailboxReady(
             prisma,
             accountRest,
             context,
             serverId,
             original,
-            String(original.eaccount ?? ""),
+            mailbox,
           );
-        } catch (cause) {
-          error = cause instanceof MailReplySendingError ? cause.code : "sender_unavailable";
-        }
+        else await requireActiveSendingMailbox(rest, mailbox);
+      } catch (cause) {
+        error = cause instanceof MailReplySendingError || cause instanceof SendingMailboxError
+          ? cause.code : "sender_unavailable";
       }
       return { ...original, replySenderCheck: { ready: !error, ...(error ? { error } : {}) } };
     }
@@ -4293,10 +4305,10 @@ export async function runInstantlyWrite(
       );
     }
     case "native_instantly_send_test_email":
-      return sendTestEmails(rest, args);
+      return sendTestEmails(rest, args, requireActiveSendingMailbox);
     case "native_instantly_email_interview_guests":
       return sendInterviewGuestEmail(prisma, rest, context, args, {
-        ready: (from) => requireOwnMailbox(rest, from),
+        ready: (from) => requireActiveSendingMailbox(rest, from),
         html: bodyHtml,
       });
     case "native_instantly_change_role_emails": {

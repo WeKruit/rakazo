@@ -92,6 +92,7 @@ import {
   runInstantlyWrite,
   SERVICE_ONLY_INSTANTLY_WRITES,
 } from "./instantly-native-writes.js";
+import { TestEmailDispatchError } from "./instantly-test-email.js";
 import type { InstantlyEmail } from "./instantly-reply.js";
 import {
   accountOwnsEmail,
@@ -101,7 +102,7 @@ import {
   receivedInstantlyAnchor,
   sameInstantlyAddresses,
 } from "./instantly-reply.js";
-import { ownMailboxSendingAllowed, SendingMailboxError } from "./instantly-senders.js";
+import { ownMailboxSendingAllowed, SenderSetupPending, SendingMailboxError } from "./instantly-senders.js";
 import {
   DIRECT_TOOL_LIMIT,
   deferTools,
@@ -2300,7 +2301,18 @@ export class McpConnector implements ConnectorProvider {
           }
           return rest(method, path, body);
         },
-        { ...context, recruitingCampaignSourceRevision: credential.server.revision },
+        {
+          ...context,
+          recruitingCampaignSourceRevision: credential.server.revision,
+          onFreeAddressRequest: async () => {
+            if (this.options.jobs)
+              await armSendingMailboxWait(
+                { prisma: this.prisma, jobs: this.options.jobs },
+                context,
+                credential.server.id,
+              );
+          },
+        },
         credential.server.id,
         call.route!.toolName,
         call.args,
@@ -2427,18 +2439,17 @@ export class McpConnector implements ConnectorProvider {
               Object.entries(result).filter(([key]) => key !== "__rakazoSequenceObservation"),
             )
           : result;
-      if (
-        call.route!.toolName === "native_instantly_ensure_sender" &&
-        this.options.jobs &&
-        publicResult &&
-        typeof publicResult === "object" &&
-        !Array.isArray(publicResult)
-      ) {
-        await armSendingMailboxWait(
+      if (this.options.jobs && publicResult && typeof publicResult === "object" && !Array.isArray(publicResult)) {
+        const preflight = publicResult as { eaccount?: unknown; replySenderCheck?: { error?: unknown } };
+        const pendingReply = call.route!.toolName === "native_instantly_get_email" &&
+          call.args.check_sender === true && preflight.replySenderCheck?.error === "sender_not_ready";
+        const sender = call.route!.toolName === "native_instantly_ensure_sender" ? publicResult
+          : pendingReply && typeof preflight.eaccount === "string" ? preflight.eaccount : undefined;
+        if (sender) await armSendingMailboxWait(
           { prisma: this.prisma, jobs: this.options.jobs },
           context,
           credential.server.id,
-          publicResult,
+          sender,
         );
       }
       yield {
@@ -2448,19 +2459,34 @@ export class McpConnector implements ConnectorProvider {
           redactions,
         ),
       };
-    } catch (error) {
-      if (
-        (error instanceof SendingMailboxError || error instanceof MailReplySendingError) &&
-        error.code === "sender_not_ready" &&
-        error.email &&
-        call.route?.resourceId &&
-        this.options.jobs
-      )
+    } catch (failure) {
+      if (failure instanceof TestEmailDispatchError) {
+        const reason = sanitizeConnectorError(failure.cause, redactions);
+        yield {
+          type: "result",
+          data: redactConnectorPayload({
+            error: `${failure.message} ${reason}`,
+            ...(failure.receipt.unknown.length ? { uncertain: true } : {}),
+            structuredContent: { source: "local_native_instantly_rest", result: failure.receipt },
+          }, redactions),
+        };
+        return;
+      }
+      const error = failure instanceof SenderSetupPending ? failure.cause : failure;
+      const waiting =
+        failure instanceof SenderSetupPending &&
+        call.route?.toolName === "native_instantly_ensure_sender"
+          ? failure
+          : (error instanceof SendingMailboxError || error instanceof MailReplySendingError) &&
+              error.code === "sender_not_ready"
+            ? error.email
+            : undefined;
+      if (waiting && call.route?.resourceId && this.options.jobs)
         await armSendingMailboxWait(
           { prisma: this.prisma, jobs: this.options.jobs },
           context,
           call.route.resourceId,
-          error.email,
+          waiting,
         );
       // Zod and our own messages carry no secrets; the provider's own reason is redacted and kept
       // so the agent can correct its arguments; anything else stays generic.

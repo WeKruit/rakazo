@@ -86,12 +86,15 @@ const ownMailboxSend: ToolCheck = async (call) => {
 const PAID_SERVICES = new Set(["people-search", "fullenrich"]);
 /** Calls on those services that read work already paid for. */
 const READS_PAID_WORK = new Set(["get_enrichment_results", "get_credits"]);
+export function readsPaidWork(route: ConnectorRoute, args: ToolCheckCall["args"]) {
+  return route.connectorId === "mcp" &&
+    (READS_PAID_WORK.has(route.toolName) || (route.toolName === "agent_run" && args.runId !== undefined));
+}
 
 /** A paid search or lookup waits while the account's spend this month is at its cap. */
 const accountSpendCap: ToolCheck = async (call) => {
   const route = mcpRoute(call);
-  if (!route?.resourceId || READS_PAID_WORK.has(route.toolName)) return undefined;
-  if (route.toolName === "agent_run" && call.args.runId !== undefined) return undefined;
+  if (!route?.resourceId || readsPaidWork(route, call.args)) return undefined;
   const server = await call.prisma.mcpServer.findFirst({
     where: { id: route.resourceId, spaceId: call.spaceId },
     select: { slug: true },

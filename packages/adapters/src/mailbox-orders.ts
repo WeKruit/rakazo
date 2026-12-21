@@ -2,6 +2,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { MAILBOXES_PER_PACK } from "@rakazo/domain/accounts";
 import { getLogger } from "@rakazo/logging";
 import type { InstantlyRest } from "./instantly-native-writes.js";
+import { writeOutcomeUnknown } from "./send-outcome.js";
 
 /** How long to wait between looks for an order's mailboxes, and for how long at most. */
 const DELIVERY_CHECK_MS = 10 * 60 * 1000;
@@ -127,8 +128,18 @@ export async function orderedAccounts(rest: InstantlyRest) {
 
 /** The order row of an account's one free sending address (paid packs are 1, 2, ...). */
 export const FREE_ADDRESS_PACK = 0;
+export const openingAddressStates = ["pending", "ordering", "ordered"];
+
+export async function freeOrderFor(prisma: Pick<PrismaClient, "accountMailboxOrder">, userId: string) {
+  return prisma.accountMailboxOrder.findUnique({
+    where: { userId_pack: { userId, pack: FREE_ADDRESS_PACK } },
+    select: { status: true, email: true, createdAt: true },
+  });
+}
+
 /** Google holds at most this many addresses on one domain. */
 const ADDRESSES_PER_DOMAIN = 5;
+const UNVERIFIED_ORDER = "The sending address order is unverified.";
 
 /** The local part for a recruiter's names: `first.last`, ASCII letters and digits only. */
 export function addressLocalPart(firstName: string, lastName: string): string {
@@ -157,7 +168,7 @@ async function fulfilFreeAddress(deps: Deps, userId: string): Promise<boolean> {
       where: {
         userId,
         pack: FREE_ADDRESS_PACK,
-        status: { in: ["pending", "ordering", "ordered"] },
+        status: { in: openingAddressStates },
       },
       data: { status: "failed", error },
     });
@@ -255,29 +266,54 @@ async function fulfilFreeAddress(deps: Deps, userId: string): Promise<boolean> {
         ],
         simulation: deps.simulate,
       });
-      result =
-        placed.order_is_valid !== true
-          ? {
-              status: "failed",
-              error: `The order was refused: ${String(placed.order_error ?? "invalid")}.`,
-            }
-          : deps.simulate
-            ? { status: "simulated", orderedAt: now() }
-            : placed.order_placed === true
-              ? { status: "ordered", orderedAt: now() }
-              : { status: "failed", error: "The order was not placed." };
+      if (placed.order_is_valid === true && deps.simulate)
+        result = { status: "simulated", orderedAt: now() };
+      else if (placed.order_is_valid === true && placed.order_placed === true)
+        result = { status: "ordered", orderedAt: now() };
+      else if (
+        deps.simulate ||
+        placed.order_placed === false ||
+        (placed.order_is_valid === false && placed.order_placed !== true)
+      )
+        result = {
+          status: "failed",
+          error: placed.order_is_valid === true
+            ? "The order was not placed."
+            : `The order was refused: ${String(placed.order_error ?? "invalid")}.`,
+        };
+      else result = { status: "ordering", error: UNVERIFIED_ORDER };
     } catch (error) {
-      getLogger().error("free address order failed", { userId, error: String(error) });
-      result = { status: "failed", error: String(error).slice(0, 500) };
+      result =
+        !deps.simulate && writeOutcomeUnknown(error)
+          ? { status: "ordering", error: UNVERIFIED_ORDER }
+          : { status: "failed", error: String(error).slice(0, 500) };
     }
     await prisma.accountMailboxOrder.updateMany({
       where: { userId, pack: FREE_ADDRESS_PACK, status: "ordering" },
-      data: result,
+      data: { error: null, ...result },
     });
-    return result.status === "ordered";
+    return result.status === "ordered" || result.status === "ordering";
   }
 
-  if (order.status === "ordered" && order.email) {
+  // A restart can lose the POST receipt. Only read back the address already claimed.
+  if (order.status === "ordering" && order.email && !deps.simulate) {
+    const observed = await orderedAccounts(rest);
+    if (!observed.some((row) => row.email === order.email && row.displayName === displayName)) {
+      if (!order.error)
+        await prisma.accountMailboxOrder.updateMany({
+          where: { userId, pack: FREE_ADDRESS_PACK, status: "ordering", error: null },
+          data: { error: UNVERIFIED_ORDER },
+        });
+      return true;
+    }
+    const verified = await prisma.accountMailboxOrder.updateMany({
+      where: { userId, pack: FREE_ADDRESS_PACK, status: "ordering", email: order.email },
+      data: { status: "ordered", orderedAt: now(), error: null },
+    });
+    if (!verified.count) return true;
+  } else if (order.status !== "ordered") return false;
+
+  if (order.email) {
     let listed = false;
     try {
       const account = await rest("GET", `/accounts/${encodeURIComponent(order.email)}`);
@@ -286,6 +322,8 @@ async function fulfilFreeAddress(deps: Deps, userId: string): Promise<boolean> {
       if ((error as { status?: unknown } | null)?.status !== 404) throw error;
     }
     if (listed) {
+      const current = await prisma.accountMailboxOrder.findUnique({ where });
+      if (current?.status !== "ordered" || current.email !== order.email) return false;
       await prisma.sendingMailboxAssignment.createMany({
         data: [{ email: order.email, userId, displayName, assignedByUserId: userId }],
         skipDuplicates: true,
@@ -295,7 +333,7 @@ async function fulfilFreeAddress(deps: Deps, userId: string): Promise<boolean> {
       });
       if (held)
         await prisma.accountMailboxOrder.updateMany({
-          where: where.userId_pack,
+          where: { ...where.userId_pack, status: "ordered", email: order.email },
           data: { status: "delivered", deliveredAt: now() },
         });
       else await fail("The address is held by another account.");
@@ -478,10 +516,7 @@ export async function freeAddressRequest(
   email: string | null;
   addresses: string[];
 } | null> {
-  const order = await prisma.accountMailboxOrder.findUnique({
-    where: { userId_pack: { userId, pack: FREE_ADDRESS_PACK } },
-    select: { status: true, email: true },
-  });
+  const order = await freeOrderFor(prisma, userId);
   if (!order) return null;
   const state =
     order.status === "delivered"

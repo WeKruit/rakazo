@@ -39,7 +39,7 @@ import { runInstantlyWrite } from "./instantly-native-writes.js";
 import { createJobReconciler } from "./job-reconciler.js";
 import { receiveInstantlyPush } from "./mail-push.js";
 import { McpConnector } from "./mcp-connector.js";
-import { outreachStops, stopContact } from "./outreach-stops.js";
+import { outreachStops, roleAddressBook, stopContact } from "./outreach-stops.js";
 import { executeCandidateContact, reconcileRemovedOutreach } from "./recruiting/candidates/candidate-contact.js";
 import { readCandidateRecords } from "./recruiting/candidates/candidate-record.js";
 import { executeRecruitingCandidatesTool } from "./recruiting/candidates/candidates-tool.js";
@@ -926,11 +926,12 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     operation: "hold" | "pass" | "resume",
     expectedRevision: number,
     connector?: Pick<ConnectorProvider, "execute">,
+    removeFromRole = false,
   ) {
     const threadId = roleId;
     const effects = createEffectLedger(prisma);
     const services = { effects, confirmation: createSendConfirmation({ prisma, effects }) };
-    const text = `${operation} this person for this role.`;
+    const text = removeFromRole ? "Remove this person from this role." : `${operation} this person for this role.`;
     const msg = await prisma.$transaction((tx) =>
       createThreadMessageInTransaction(tx, {
         threadId,
@@ -952,6 +953,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       roleId,
       expectedRoleRevision: 1,
       operation,
+      ...(removeFromRole ? { removeFromRole } : {}),
       target: "candidate" as const,
       candidateKeys: [candidateKey],
       candidateRevisions: [{ candidateKey, expectedRevision }],
@@ -1184,7 +1186,10 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     const bindingId = randomUUID(), second = randomUUID(), campaignId = randomUUID();
     await createRoleCampaign(prisma, { ...scope, roleId, key: bindingId, mcpServerId: source, link: "own" }, {
-      campaignId, leads: { [candidateKey]: { email: contact, leadId: id } },
+      campaignId, leads: {
+        [candidateKey]: { email: contact, leadId: id },
+        other: { email: "other@example.test", leadId: "other-id" },
+      },
     });
     await prisma.mcpServer.create({ data: {
       ...scope, id: second, name: "mail", slug: second, transport: "streamable_http", endpoint: "https://mcp.instantly.ai/mcp",
@@ -1207,9 +1212,32 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     };
     const reconcile = () => reconcileRemovedOutreach({ prisma, connector }, actor, context, roleId, [candidateKey], receipt);
     try {
+      const deletes: string[] = [];
+      await expect(stopContact(prisma, async (method, path, body) => {
+        if (method === "DELETE") deletes.push(path);
+        return { items: (body as { campaign?: string })?.campaign === campaignId
+          ? [{ id, email: contact }, { id: "other-id", email: contact }] : [] };
+      }, { ...context, reauthorize: async () => {}, removedFromRole: { effectId, candidateKeys: [candidateKey] } },
+      source, { email: contact }, undefined, roleId)).rejects.toThrow("Another candidate owns this queued lead");
+      expect(deletes).toEqual([]);
+      // Looking up the old address alone hides the same lead after a provider-side edit.
+      await expect(stopContact(prisma, async (method, path, body) => {
+        if (method === "DELETE") deletes.push(path);
+        const page = body as { campaign?: string; contacts?: string[]; starting_after?: string };
+        if (page?.campaign !== campaignId || page.contacts) return { items: [] };
+        return page.starting_after
+          ? { items: [{ id, email: "changed@example.test", campaign: campaignId }] }
+          : { items: [{ id: "other-id", email: "other@example.test" }], next_starting_after: "next" };
+      }, { ...context, reauthorize: async () => {}, removedFromRole: { effectId, candidateKeys: [candidateKey] } },
+      source, { email: contact }, undefined, roleId)).rejects.toThrow("The queued lead changed address");
+      expect(deletes).toEqual([]);
+      expect(await prisma.recruitingRoleCampaign.findUnique({ where: { key: bindingId } }))
+        .toMatchObject({ state: { leads: { [candidateKey]: { leadId: id, email: contact } } } });
       expect(await reconcile()).toMatchObject({ unverified: [candidateKey] });
       // The first connection no longer has the email. The second still needs it on replay.
       expect(calls).toHaveLength(2);
+      // A later contact edit is not authority to remove a new recipient on replay.
+      await prisma.recruitingCandidate.update({ where, data: { contactEmail: "later@example.test" } });
       calls.length = 0;
       acknowledged = true;
       expect(await reconcile()).toMatchObject({ unverified: [], verified: [candidateKey] });
@@ -1239,16 +1267,24 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const retained = () => readCandidateRecords(prisma, actor, { roleId: platform, threadId: platform, emails: [address] })
       .then(result => result.get(address));
     const sentAt = new Date().toISOString();
-    let removed = false;
+    const second = randomUUID(), otherCampaign = randomUUID();
+    const queued = new Map<string, string>([[campaignId, "provider-lead"], [otherCampaign, "second-lead"]]);
+    const calls: string[] = [];
     const rest = vi.fn(async (method: string, path: string, body?: unknown) => {
-      if (method === "POST" && path === "/leads/list") return { items: !removed && (body as { campaign: string }).campaign === campaignId ? [{ id: "provider-lead", email: address }] : [] };
-      if (method === "DELETE" && path === "/leads/provider-lead") { removed = true; return {}; }
+      if (method === "POST" && path === "/leads/list") {
+        const lead = queued.get((body as { campaign: string }).campaign);
+        return { items: lead ? [{ id: lead, email: address }] : [] };
+      }
+      for (const [campaign, lead] of queued)
+        if (method === "DELETE" && path === `/leads/${lead}`) { queued.delete(campaign); return {}; }
       throw new Error("Unexpected provider operation");
     });
     const provider: Pick<ConnectorProvider, "execute"> = { async *execute(call, context) {
       expect(call.tool).toBe("native_instantly_pause_campaign");
-      const result = await stopContact(prisma, rest, context, source, { email: address, ...call.args });
-      yield { type: "result", data: result };
+      const server = call.route!.resourceId!;
+      calls.push(server);
+      const result = await stopContact(prisma, rest, context, server, { email: address, ...call.args });
+      yield { type: "result", data: { structuredContent: { result } } };
     } };
     const change = (action: "read" | "stop" | "allow_again", candidateKey = key) => executeCandidateContact({
       prisma, connectors: provider, reauthorize: async () => target, stillAuthorized: async () => true,
@@ -1260,8 +1296,26 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         delivery: "sent", campaignId, recipients: [address], emailed: [address], emailedAt: { [address]: sentAt },
       } } } } });
     expect(await change("read")).toMatchObject({ addresses: [address], stoppedAddresses: [], stopped: false });
-    expect(await change("stop")).toMatchObject({ stoppedAddresses: [address], stopped: true });
-    expect(removed).toBe(true);
+    await prisma.mcpServer.create({ data: {
+      ...scope, id: second, name: "mail", slug: second, transport: "streamable_http", endpoint: "https://mcp.instantly.ai/mcp",
+    } });
+    try {
+      await prisma.botMcpServer.create({ data: {
+        ...scope, botId: bot, serverId: second, allowAllTools: false, allowedTools: ["get_email", "list_emails"],
+      } });
+      await createRoleCampaign(prisma, { ...scope, roleId: analytics, key: randomUUID(), mcpServerId: second, link: "own" }, {
+        campaignId: otherCampaign, leads: { [key]: { email: address, leadId: "second-lead" } },
+      });
+      expect(await change("stop")).toMatchObject({ stoppedAddresses: [address], stopped: true });
+      expect(queued.size).toBe(0);
+      expect(calls.sort()).toEqual([source, second].sort());
+      await prisma.mcpServer.update({ where: { id: second }, data: { enabled: false } });
+      calls.length = 0;
+      expect(await change("stop")).toMatchObject({ stoppedAddresses: [address], stopped: false });
+      expect(calls).toEqual([source]);
+    } finally {
+      await prisma.mcpServer.delete({ where: { id: second } });
+    }
     expect(await retained()).toMatchObject({ candidateKey: key });
     expect((await outreachStops(prisma, scope, analytics, [address])).get(address)).toBe("do_not_contact");
     expect(await candidateMailCardRefusal(prisma, { ...scope, roleId: analytics }, [address], new Date())).toMatch(/never be contacted again/);
@@ -1681,23 +1735,50 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         );
       expect(await gate()).toMatch(/on hold/i);
       await expect(decide(`crm:${crmKey}`, "resume", 0)).rejects.toThrow();
-      await expect(decide(`crm:${person.id}`, "pass", 1)).resolves.toMatchObject({
-        status: "recorded",
-      });
-      expect(await gate()).toMatch(/passed/i);
+      const old = `old-${id}@example.test`, key = randomUUID();
+      const approvedAt = new Date();
+      const oldCard = () => candidateMailCardRefusal(prisma, { ...scope, roleId: analytics }, [old], approvedAt);
+      await createRoleCampaign(prisma, { ...scope, roleId: analytics, key, mcpServerId: source, link: "own" },
+        { campaignId: randomUUID(), leads: { [savedKey]: { email: old, leadId: randomUUID() } } });
+      try {
+        expect(await oldCard()).toMatch(/on hold/i);
+        const attempted: unknown[] = [];
+        const unavailable: Pick<ConnectorProvider, "execute"> = {
+          async *execute(call) {
+            attempted.push(call.args.email);
+            yield { type: "error", message: "Removal failed" };
+          },
+        };
+        await expect(decideMember(analytics, `crm:${person.id}`, person.name, "pass", 1, unavailable, true))
+          .resolves.toMatchObject({ status: "recorded", outreach: { status: "unverified" } });
+        expect(attempted).toEqual(expect.arrayContaining([old, decisionAddress]));
+        expect(await gate()).toMatch(/passed/i);
+        const book = await roleAddressBook(prisma, actor, analytics, [savedKey]);
+        expect(book({ candidateKey: savedKey, occurrences: [] })).toEqual([decisionAddress]);
+        expect(await oldCard()).toMatch(/passed/i);
+      } finally {
+        await prisma.recruitingRoleCampaign.deleteMany({ where: { roleId: analytics, key } });
+      }
+      expect(await oldCard()).toMatch(/passed/i);
+      await expect(decide(savedKey, "pass", 2)).resolves.toMatchObject({ status: "recorded" });
+      expect(await oldCard()).toMatch(/passed/i);
+      await expect(decide(savedKey, "hold", 3)).resolves.toMatchObject({ status: "recorded" });
+      expect(await gate()).toMatch(/on hold/i);
+      expect(await oldCard()).toMatch(/on hold/i);
       await addSourcedProfile(analytics, "linkedin:" + decisionProfile, decisionAddress);
-      await expect(decide("linkedin:" + decisionProfile, "resume", 2)).resolves.toMatchObject({
+      await expect(decide("linkedin:" + decisionProfile, "resume", 4)).resolves.toMatchObject({
         status: "recorded",
       });
       expect(await gate()).toBeUndefined();
+      expect(await oldCard()).toBeUndefined();
       const marked = await setRecruitingCandidateShortlist(prisma, actor, {
         threadId: analytics,
         roleId: analytics,
         candidateKey: crmKey,
-        expectedRevision: 3,
+        expectedRevision: 5,
         shortlisted: true,
       });
-      expect(marked).toMatchObject({ candidateKey: savedKey, revision: 4, shortlisted: true });
+      expect(marked).toMatchObject({ candidateKey: savedKey, revision: 6, shortlisted: true });
       expect(await prisma.recruitingCrmContact.findUnique({ where: { id: person.id } })).toEqual(
         person,
       );

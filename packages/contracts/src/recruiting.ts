@@ -1287,6 +1287,8 @@ export function recruitingCandidateSourceKind(
 // Server-written business state; this snapshot is never accepted as native tool input.
 export const RecruitingCandidateConsiderationSchema = z.strictObject({
   operation: z.enum(["hold", "pass", "resume"]),
+  // Addresses on prior removal receipts stay blocked until this person is resumed.
+  removalMessageIds: z.array(RecruitingId).nonempty().optional(),
   source: z.strictObject({
     messageId: RecruitingId,
     threadId: RecruitingId,

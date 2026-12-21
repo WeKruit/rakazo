@@ -93,15 +93,25 @@ const payloadSchemas = {
     agentRunId: z.string().min(1),
   }),
   "sending_mailbox.wait": z.object({
+    runId: z.string().min(1),
+    roleId: z.string().min(1).nullable(),
+    sourceMessageId: z.string().min(1).nullable(),
     threadId: z.string().min(1),
     botId: z.string().min(1),
     serverId: z.string().min(1),
-    email: z.email(),
     since: z.iso.datetime({ offset: true }),
     originThreadId: z.string().min(1).optional(),
     originBotId: z.string().min(1).optional(),
-    provisioned: z.literal(true).optional(),
-  }),
+  }).and(z.union([
+    z.object({ email: z.email(), freeOrder: z.never().optional() }),
+    z.object({
+      email: z.never().optional(),
+      freeOrder: z.object({
+        userId: z.string().min(1),
+        createdAt: z.iso.datetime({ offset: true }),
+      }),
+    }),
+  ])),
   "email_lookup.wait": z.object({
     roleId: z.string().min(1).optional(),
     threadId: z.string().min(1),
@@ -412,7 +422,7 @@ export function emailLookupWaitJob(
   };
 }
 
-/** One wait per conversation and mailbox: a later failed send keeps the waiting one and its start. */
+/** A stopped run must not absorb a later request for the same mailbox. */
 export function sendingMailboxWaitJob(
   payload: BackgroundJobPayloads["sending_mailbox.wait"],
   availableAt: Date,
@@ -420,7 +430,9 @@ export function sendingMailboxWaitJob(
   return {
     name: "sending_mailbox.wait",
     payload,
-    replaceKey: `sending_mailbox.wait:${payload.originThreadId ?? payload.threadId}:${payload.email.trim().toLowerCase()}`,
+    replaceKey: payload.freeOrder
+      ? `sending_mailbox.wait:${payload.threadId}:free:${payload.roleId}:${payload.runId}:${payload.freeOrder.createdAt}`
+      : `sending_mailbox.wait:${payload.originThreadId ?? payload.threadId}:${payload.runId}:${payload.email.trim().toLowerCase()}`,
     keepExisting: true,
     availableAt,
   };

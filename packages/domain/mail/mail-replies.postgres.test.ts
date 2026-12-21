@@ -852,7 +852,8 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     const to = ["preview@example.test", "second-preview@example.test"];
     const from = "sender@example.test";
     const email = { step: 1, subject: "[Test] Hello", html: "<p>Hi Sam</p>" };
-    const request = { role_id: role.id, to, test: { from, emails: [email] } };
+    const emails = [email, { ...email, step: 2, html: "<p>Follow up</p>" }, { ...email, step: 3, html: "<p>Last</p>" }];
+    const request = { role_id: role.id, to, test: { from, emails } };
     const kind = "instantly__team-mail__send_test_email";
     const card = async (record: typeof f, args: Prisma.InputJsonValue = request) => {
       await prisma.message.update({ where: { id: record.message.id }, data: { blocks: [{
@@ -872,7 +873,7 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     expect(await read(recipient)).toMatchObject([{
       approved: true, testStatus: "confirmed_pending", effectStatus: "approved", provider: null,
     }]);
-    const sent = [{ step: 1, subject: email.subject, body: "Hi Sam" }];
+    const sent = ["Hi Sam", "Follow up", "Last"].map((body, i) => ({ step: i + 1, subject: email.subject, body }));
     const receipt = { from, to, sent };
     const structuredContent = { source: "local_native_instantly_rest", result: receipt };
     const finish = (result: Prisma.InputJsonValue, status = "completed") =>
@@ -896,6 +897,34 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     expect(await read(recipient)).toMatchObject([{ testStatus: "failed", provider: null }]);
     await finish({ structuredContent }, "uncertain");
     expect(await read(recipient)).toMatchObject([{ testStatus: "unknown", provider: null }]);
+    const failed = { from, to, sent: sent.slice(0, 1), unknown: [], notSent: sent.slice(1) };
+    const timeout = { ...failed, unknown: sent.slice(1, 2), notSent: sent.slice(2) };
+    const failure = (result: Prisma.InputJsonValue, uncertain = false) => ({
+      error: uncertain ? "Timeout" : "Rejected", ...(uncertain ? { uncertain: true } : {}),
+      structuredContent: { ...structuredContent, result },
+    });
+    await finish(failure(failed), "failed");
+    expect(await read(recipient)).toMatchObject([{ testStatus: "failed", provider: failed }]);
+    await finish(failure(timeout, true), "uncertain");
+    expect(await read(recipient, { ...owner, threadId })).toMatchObject([{ testStatus: "unknown", provider: timeout }]);
+    expect(await confirmedSendRecipients(prisma, owner, ["preview"], to)).toEqual(new Set());
+    for (const invalid of [
+      failure(timeout), failure(failed, true), { ...failure(timeout, true), error: " " },
+      failure({ ...timeout, unknown: sent.slice(1), notSent: [] }, true),
+      failure({ ...timeout, notSent: [] }, true),
+      failure({ ...timeout, unknown: timeout.sent }, true),
+      failure({ ...timeout, unknown: timeout.notSent, notSent: timeout.unknown }, true),
+      failure({ ...timeout, to: [mismatch] }, true),
+      failure({ ...timeout, sent: [{ ...sent[0], body: "Other" }] }, true),
+      { ...failure(timeout, true), structuredContent: { source: "other", result: timeout } },
+    ]) {
+      await finish(invalid, "uncertain");
+      expect(await read(recipient)).toMatchObject([{ testStatus: "unknown", provider: null }]);
+    }
+    for (const invalid of [failure(timeout), failure({ ...failed, sent, notSent: [] }), failure(failed, true)]) {
+      await finish(invalid, "failed");
+      expect(await read(recipient)).toMatchObject([{ testStatus: "failed", provider: null }]);
+    }
     await finish({ structuredContent });
     for (const scope of [owner, { ...owner, threadId }])
       expect(await read(recipient, scope)).toMatchObject([{
@@ -912,6 +941,8 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       request: { ...request, to: [mismatch] },
       result: { structuredContent: { ...structuredContent, result: { ...receipt, to: [mismatch] } } },
     } });
+    expect(await read(mismatch)).toMatchObject([{ testStatus: "unknown", provider: null }]);
+    await finish(failure({ ...timeout, to: [mismatch] }, true), "uncertain");
     expect(await read(mismatch)).toMatchObject([{ testStatus: "unknown", provider: null }]);
     await prisma.externalEffect.update({ where: { id: f.effect.id }, data: {
       request: { ...request, role_id: randomUUID() },

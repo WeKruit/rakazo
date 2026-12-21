@@ -130,13 +130,17 @@ export function feedbackTool(deps: RecruitingToolDeps): ActionToolDefinition {
         }
       };
       const result = await withEffect(call, name, asRequest(args), save, decision ? { atomic: deps.prisma } : {});
-      if (!decision || args.operation !== "pass" || args.removeFromRole !== true) return result;
+      if (!decision || args.operation !== "pass" || args.removeFromRole !== true) {
+        if (result && typeof result === "object" && "removal" in result) throw new IsolationError();
+        return result;
+      }
       // A completed effect proves the local removal only. A crash may have preceded the queue check.
       const { removal, ...visible } = result as Awaited<ReturnType<typeof executeRecruitingFeedback>>;
       const { feedback, status } = visible;
       if (status !== "recorded" && status !== "already_recorded") return visible;
       if (feedback.target !== "candidate" || feedback.operation !== "pass" || !feedback.removeFromRole ||
-        feedback.roleId !== roleId || feedback.intent.basis !== "direct") throw new IsolationError();
+        feedback.roleId !== roleId || feedback.intent.basis !== "direct" ||
+        JSON.stringify(feedback.candidateKeys) !== JSON.stringify(args.candidateKeys)) throw new IsolationError();
       const outreach = removal
         ? await reconcileRemovedOutreach(deps, turn.actor, turn.context, roleId, feedback.candidateKeys, removal)
         : { status: "unverified", unverified: feedback.candidateKeys };
