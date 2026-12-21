@@ -10,7 +10,7 @@ const TERMS: Section[] = [
   {
     heading: "The service",
     body: [
-      "WeKruit Headhunter helps recruiting teams find, review and contact candidates with AI assistants. By creating an account or using the service you agree to these terms.",
+      "WeKruit helps recruiting teams find, review and contact candidates with AI assistants. By creating an account or using the service you agree to these terms.",
     ],
   },
   {
@@ -90,7 +90,7 @@ const PRIVACY: Section[] = [
   {
     heading: "Google user data",
     body: [
-      "Data from Gmail or Google Calendar is used only to provide features you use in WeKruit Headhunter, is not used for advertising, is not sold, and is not used to train general AI models. People can read it only with your permission, for security, or where the law requires.",
+      "Data from Gmail or Google Calendar is used only to provide features you use in WeKruit, is not used for advertising, is not sold, and is not used to train general AI models. People can read it only with your permission, for security, or where the law requires.",
     ],
   },
   {
@@ -124,7 +124,7 @@ export function LegalPage({ kind }: { kind: "terms" | "privacy" }) {
     <div className="h-full overflow-y-auto bg-background text-foreground">
       <article className="mx-auto max-w-[680px] px-4 py-12">
         <Link to="/" className="text-sm text-muted-foreground">
-          WeKruit Headhunter
+          WeKruit
         </Link>
         <h1 className="mt-6 text-3xl font-medium tracking-tight">
           {kind === "terms" ? <Trans>Terms of Service</Trans> : <Trans>Privacy Policy</Trans>}

@@ -83,7 +83,7 @@ it.each(["in", "up"] as const)("offers SSO and hides credentials on %s", async (
   vi.mocked(fetchAuthCapabilities).mockResolvedValue(capabilities);
   await render(mode);
   expect(host.querySelector("h1")?.textContent).toBe(
-    mode === "in" ? "Sign in to WeKruit Headhunter" : "Create your WeKruit Headhunter account",
+    mode === "in" ? "Sign in to WeKruit" : "Create your WeKruit account",
   );
   expect(host.querySelector("img")?.getAttribute("src")).toBe("/wekruit-logo.png");
   expect(host.textContent).toContain("Continue with Example");

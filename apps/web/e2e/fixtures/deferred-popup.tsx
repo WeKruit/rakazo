@@ -2,7 +2,7 @@ import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { DeferredMenu, DeferredPopover } from "../../src/components/DeferredPopover";
+import { DeferredMenu, DeferredPopover } from "../../src/shared/components/DeferredPopover";
 import "../../src/styles.css";
 
 function Fixture() {

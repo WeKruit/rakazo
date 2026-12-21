@@ -101,7 +101,7 @@ test("fresh ordinary chat creates two product roles and all global pages share t
   });
   await page.goto("/sign-up");
   await expect(
-    page.getByRole("heading", { name: "Create your WeKruit Headhunter account" }),
+    page.getByRole("heading", { name: "Create your WeKruit account" }),
   ).toBeVisible();
   await page.getByPlaceholder("Your name").fill("Recruiting journey");
   await page

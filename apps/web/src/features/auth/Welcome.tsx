@@ -20,7 +20,7 @@ export function WelcomePage() {
         <div className="flex min-w-0 items-center gap-2.5">
           <img src="/wekruit-logo.png" alt="" aria-hidden="true" className="size-7 object-contain" />
           <span className="truncate text-[15px] font-medium tracking-[-0.01em]">
-            WeKruit Headhunter
+            WeKruit
           </span>
         </div>
         <nav className="app-no-drag ml-auto flex shrink-0 items-center gap-1.5">

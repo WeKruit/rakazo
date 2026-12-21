@@ -20,7 +20,7 @@ vi.mock("@rakazo/ui-web", () => ({
 }));
 vi.mock("../../shared/rpc", () => ({ rpc: {} }));
 
-it("returns to WeKruit Headhunter after a cancelled authorization", async () => {
+it("returns to WeKruit after a cancelled authorization", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement("div");
   document.body.append(host);
@@ -32,7 +32,7 @@ it("returns to WeKruit Headhunter after a cancelled authorization", async () => 
       </MemoryRouter>,
     );
   });
-  expect(host.querySelector("button")?.textContent).toBe("Return to WeKruit Headhunter");
+  expect(host.querySelector("button")?.textContent).toBe("Return to WeKruit");
   expect(host.textContent).not.toContain("Rakazo");
   await act(async () => root.unmount());
 });

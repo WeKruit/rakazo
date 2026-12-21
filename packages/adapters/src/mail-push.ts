@@ -323,7 +323,7 @@ export async function syncInstantlyReplyWebhooks(input: {
       headers,
       signal: input.signal,
       body: JSON.stringify({
-        name: "Rakazo campaign events",
+        name: "WeKruit campaign events",
         target_hook_url: target,
         event_type: HOOK_EVENT,
         campaign,

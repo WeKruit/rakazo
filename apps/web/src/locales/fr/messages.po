@@ -1114,8 +1114,8 @@ msgid "Choose feedback"
 msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
-msgid "Choose which connected model WeKruit Headhunter uses."
-msgstr "Choisissez le modèle connecté utilisé par WeKruit Headhunter."
+msgid "Choose which connected model WeKruit uses."
+msgstr "Choisissez le modèle connecté utilisé par WeKruit."
 
 #: src/pages/shell/dialogs.tsx
 msgid "Clear"
@@ -4566,8 +4566,8 @@ msgid "Paste a replacement key"
 msgstr "Collez une clé de remplacement"
 
 #: src/pages/ModelSettingsOverlay.tsx
-msgid "Paste the OpenAI-compatible address from your server. WeKruit Headhunter adds /v1 if needed."
-msgstr "Collez l'adresse compatible OpenAI de votre serveur. WeKruit Headhunter ajoute /v1 si nécessaire."
+msgid "Paste the OpenAI-compatible address from your server. WeKruit adds /v1 if needed."
+msgstr "Collez l'adresse compatible OpenAI de votre serveur. WeKruit ajoute /v1 si nécessaire."
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
@@ -5260,8 +5260,8 @@ msgid "Retry now"
 msgstr "Réessayer maintenant"
 
 #: src/pages/McpOAuthCallback.tsx
-msgid "Return to WeKruit Headhunter"
-msgstr "Retour à WeKruit Headhunter"
+msgid "Return to WeKruit"
+msgstr "Retour à WeKruit"
 
 #. placeholder {0}: doc.revision
 #: src/pages/KnowledgeSection.tsx
@@ -6509,8 +6509,8 @@ msgid "This skill changed. Reopen it to review the latest version."
 msgstr "Cette compétence a changé. Rouvrez-la pour consulter la dernière version."
 
 #: src/pages/ModelSettingsOverlay.tsx
-msgid "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
-msgstr "Cette connexion par abonnement n'est pas encore disponible dans WeKruit Headhunter. Utilisez un identifiant de déploiement ou choisissez un autre fournisseur."
+msgid "This subscription sign-in is not available in WeKruit yet. Use a deployment credential or choose another provider."
+msgstr "Cette connexion par abonnement n'est pas encore disponible dans WeKruit. Utilisez un identifiant de déploiement ou choisissez un autre fournisseur."
 
 #: src/pages/Artifacts.tsx
 msgid "This week"

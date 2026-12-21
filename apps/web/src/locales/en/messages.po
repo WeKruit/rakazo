@@ -1114,8 +1114,8 @@ msgid "Choose feedback"
 msgstr "Choose feedback"
 
 #: src/pages/ModelSettingsOverlay.tsx
-msgid "Choose which connected model WeKruit Headhunter uses."
-msgstr "Choose which connected model WeKruit Headhunter uses."
+msgid "Choose which connected model WeKruit uses."
+msgstr "Choose which connected model WeKruit uses."
 
 #: src/pages/shell/dialogs.tsx
 msgid "Clear"
@@ -4567,8 +4567,8 @@ msgid "Paste a replacement key"
 msgstr "Paste a replacement key"
 
 #: src/pages/ModelSettingsOverlay.tsx
-msgid "Paste the OpenAI-compatible address from your server. WeKruit Headhunter adds /v1 if needed."
-msgstr "Paste the OpenAI-compatible address from your server. WeKruit Headhunter adds /v1 if needed."
+msgid "Paste the OpenAI-compatible address from your server. WeKruit adds /v1 if needed."
+msgstr "Paste the OpenAI-compatible address from your server. WeKruit adds /v1 if needed."
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
@@ -5263,8 +5263,8 @@ msgid "Retry now"
 msgstr "Retry now"
 
 #: src/pages/McpOAuthCallback.tsx
-msgid "Return to WeKruit Headhunter"
-msgstr "Return to WeKruit Headhunter"
+msgid "Return to WeKruit"
+msgstr "Return to WeKruit"
 
 #. placeholder {0}: doc.revision
 #: src/pages/KnowledgeSection.tsx
@@ -6512,8 +6512,8 @@ msgid "This skill changed. Reopen it to review the latest version."
 msgstr "This skill changed. Reopen it to review the latest version."
 
 #: src/pages/ModelSettingsOverlay.tsx
-msgid "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
-msgstr "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
+msgid "This subscription sign-in is not available in WeKruit yet. Use a deployment credential or choose another provider."
+msgstr "This subscription sign-in is not available in WeKruit yet. Use a deployment credential or choose another provider."
 
 #: src/pages/Artifacts.tsx
 msgid "This week"

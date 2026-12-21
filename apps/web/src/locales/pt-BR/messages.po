@@ -1114,8 +1114,8 @@ msgid "Choose feedback"
 msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
-msgid "Choose which connected model WeKruit Headhunter uses."
-msgstr "Escolha qual modelo conectado a WeKruit Headhunter usa."
+msgid "Choose which connected model WeKruit uses."
+msgstr "Escolha qual modelo conectado a WeKruit usa."
 
 #: src/pages/shell/dialogs.tsx
 msgid "Clear"
@@ -4566,8 +4566,8 @@ msgid "Paste a replacement key"
 msgstr "Cole uma chave de substituição"
 
 #: src/pages/ModelSettingsOverlay.tsx
-msgid "Paste the OpenAI-compatible address from your server. WeKruit Headhunter adds /v1 if needed."
-msgstr "Cole o endereço compatível com OpenAI do seu servidor. WeKruit Headhunter adiciona /v1 se necessário."
+msgid "Paste the OpenAI-compatible address from your server. WeKruit adds /v1 if needed."
+msgstr "Cole o endereço compatível com OpenAI do seu servidor. WeKruit adiciona /v1 se necessário."
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
@@ -5260,8 +5260,8 @@ msgid "Retry now"
 msgstr "Nova tentativa agora"
 
 #: src/pages/McpOAuthCallback.tsx
-msgid "Return to WeKruit Headhunter"
-msgstr "Retorno a WeKruit Headhunter"
+msgid "Return to WeKruit"
+msgstr "Retorno a WeKruit"
 
 #. placeholder {0}: doc.revision
 #: src/pages/KnowledgeSection.tsx
@@ -6509,8 +6509,8 @@ msgid "This skill changed. Reopen it to review the latest version."
 msgstr "Esta habilidade foi alterada. Abra-a novamente para revisar a versão mais recente."
 
 #: src/pages/ModelSettingsOverlay.tsx
-msgid "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
-msgstr "Este login de assinatura ainda não está disponível no WeKruit Headhunter. Use uma credencial de implantação ou escolha outro provedor."
+msgid "This subscription sign-in is not available in WeKruit yet. Use a deployment credential or choose another provider."
+msgstr "Este login de assinatura ainda não está disponível no WeKruit. Use uma credencial de implantação ou escolha outro provedor."
 
 #: src/pages/Artifacts.tsx
 msgid "This week"

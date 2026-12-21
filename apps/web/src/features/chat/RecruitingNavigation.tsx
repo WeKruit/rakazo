@@ -637,9 +637,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
           onClick={() => onView("home")}
         >
           <img className="hire-brand-logo" src="/wekruit-logo.png" alt="" aria-hidden="true" />
-          <span className="text-start">
-            WeKruit<span className="block text-xs font-normal tracking-normal">Headhunter</span>
-          </span>
+          <span>WeKruit</span>
         </button>
         <button
           type="button"

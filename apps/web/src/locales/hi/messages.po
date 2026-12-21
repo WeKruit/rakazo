@@ -1114,8 +1114,8 @@ msgid "Choose feedback"
 msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
-msgid "Choose which connected model WeKruit Headhunter uses."
-msgstr "चुनें कि WeKruit Headhunter किस कनेक्टेड मॉडल का उपयोग करे।"
+msgid "Choose which connected model WeKruit uses."
+msgstr "चुनें कि WeKruit किस कनेक्टेड मॉडल का उपयोग करे।"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Clear"
@@ -4566,8 +4566,8 @@ msgid "Paste a replacement key"
 msgstr "बदलने के लिए नई कुंजी पेस्ट करें"
 
 #: src/pages/ModelSettingsOverlay.tsx
-msgid "Paste the OpenAI-compatible address from your server. WeKruit Headhunter adds /v1 if needed."
-msgstr "अपने सर्वर से OpenAI-संगत पता पेस्ट करें। ज़रूरत होने पर WeKruit Headhunter /v1 जोड़ देता है।"
+msgid "Paste the OpenAI-compatible address from your server. WeKruit adds /v1 if needed."
+msgstr "अपने सर्वर से OpenAI-संगत पता पेस्ट करें। ज़रूरत होने पर WeKruit /v1 जोड़ देता है।"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
@@ -5260,8 +5260,8 @@ msgid "Retry now"
 msgstr "अभी पुनः प्रयास करें"
 
 #: src/pages/McpOAuthCallback.tsx
-msgid "Return to WeKruit Headhunter"
-msgstr "WeKruit Headhunter पर लौटें"
+msgid "Return to WeKruit"
+msgstr "WeKruit पर लौटें"
 
 #. placeholder {0}: doc.revision
 #: src/pages/KnowledgeSection.tsx
@@ -6509,8 +6509,8 @@ msgid "This skill changed. Reopen it to review the latest version."
 msgstr "यह कौशल बदल गया है। नवीनतम संस्करण देखने के लिए इसे फिर से खोलें।"
 
 #: src/pages/ModelSettingsOverlay.tsx
-msgid "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
-msgstr "यह सब्सक्रिप्शन साइन-इन अभी WeKruit Headhunter में उपलब्ध नहीं है। किसी डिप्लॉयमेंट क्रेडेंशियल का उपयोग करें या दूसरा प्रोवाइडर चुनें।"
+msgid "This subscription sign-in is not available in WeKruit yet. Use a deployment credential or choose another provider."
+msgstr "यह सब्सक्रिप्शन साइन-इन अभी WeKruit में उपलब्ध नहीं है। किसी डिप्लॉयमेंट क्रेडेंशियल का उपयोग करें या दूसरा प्रोवाइडर चुनें।"
 
 #: src/pages/Artifacts.tsx
 msgid "This week"

@@ -417,7 +417,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
             variant="ghost"
             className="w-full justify-start font-normal"
             nativeButton={false}
-            render={<a href={supportMailto(supportEmail, "WeKruit Headhunter")} />}
+            render={<a href={supportMailto(supportEmail, "WeKruit")} />}
             onClick={() => setMenuOpen(false)}
           >
             <LifeBuoy className="text-muted-foreground" strokeWidth={1.75} />

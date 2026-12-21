@@ -8,7 +8,7 @@ import { expect, it, vi } from "vitest";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
 
 const shell = readFileSync(
-  path.join(import.meta.dirname, "../../public/html-preview.html"),
+  path.join(import.meta.dirname, "../../../public/html-preview.html"),
   "utf8",
 );
 

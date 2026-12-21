@@ -53,18 +53,18 @@ describe("window chrome", () => {
   });
 
   it("does not paint fake traffic lights into the browser shell or welcome page", () => {
-    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../pages");
-    const shell = ["Shell.tsx", "shell/ShellConversation.tsx", "shell/ShellSidebar.tsx"]
+    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../features/chat");
+    const shell = ["Shell.tsx", "ShellConversation.tsx", "ShellSidebar.tsx"]
       .map((file) => readFileSync(path.join(root, file), "utf8"))
       .join("\n");
-    const welcome = readFileSync(path.join(root, "Welcome.tsx"), "utf8");
+    const welcome = readFileSync(path.join(root, "../auth/Welcome.tsx"), "utf8");
     expect(shell).not.toContain("FF5F57");
     expect(welcome).not.toContain("FF5F57");
   });
 
   it("keeps conversation header controls clickable", () => {
-    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../pages");
-    const shell = ["Shell.tsx", "shell/ShellConversation.tsx", "shell/ShellSidebar.tsx"]
+    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../features/chat");
+    const shell = ["Shell.tsx", "ShellConversation.tsx", "ShellSidebar.tsx"]
       .map((file) => readFileSync(path.join(root, file), "utf8"))
       .join("\n");
     // The header is draggable in both its role-workspace and plain conversation forms.
@@ -79,16 +79,16 @@ describe("window chrome", () => {
   });
 
   it("moves window chrome into the conversation header when the bots sidebar is collapsed", () => {
-    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../pages");
-    const shell = ["Shell.tsx", "shell/ShellConversation.tsx", "shell/ShellSidebar.tsx"]
+    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../features/chat");
+    const shell = ["Shell.tsx", "ShellConversation.tsx", "ShellSidebar.tsx"]
       .map((file) => readFileSync(path.join(root, file), "utf8"))
       .join("\n");
     expect(shell).toContain("{botsSidebarCollapsed && desktopBridge() ? <WindowChrome /> : null}");
   });
 
   it("puts Electron window chrome on the artifacts page, which has no sidebar", () => {
-    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../pages");
-    const artifacts = readFileSync(path.join(root, "Artifacts.tsx"), "utf8");
+    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../features/chat");
+    const artifacts = readFileSync(path.join(root, "../files/Artifacts.tsx"), "utf8");
     expect(artifacts).not.toContain("AppRail");
     expect(artifacts).toContain("{desktopBridge() ? <WindowChrome /> : null}");
   });

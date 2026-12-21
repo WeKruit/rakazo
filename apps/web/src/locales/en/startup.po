@@ -1698,8 +1698,8 @@ msgid "Create reminder"
 msgstr "Create reminder"
 
 #: src/pages/Auth.tsx
-msgid "Create your WeKruit Headhunter account"
-msgstr "Create your WeKruit Headhunter account"
+msgid "Create your WeKruit account"
+msgstr "Create your WeKruit account"
 
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "Created"
@@ -5222,8 +5222,8 @@ msgid "Sign in again"
 msgstr "Sign in again"
 
 #: src/pages/Auth.tsx
-msgid "Sign in to WeKruit Headhunter"
-msgstr "Sign in to WeKruit Headhunter"
+msgid "Sign in to WeKruit"
+msgstr "Sign in to WeKruit"
 
 #: src/lib/user-error.ts
 msgid "Sign in to your existing account to link SSO"

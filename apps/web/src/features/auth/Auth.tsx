@@ -51,9 +51,9 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   const title = sent ? (
     <Trans>Check your email</Trans>
   ) : mode === "in" ? (
-    <Trans>Sign in to WeKruit Headhunter</Trans>
+    <Trans>Sign in to WeKruit</Trans>
   ) : mode === "up" ? (
-    <Trans>Create your WeKruit Headhunter account</Trans>
+    <Trans>Create your WeKruit account</Trans>
   ) : (
     <Trans>Reset your password</Trans>
   );

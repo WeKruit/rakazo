@@ -61,7 +61,7 @@ export async function signup(
 ) {
   await page.goto("/sign-up");
   await expect(
-    page.getByRole("heading", { name: "Create your WeKruit Headhunter account" }),
+    page.getByRole("heading", { name: "Create your WeKruit account" }),
   ).toBeVisible();
   if (testInfo) await captureScreenshot(page, testInfo, "01-sign-up");
   await page.getByPlaceholder("Your name").fill(name);

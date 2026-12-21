@@ -1,37 +1,25 @@
-import { createServer } from "node:net";
 import { expect, test } from "@playwright/test";
-import { openBrowserAuth } from "../../desktop/src/browser-auth";
+import { mockRecruitingApp } from "./fixtures/recruiting-app-data";
 import { captureScreenshot } from "./helpers";
 
-test("browser sign-in returns a callback and shows the return-to-app message", async ({
-  page,
-}, testInfo) => {
-  const reservation = createServer();
-  await new Promise<void>((resolve) => reservation.listen(0, "127.0.0.1", resolve));
-  const address = reservation.address();
-  if (!address || typeof address === "string") throw new Error("Missing callback port");
-  await new Promise<void>((resolve) => reservation.close(() => resolve()));
-  const callback = `http://127.0.0.1:${address.port}/callback`;
-  const authorization = new URL("https://provider.example.com/authorize");
-  authorization.searchParams.set("redirect_uri", callback);
-  authorization.searchParams.set("state", "example-state");
-  const controller = new AbortController();
+test("a browser connection returns the provider callback to the signed-in app", async ({ page }) => {
+  await mockRecruitingApp(page);
   const received: unknown[] = [];
-  try {
-    await openBrowserAuth(authorization.href, {
-      signal: controller.signal,
-      // Simulate the provider redirect without contacting a provider.
-      openExternal: async () => {
-        await page.goto(`${callback}?code=example-code&state=example-state`);
-      },
-      onCallback: (value) => received.push(value),
-    });
-    await expect(
-      page.getByText("You can close this tab and return to WeKruit Headhunter."),
-    ).toBeVisible();
-    expect(received).toEqual([{ code: "example-code", state: "example-state" }]);
-    await captureScreenshot(page, testInfo, "browser-auth-complete");
-  } finally {
-    controller.abort();
-  }
+  await page.route("**/rpc/mcp/oauth/complete", (route) => {
+    received.push(route.request().postDataJSON().json);
+    return route.fulfill({ json: { json: {} } });
+  });
+  await page.goto("/mcp/oauth/callback?code=example-code&state=example-state");
+  await expect(page).toHaveURL(/\/app\?mcp_oauth=connected/);
+  expect(received).toEqual([{ code: "example-code", sessionId: "example-state", state: "example-state" }]);
+});
+
+test("a cancelled browser connection offers a return to WeKruit", async ({ page }, testInfo) => {
+  await mockRecruitingApp(page);
+  await page.goto("/mcp/oauth/callback?error_description=cancelled");
+  const back = page.getByRole("button", { name: "Return to WeKruit", exact: true });
+  await expect(back).toBeVisible();
+  await captureScreenshot(page, testInfo, "browser-auth-return");
+  await back.click();
+  await expect(page).toHaveURL(/\/app\b/);
 });

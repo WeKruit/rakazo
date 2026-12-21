@@ -1698,8 +1698,8 @@ msgid "Create reminder"
 msgstr ""
 
 #: src/pages/Auth.tsx
-msgid "Create your WeKruit Headhunter account"
-msgstr ""
+msgid "Create your WeKruit account"
+msgstr "WeKruit 계정 만들기"
 
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "Created"
@@ -5222,8 +5222,8 @@ msgid "Sign in again"
 msgstr ""
 
 #: src/pages/Auth.tsx
-msgid "Sign in to WeKruit Headhunter"
-msgstr ""
+msgid "Sign in to WeKruit"
+msgstr "WeKruit 로그인"
 
 #: src/lib/user-error.ts
 msgid "Sign in to your existing account to link SSO"
@@ -6140,7 +6140,7 @@ msgstr ""
 
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "WeKruit home"
-msgstr ""
+msgstr "WeKruit 홈"
 
 #: src/pages/recruiting/useRecruitingWorkspace.ts
 msgid "What location or remote work scope applies?"

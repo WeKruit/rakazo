@@ -8,7 +8,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "public/og");
 const chrome = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
 
-const mark = readFileSync(join(root, "public/brand/rakazo-mark.png")).toString("base64");
+const mark = readFileSync(join(root, "public/brand/wekruit-logo.png")).toString("base64");
 
 function pageHtml(kicker, title) {
   const fontSize = title.length > 72 ? 40 : 68;
@@ -32,7 +32,7 @@ function pageHtml(kicker, title) {
       <h1>${title.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</h1>
     </div>
     <div class="brand">
-      <img width="36" height="36" src="data:image/png;base64,${mark}" alt="" />
+      <img style="object-fit: contain" width="36" height="36" src="data:image/png;base64,${mark}" alt="" />
       WeKruit
     </div>
   </div>
@@ -44,12 +44,15 @@ mkdirSync(outDir, { recursive: true });
 const tmp = join(outDir, ".og-render.html");
 
 const selected = new Set(process.argv.slice(2));
-const pages = ogPages().filter((page) => selected.size === 0 || selected.has(page.id));
+const pages = [
+  { id: "home", kicker: "Open source Grok Bot alternative", title: "AI teammates you actually own" },
+  ...ogPages(),
+].filter((page) => selected.size === 0 || selected.has(page.id));
 
 try {
   for (const page of pages) {
     writeFileSync(tmp, pageHtml(page.kicker, page.title));
-    const target = join(outDir, `${page.id}.png`);
+    const target = page.id === "home" ? join(root, "public/og-image.png") : join(outDir, `${page.id}.png`);
     const result = spawnSync(
       chrome,
       [
