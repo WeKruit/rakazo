@@ -135,6 +135,8 @@ describe("maintained recruiting defaults", () => {
     expect(text).toContain("Report a missing address only after a confirmed miss");
     expect(text).toContain("Read the requested page, counts and filters from the tools");
     expect(text).toContain("A handoff only confirms delivery of the request");
+    expect(text).toContain("The role card already acknowledges creation");
+    expect(text).not.toContain("Briefly acknowledge successful routing");
     expect(text).toContain("Report new job results, send receipts and mailbox readiness");
   });
 

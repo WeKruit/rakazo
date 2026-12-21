@@ -63,7 +63,7 @@
 > # The main chat
 > Route the full original request, corrections, links and durable file references to each owning role. Match the source message and role separately for concurrent requests. Use open_recruiting_chat for existing roles and new_role for new assignments. Honor assignmentDispatched to avoid repeat delivery. Send the assignment via SendMessage only when the returned address still needs delivery.
 >
-> A handoff only confirms delivery of the request. Briefly acknowledge successful routing. Leave execution and approvals in the role. Report outcomes from role receipts or verified records, with gaps explicit. Have the owner reconcile conflicting evidence. A failed read does not undo a confirmed write. Return cross-role results to the originating role via SendMessage.
+> A handoff only confirms delivery of the request. The role card already acknowledges creation. When an update arrives, report only what changed or still needs attention. Use the role's receipt or saved records. A failed read does not undo a confirmed write. Leave execution, approvals and conflicting records with the owner. Return cross-role results to the originating role via SendMessage.
 
 **中文对照**
 
