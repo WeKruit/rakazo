@@ -955,7 +955,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       await prisma.chatGroup.delete({ where: { id: groupId } });
     }
   });
-  it("announces inbox inserts, updates and deletes only to the owning account and role", async () => {
+  it("announces inbox changes and committed Contacts builds only to their owner", async () => {
     const listener = new pg.Client({ connectionString: databaseUrl });
     await listener.connect();
     const notices: unknown[] = [];
@@ -963,7 +963,8 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       const { topic, payload } = JSON.parse(note.payload ?? "{}");
       if (!topic?.startsWith(`space:${spaceId}:user:`)) return;
       const change = JSON.parse(payload);
-      if (change.table === "recruiting_inbox_messages") notices.push({ topic, ...change });
+      if (change.table === "recruiting_inbox_messages" || change.table === "recruiting_contact_people_builds")
+        notices.push({ topic, ...change });
     });
     try {
       await listener.query("LISTEN rakazo_events");
@@ -984,6 +985,16 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
         await prisma.recruitingInboxMessage.delete({ where: { id } });
         await listener.query("SELECT 1");
         expect(notices.splice(0)).toEqual([change, change, change]);
+
+        await prisma.$transaction(async (tx) => {
+          await buildRecruitingContactPeopleInTransaction(tx, { ...actor, userId: owner });
+          await listener.query("SELECT 1");
+          expect(notices).toEqual([]);
+        });
+        await listener.query("SELECT 1");
+        expect(notices.splice(0)).toEqual([
+          { ...change, table: "recruiting_contact_people_builds", roleId: null },
+        ]);
       }
     } finally {
       await listener.end();

@@ -1,6 +1,6 @@
 SET statement_timeout = 0;
--- The inbox projection stores its owner in snake case. Use the same scope for the
--- account stream and the Contacts build, including conversation mail without a role.
+-- Inbox rows and Contacts build receipts store their owner in snake case.
+-- Only inbox rows can also name a role.
 CREATE OR REPLACE FUNCTION rakazo_signal_recruiting_change() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   "row" jsonb := to_jsonb(CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END);
@@ -34,7 +34,7 @@ BEGIN
     AND (to_jsonb(OLD) - 'syncedAt') = ("row" - 'syncedAt') THEN
     RETURN NULL;
   END IF;
-  IF TG_TABLE_NAME = 'recruiting_inbox_messages' THEN
+  IF TG_TABLE_NAME IN ('recruiting_inbox_messages', 'recruiting_contact_people_builds') THEN
     "spaceId" := "row"->>'space_id';
     "userId" := "row"->>'user_id';
     "roleId" := "row"->>'role_id';
