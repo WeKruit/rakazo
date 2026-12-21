@@ -1,6 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ reached: false }));
+const db = vi.hoisted(() => ({ reached: false, page: vi.fn() }));
+vi.mock("./candidate-page.js", async (load) => ({
+  ...(await load<typeof import("./candidate-page.js")>()),
+  readRecruitingCandidatePage: db.page,
+}));
 vi.mock("@rakazo/domain/roles", async (original) => ({
   ...(await original<typeof import("@rakazo/domain/roles")>()),
   getRecruitingWorkspaceRoleId: vi.fn(async () => "role"),
@@ -40,39 +44,20 @@ function setup(stored?: { status: string; result?: unknown; request?: unknown; r
   const execute = vi.fn(async function* (_call: unknown, _context: unknown) {
     yield { type: "result" as const, data: lookupResult };
   });
+  db.page.mockResolvedValue({
+    items: ["ada", "bo", "cy", "di"].map((candidateKey) => ({
+      candidateKey,
+      name: candidateKey[0]!.toUpperCase() + candidateKey.slice(1),
+      linkedinUrl:
+        candidateKey === "cy"
+          ? null
+          : candidateKey === "bo"
+            ? "https://linkedin.com/in/bo/"
+            : `https://www.linkedin.com/in/${candidateKey}`,
+      company: candidateKey === "ada" ? "Acme" : null,
+    })),
+  });
   const prisma = {
-    recruitingCandidate: {
-      findMany: vi.fn(async () => [
-        {
-          candidateKey: "ada",
-          sourcingName: "Ada",
-          contactName: null,
-          occurrences: [
-            { name: "Ada", company: "Acme", linkedinUrl: "https://www.linkedin.com/in/ada" },
-          ],
-        },
-        {
-          candidateKey: "bo",
-          sourcingName: "Bo",
-          contactName: null,
-          occurrences: [{ name: "Bo", company: null, linkedinUrl: "https://linkedin.com/in/bo/" }],
-        },
-        {
-          candidateKey: "cy",
-          sourcingName: "Cy",
-          contactName: null,
-          occurrences: [{ name: "Cy", company: null, linkedinUrl: null }],
-        },
-        {
-          candidateKey: "di",
-          sourcingName: "Di",
-          contactName: null,
-          occurrences: [
-            { name: "Di", company: null, linkedinUrl: "https://www.linkedin.com/in/di" },
-          ],
-        },
-      ]),
-    },
     botMcpServer: {
       findMany: vi.fn(async () => [
         {
@@ -105,7 +90,11 @@ function setup(stored?: { status: string; result?: unknown; request?: unknown; r
   return { execute, prisma, press };
 }
 
-function storedRequest(roleId = "role", candidateKeys = ["ada", "bo", "cy", "di"]) {
+function storedRequest(
+  roleId = "role",
+  candidateKeys = ["ada", "bo", "cy", "di"],
+  people?: unknown[],
+) {
   return [
     "__rakazoCatalogTool",
     "direct",
@@ -116,7 +105,7 @@ function storedRequest(roleId = "role", candidateKeys = ["ada", "bo", "cy", "di"
         resourceRevision: 3,
         toolName: "native_find_emails",
       },
-      args: { pageLookup: { roleId, candidateKeys } },
+      args: { pageLookup: { roleId, candidateKeys }, ...(people ? { people } : {}) },
     },
   ];
 }
@@ -158,8 +147,8 @@ it("runs the agent's find_emails for the people with a LinkedIn link and stores 
       },
       { candidateKey: "bo", emails: [], outcome: "none_found" },
       { candidateKey: "cy", emails: [], outcome: "no_profile" },
-      // Left out of the lookup's answer: past the account's lookups for this month.
-      { candidateKey: "di", emails: [], outcome: "over_monthly_limit" },
+      // Omission alone is not evidence of a limit.
+      { candidateKey: "di", emails: [], outcome: "not_looked_up" },
     ],
     paidLookups: 2,
   });
@@ -253,4 +242,74 @@ it("looks up new people only while the month has room; known people and no-profi
   expect(input.people).toEqual([people[0], people[1], people[3]]);
   expect(overMonthlyLimit).toEqual(["Cy"]);
   expect(month).toEqual({ used: 749, limit: 750 });
+});
+
+it("keeps saved profile evidence, an explicit limit, pending and failed attempts separate", async () => {
+  const { press, execute } = setup({
+    status: "completed",
+    request: storedRequest(undefined, undefined, [
+      { name: "Di", linkedin_url: "https://linkedin.com/in/di" },
+    ]),
+    run: { userId: "user", spaceId: "space", threadId: "thread" },
+    result: {
+      structuredContent: {
+        people: [
+          {
+            linkedin_url: "https://linkedin.com/in/bo",
+            emails: [],
+            lookups: [{ outcome: "pending" }],
+          },
+          {
+            linkedin_url: "https://linkedin.com/in/ada",
+            emails: [],
+            lookups: [{ outcome: "failed" }, { outcome: "skipped" }],
+          },
+        ],
+        summary: { over_monthly_limit: ["Di"], paid_lookups: 1 },
+      },
+    },
+  });
+  const contact = { address: "cy@example.test", type: "personal", status: null, origin: "profile" };
+  db.page.mockResolvedValueOnce({
+    items: [
+      { candidateKey: "cy", email: contact.address, contactLookup: contact },
+      { candidateKey: "di", name: "Di", linkedinUrl: "https://linkedin.com/in/di" },
+      { candidateKey: "bo", name: "Same", linkedinUrl: "https://linkedin.com/in/bo" },
+      { candidateKey: "ada", name: "Same", linkedinUrl: "https://linkedin.com/in/ada" },
+    ],
+  });
+  expect((await press()).people).toEqual([
+    { candidateKey: "ada", emails: [], outcome: "not_looked_up" },
+    { candidateKey: "bo", emails: [], outcome: "still_looking" },
+    { candidateKey: "cy", emails: [contact], outcome: "found" },
+    { candidateKey: "di", emails: [], outcome: "over_monthly_limit" },
+  ]);
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it("does not assign a name-only limit to namesakes or silently drop missing keys", async () => {
+  const { press } = setup({
+    status: "completed",
+    request: storedRequest(undefined, undefined, [
+      { name: "Sam", linkedin_url: "https://linkedin.com/in/ada" },
+      { name: "Sam", linkedin_url: "https://linkedin.com/in/bo" },
+      { name: "Di", linkedin_url: "https://linkedin.com/in/prior" },
+    ]),
+    run: { userId: "user", spaceId: "space", threadId: "thread" },
+    result: { structuredContent: { people: [], summary: { over_monthly_limit: ["Sam", "Di"] } } },
+  });
+  db.page.mockResolvedValueOnce({
+    items: ["bo", "ada", "di"].map((candidateKey) => ({
+      candidateKey,
+      name: candidateKey === "di" ? "Di" : "Sam",
+      linkedinUrl: `https://linkedin.com/in/${candidateKey}`,
+    })),
+  });
+  expect((await press()).people).toEqual(
+    ["ada", "bo", "cy", "di"].map((candidateKey) => ({
+      candidateKey,
+      emails: [],
+      outcome: "not_looked_up",
+    })),
+  );
 });

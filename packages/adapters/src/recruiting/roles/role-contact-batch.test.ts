@@ -9,6 +9,7 @@ vi.mock("@rakazo/domain/roles", async (original) => ({
 const { nextRoleContactBatch } = await import("./role-contact-batch.js");
 
 const person = (index: number) => ({
+  candidateKey: `key-${index}`,
   name: `Person ${index}`,
   company: "Acme",
   linkedinUrl: `https://www.linkedin.com/in/person-${index}`,
@@ -27,6 +28,7 @@ describe("nextRoleContactBatch", () => {
 
   it("pages the role itself and skips people a source already looked up", async () => {
     const saved = {
+      jobs: new Map(),
       emails: new Map([
         [
           "linkedin:/in/person-0",
@@ -59,6 +61,7 @@ describe("nextRoleContactBatch", () => {
       "role",
       10,
       {
+        jobs: new Map(),
         emails: new Map(),
         searched,
       } as never,
@@ -66,4 +69,36 @@ describe("nextRoleContactBatch", () => {
     expect(list).toHaveBeenCalledTimes(1);
     expect(batch).toMatchObject({ people: [], remaining: 0, alreadyLookedUp: 10 });
   });
+});
+
+it("keeps same-name people without profiles distinct while looking up eligible people", async () => {
+  list.mockResolvedValueOnce({
+    items: [
+      { ...person(0), name: "Sam", linkedinUrl: null },
+      { ...person(1), name: "Sam", linkedinUrl: null },
+      { ...person(2), name: "Sam", linkedinUrl: null, email: "saved@example.test" },
+      person(3),
+    ],
+  });
+  const contact = {
+    address: "sam@example.test",
+    type: "personal",
+    status: "verified",
+    origin: "profile",
+  };
+  const batch = await nextRoleContactBatch({} as never, { spaceId: "s", userId: "u" }, "role", 4, {
+    jobs: new Map(),
+    searched: new Map(),
+    emails: new Map([["key-1", [contact]]]),
+  } as never);
+  expect(batch.people.map((row) => row.name)).toEqual(["Person 3"]);
+  expect(batch.withoutProfile).toEqual([
+    { candidateKey: "key-0", outcome: "no_profile", emails: [] },
+    { candidateKey: "key-1", outcome: "found", emails: [contact] },
+    {
+      candidateKey: "key-2",
+      outcome: "found",
+      emails: [{ address: "saved@example.test", origin: "saved", type: null, status: null }],
+    },
+  ]);
 });

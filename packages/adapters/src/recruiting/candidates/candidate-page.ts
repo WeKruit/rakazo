@@ -1,4 +1,4 @@
-import type { Actor, RecruitingCandidate } from "@rakazo/contracts";
+import type { Actor, CandidateEmailLookupOutput, RecruitingCandidate } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db"
 import type { SavedContactLookups } from "@rakazo/domain/candidates";
 import { readSnapshot } from "@rakazo/db"
@@ -33,6 +33,22 @@ export function primaryCandidateEmail(
     };
   if (learned) return { email: learned, emailSource: "contact_lookup" };
   return {};
+}
+
+/** Reuse the authorized page observation without inventing a type or delivery check. */
+export function savedCandidateEmails(
+  row: RecruitingCandidate,
+): CandidateEmailLookupOutput["people"][number]["emails"] {
+  const contact = row.contactLookup;
+  if (!row.email) return [];
+  if (contact && typeof contact === "object" && contact.address === row.email)
+    return [{
+      address: contact.address,
+      type: contact.type === "personal" || contact.type === "work" ? contact.type : null,
+      status: contact.status,
+      ...(contact.origin ? { origin: contact.origin } : {}),
+    }];
+  return [{ address: row.email, type: null, status: null, origin: "saved" }];
 }
 
 export type RecruitingCandidatePageOptions = {

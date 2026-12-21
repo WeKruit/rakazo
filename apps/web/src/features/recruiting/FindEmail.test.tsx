@@ -90,3 +90,17 @@ it("replaces the saved pending status with the next lookup result", async () => 
   expect(host.textContent).not.toContain("Still looking");
   await act(async () => root.unmount());
 });
+
+it("does not show a failed lookup as a negative result", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const find = async () => ({
+    people: [{ candidateKey: "sam", outcome: "not_looked_up" as const, emails: [] }],
+    paidLookups: 0,
+  });
+  await act(async () => root.render(<FindEmailButton find={find} status="—" />));
+  await act(async () => host.querySelector("button")!.click());
+  expect(host.textContent).toContain("No confirmed lookup result.");
+  await act(async () => root.unmount());
+});

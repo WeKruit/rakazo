@@ -34,10 +34,10 @@ function PersonOutcome({ person }: { person: Person }) {
             {email.address}{" "}
             <small className="text-muted-foreground">
               {[
-                email.type === "work" ? t`Work` : t`Personal`,
-                email.origin === "profile" ? t`From their profile` : t`Lookup`,
+                email.type === "work" ? t`Work` : email.type === "personal" ? t`Personal` : null,
+                email.origin === "profile" ? t`From their profile` : email.origin === "saved" ? t`Saved` : t`Lookup`,
                 email.status ? statusText(email.status) : t`Not checked`,
-              ].join(" · ")}
+              ].filter(Boolean).join(" · ")}
             </small>
           </span>
         ))}
@@ -48,7 +48,8 @@ function PersonOutcome({ person }: { person: Person }) {
   if (person.outcome === "no_profile") return <Trans>No LinkedIn profile to look up.</Trans>;
   if (person.outcome === "over_monthly_limit")
     return <Trans>This month's email lookups are used up.</Trans>;
-  return <Trans>None found</Trans>;
+  if (person.outcome === "none_found") return <Trans>None found</Trans>;
+  return <Trans>No confirmed lookup result.</Trans>;
 }
 
 /** Find email for the person open in the panel, with its cost and its answer in place. */
@@ -138,12 +139,18 @@ export function BulkFindEmail({
     );
   if (typeof state === "object") {
     const found = state.people.filter((person) => person.outcome === "found").length;
+    const unchecked = state.people.filter((person) => person.outcome === "not_looked_up").length;
+    const limited = state.people.filter((person) => person.outcome === "over_monthly_limit").length;
+    const missing = state.people.filter((person) => person.outcome === "no_profile").length;
     const looking = state.people.filter((person) => person.outcome === "still_looking").length;
     return (
       <span aria-live="polite" className="flex items-center gap-2 text-sm">
         <Trans>
           Emails found for {found} of {state.people.length}.
         </Trans>
+        {unchecked ? <Trans>{unchecked} unconfirmed.</Trans> : null}
+        {limited ? <Trans>{limited} over the monthly limit.</Trans> : null}
+        {missing ? <Trans>{missing} without a LinkedIn profile.</Trans> : null}
         {looking ? <Trans>{looking} still looking; check back in a few minutes.</Trans> : null}
         <Button size="sm" variant="ghost" onClick={() => setState("idle")}>
           <Trans>OK</Trans>

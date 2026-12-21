@@ -380,7 +380,7 @@ describe("findEmails", () => {
       { people: people.slice(2) },
       { ...options, fetch, keys: { fullenrich: "k1", leadmagic: "k3" } },
     );
-    expect(result.summary).toEqual({ looked_up: 1, found: 0, verified: 0, paid_lookups: 0 });
+    expect(result.summary).toEqual({ looked_up: 0, unchecked: 1, found: 0, verified: 0, paid_lookups: 0 });
   });
 
   it("never charges a source again for someone it already found nothing for", async () => {
@@ -621,4 +621,23 @@ describe("findEmails", () => {
     expect(polls).toBe(2);
     expect(result.people[0]!.emails[0]!.address).toBe("ada@acme.com");
   });
+});
+
+it("does not cache a missing person or malformed contact as a completed miss", async () => {
+  const { fetch } = provider({
+    "https://app.fullenrich.com/api/v1/contact/enrich/bulk/": () =>
+      ok({
+        status: "FINISHED",
+        datas: [
+          { custom: { person: "linkedin:/in/bo-sample" }, contact: { emails: [] } },
+          { custom: { person: "linkedin:/in/cy-nobody" }, contact: { unexpected: true } },
+        ],
+      }),
+    "https://app.fullenrich.com/api/v1/contact/enrich/bulk": () => ok({ enrichment_id: "job" }),
+  });
+  const result = await findEmails({ people }, { ...options, fetch, keys: { fullenrich: "k" } });
+  expect(result.people.map((person) => person.lookups[0]?.outcome)).toEqual([
+    "failed", "not_found", "failed",
+  ]);
+  expect(result.summary).toMatchObject({ looked_up: 1, unchecked: 2, paid_lookups: 3 });
 });

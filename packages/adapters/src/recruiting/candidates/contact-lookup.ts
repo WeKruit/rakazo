@@ -73,6 +73,7 @@ export type FindEmailsResult = {
   people: PersonContacts[];
   summary: {
     looked_up: number;
+    unchecked?: number;
     found: number;
     verified: number;
     /** People no source was charged for, because every source already searched them before. */
@@ -188,7 +189,7 @@ async function json(response: Response) {
  */
 const unmatched = (body: unknown, fields: readonly string[]) => {
   const value = record(body);
-  return value && fields.some((field) => Array.isArray(value[field])) ? undefined : providerAnswer(body);
+  return value && fields.some((field) => Array.isArray(value[field])) ? undefined : providerAnswer(body) || "missing contact fields";
 };
 
 function splitName(name: string) {
@@ -333,6 +334,14 @@ function hasAddress(person: PersonContacts, want: FindEmailsInput["want"]) {
   return want ? person.emails.some((email) => email.type === want) : person.emails.length > 0;
 }
 
+/** Only a source that actually searched can establish a negative result. */
+export function lookupOutcome(person?: PersonContacts, want?: FindEmailsInput["want"]) {
+  if (person?.emails?.length && hasAddress(person, want)) return "found";
+  if (person?.lookups?.some((item) => item.outcome === "pending")) return "still_looking";
+  if (person?.lookups?.some((item) => item.outcome === "not_found")) return "none_found";
+  return "not_looked_up";
+}
+
 /** The page, the original call and its delayed result all use the same count. */
 export function lookupSummary(output: PersonContacts[], want: FindEmailsInput["want"], paid: number) {
   const has = (person: PersonContacts) => hasAddress(person, want);
@@ -349,11 +358,13 @@ export function lookupSummary(output: PersonContacts[], want: FindEmailsInput["w
     (person) =>
       !has(person) && person.lookups.some((lookup) => lookup.outcome === "pending"),
   ).length;
+  const unchecked = output.filter((person) => !person.emails.length && lookupOutcome(person) === "not_looked_up").length;
   const otherTypeOnly = want
     ? output.filter((person) => person.emails.length && !has(person)).length
     : 0;
   return {
-      looked_up: output.length,
+      looked_up: output.length - unchecked,
+      ...(unchecked ? { unchecked } : {}),
       found: output.filter(has).length,
       verified: output.filter((person) =>
         person.emails.some(
@@ -523,16 +534,12 @@ async function readBulk(
           add(person, { address: text(value?.email), type, status: text(value?.status) || null });
         }
     }
-    for (const person of people)
-      mark(
-        [person],
-        person.emails.length ? "found" : "not_found",
-        person.emails.length
-          ? undefined
-          : rows.has(person)
-            ? unmatched(record(record(rows.get(person))?.contact), ["emails", "personal_emails"])
-            : `the lookup's answer has no row for this person: ${providerAnswer(Array.isArray(body?.datas) ? { status: body?.status, rows: body.datas.length } : body)}`,
-      );
+    for (const person of people) {
+      const detail = rows.has(person)
+        ? unmatched(record(rows.get(person))?.contact, ["emails", "personal_emails"])
+        : "the lookup returned no row for this person";
+      mark([person], detail ? "failed" : person.emails.length ? "found" : "not_found", detail);
+    }
   } catch (error) {
     if (options.signal.aborted) throw error;
     mark(people, "failed", failure(error));
@@ -573,7 +580,7 @@ async function contactOut(
         ? { source: 2, outcome: "found" }
         : (() => {
             const detail = body && unmatched(record(body.profile), ["personal_email", "work_email"]);
-            return { source: 2 as const, outcome: "not_found" as const, ...(detail ? { detail } : {}) };
+            return detail ? { source: 2 as const, outcome: "failed" as const, detail } : { source: 2 as const, outcome: "not_found" as const };
           })(),
     );
   } catch (error) {
@@ -609,7 +616,7 @@ async function leadMagic(
         ? { source: 3, outcome: "found" }
         : (() => {
             const detail = body && unmatched(body, ["personal_emails"]);
-            return { source: 3 as const, outcome: "not_found" as const, ...(detail ? { detail } : {}) };
+            return detail ? { source: 3 as const, outcome: "failed" as const, detail } : { source: 3 as const, outcome: "not_found" as const };
           })(),
     );
   } catch (error) {

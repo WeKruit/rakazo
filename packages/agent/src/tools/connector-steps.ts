@@ -7,7 +7,7 @@ import {
   saveEmailAttachments,
 } from "@rakazo/adapters/modules/email-attachments";
 import { armEmailLookupWait, lookupPending } from "@rakazo/adapters/modules/email-lookup-wait";
-import { nextRoleContactBatch } from "@rakazo/adapters/modules/recruiting/roles/role-contact-batch";
+import { nextRoleContactBatch, type RoleContactBatch } from "@rakazo/adapters/modules/recruiting/roles/role-contact-batch";
 import { lookedUpContacts } from "@rakazo/adapters/modules/recruiting/search/research";
 import { deferRecruitingInboxReceipt } from "@rakazo/adapters/modules/recruiting-reads";
 import {
@@ -38,6 +38,9 @@ const runOf = (call: ToolCall) => ({
   spaceId: call.scope.spaceId,
   threadId: call.scope.threadId,
 });
+
+// Keep role-only observations on this invocation, outside provider arguments and paid receipts.
+const withoutLinkedin = new WeakMap<ToolCall, RoleContactBatch["withoutProfile"]>();
 
 /**
  * Before a read: `next_from_role` on an email lookup names the role's next people, as the
@@ -80,14 +83,15 @@ export function connectorReadArgs(deps: ConnectorStepsDeps) {
     if (!batch.people.length)
       return {
         result: {
+          without_linkedin: batch.withoutProfile,
           summary: {
             looked_up: 0,
             already_looked_up: batch.alreadyLookedUp,
-            without_linkedin: batch.withoutProfile,
-            next_step: `Every one of the first ${target} people with a LinkedIn link is looked up.`,
+            without_linkedin: batch.withoutProfile.length,
           },
         },
       };
+    if (batch.withoutProfile.length) withoutLinkedin.set(call, batch.withoutProfile);
     const { next_from_role: _next, people: _people, ...rest } = args;
     return {
       args: {
@@ -161,6 +165,9 @@ export function connectorReadDone(deps: ConnectorStepsDeps) {
       }
       const note = await contactLookupCountdownNote(deps.prisma, runOf(call)).catch(() => null);
       if (note) result = withWorkNote(result, note);
+      const skipped = withoutLinkedin.get(call);
+      if (skipped && result && typeof result === "object" && !Array.isArray(result))
+        result = { ...result, without_linkedin: skipped };
     }
     return result;
   };

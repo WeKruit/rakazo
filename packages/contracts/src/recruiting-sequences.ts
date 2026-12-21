@@ -154,16 +154,16 @@ export const CandidateEmailLookupOutputSchema = z.strictObject({
       emails: z.array(
         z.strictObject({
           address: z.string(),
-          type: z.enum(["work", "personal"]),
+          type: z.enum(["work", "personal"]).nullable(),
           status: z.string().nullable(),
-          origin: z.literal("profile").optional(),
+          origin: z.enum(["profile", "saved"]).optional(),
         }),
       ),
       /**
        * found; none_found; still_looking (asking again reads the same lookup, unpaid); no_profile;
        * over_monthly_limit (the account's lookups for this month are used up; not looked up, unpaid).
        */
-      outcome: z.enum(["found", "none_found", "still_looking", "no_profile", "over_monthly_limit"]),
+      outcome: z.enum(["found", "not_looked_up", "none_found", "still_looking", "no_profile", "over_monthly_limit"]),
     }),
   ),
   /** People sent to at least one paid source by this press. */

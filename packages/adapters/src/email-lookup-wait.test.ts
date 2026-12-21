@@ -196,7 +196,7 @@ describe("delayed email lookup wakes the originating conversation", () => {
     const f = fixture("completed", stored);
     await waitForEmailLookup(f.deps, payload, now);
     expect(f.submitted[0]?.payload.text).toBe(emailLookupResultPrompt(stored));
-    expect(f.submitted[0]?.payload.text).toContain("No email could be found online.");
+    expect(f.submitted[0]?.payload.text).toContain("1 unconfirmed");
     expect(f.submitted[0]?.payload.wakeKey).toBe("email-lookup:lookup-1:completed");
     expect(f.tx.thread.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ id: "origin-thread" }) }),
@@ -218,4 +218,13 @@ describe("delayed email lookup wakes the originating conversation", () => {
       expect.objectContaining({ name: "email_lookup.wait", payload }),
     );
   });
+});
+
+it("separates failed, pending, genuinely empty and limited results in a mixed wake", () => {
+  const people = ["failed", "pending", "not_found", "skipped"].map((outcome) => ({
+    emails: [], lookups: [{ outcome }],
+  }));
+  expect(emailLookupResultPrompt({
+    structuredContent: { people, summary: { over_monthly_limit: ["Sam"] } },
+  })).toContain("1 still running, 1 searched without a match, 2 unconfirmed, 1 over the monthly limit");
 });

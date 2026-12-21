@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@rakazo/db";
-import { listRecruitingCandidates } from "@rakazo/domain/roles";
+import type { CandidateEmailLookupOutput, RecruitingCandidate } from "@rakazo/contracts";
+import { readRecruitingCandidatePage, savedCandidateEmails } from "../candidates/candidate-page.js";
 import { LOOKUP_BATCH } from "../candidates/contact-lookup.js";
 import { linkedinPersonKey } from "../candidates/profiles.js";
 import type { SavedContactLookups } from "../search/research.js";
@@ -11,7 +12,7 @@ export type RoleContactBatch = {
   /** People among the first `target` some source already looked up. */
   alreadyLookedUp: number;
   /** People among the first `target` with no LinkedIn link, who cannot be looked up. */
-  withoutProfile: number;
+  withoutProfile: CandidateEmailLookupOutput["people"];
 };
 
 /**
@@ -26,10 +27,10 @@ export async function nextRoleContactBatch(
   target: number,
   saved: SavedContactLookups,
 ): Promise<RoleContactBatch> {
-  const rows: { name: string | null; linkedinUrl: string | null; company: string | null }[] = [];
+  const rows: RecruitingCandidate[] = [];
   let cursor: string | undefined;
   do {
-    const page = await listRecruitingCandidates(
+    const page = await readRecruitingCandidatePage(
       prisma,
       { ...actor, email: "", isDeploymentOwner: false },
       {
@@ -37,12 +38,23 @@ export async function nextRoleContactBatch(
         limit: 100,
         ...(cursor ? { cursor } : {}),
       },
+      { lookups: async () => saved },
     );
     rows.push(...page.items);
     cursor = page.nextCursor ?? undefined;
   } while (cursor && rows.length < target);
   const first = rows.slice(0, target);
-  const withProfile = first.filter((row) => linkedinPersonKey(row.linkedinUrl ?? ""));
+  const withoutProfile: RoleContactBatch["withoutProfile"] = [];
+  const withProfile = first.filter((row) => {
+    if (linkedinPersonKey(row.linkedinUrl)) return true;
+    const emails = savedCandidateEmails(row);
+    withoutProfile.push({
+      candidateKey: row.candidateKey,
+      emails,
+      outcome: emails.length ? "found" : "no_profile",
+    });
+    return false;
+  });
   const pending = withProfile.filter((row) => {
     const key = linkedinPersonKey(row.linkedinUrl ?? "")!;
     return !saved.emails.get(key)?.length && !saved.searched.get(key)?.size;
@@ -56,6 +68,6 @@ export async function nextRoleContactBatch(
     })),
     remaining: pending.length - batch.length,
     alreadyLookedUp: withProfile.length - pending.length,
-    withoutProfile: first.length - withProfile.length,
+    withoutProfile,
   };
 }

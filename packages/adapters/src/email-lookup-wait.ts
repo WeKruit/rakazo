@@ -6,7 +6,7 @@ import type { Prisma, PrismaClient } from "@rakazo/db";
 import type { ThreadEvents } from "@rakazo/domain/conversations";
 import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
-import { lookupSummary } from "./recruiting/candidates/contact-lookup.js";
+import { lookupOutcome, lookupSummary } from "./recruiting/candidates/contact-lookup.js";
 import type { FindEmailsResult } from "./recruiting/candidates/contact-lookup.js";
 import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
 import { memberOf } from "./recruiting-agent-run-wait.js";
@@ -57,31 +57,12 @@ export function emailLookupUnclearPrompt(): string {
 
 /** Facts from a stored lookup. No provider call and no send. */
 export function emailLookupResultPrompt(result: unknown): string {
-  const content = (result as { structuredContent?: { people?: unknown } } | null)
-    ?.structuredContent;
-  const people = Array.isArray(content?.people) ? content.people : [];
-  if (!people.length)
-    return "The email lookup finished with no people in its result. A second send was not made.";
-  let found = 0;
-  let pending = 0;
-  let failed = 0;
-  for (const person of people) {
-    if (!person || typeof person !== "object") continue;
-    const row = person as { emails?: unknown; lookups?: { outcome?: string }[] };
-    const emails = Array.isArray(row.emails) ? row.emails.length : 0;
-    if (emails) found += 1;
-    else if (row.lookups?.some((item) => item.outcome === "pending")) pending += 1;
-    else if (
-      row.lookups?.length &&
-      row.lookups.every((item) => item.outcome === "failed" || item.outcome === "skipped")
-    )
-      failed += 1;
-  }
-  const online =
-    found === 0 && pending === 0 && failed === people.length
-      ? " No email could be found online."
-      : "";
-  return `Email lookup result: ${found} with an address, ${pending} still running, ${people.length - found - pending} without.${online} A second send was not made.`;
+  const receipt = lookupResult(result);
+  if (!receipt) return emailLookupUnclearPrompt();
+  const counts = { found: 0, still_looking: 0, none_found: 0, not_looked_up: 0 };
+  for (const person of receipt.people) counts[lookupOutcome(person)]++;
+  const limited = receipt.summary?.over_monthly_limit?.length ?? 0;
+  return `Email lookup result: ${counts.found} with an address, ${counts.still_looking} still running, ${counts.none_found} searched without a match, ${counts.not_looked_up} unconfirmed, ${limited} over the monthly limit. A second send was not made.`;
 }
 
 export async function waitForEmailLookup(
@@ -175,7 +156,8 @@ export async function waitForEmailLookup(
     );
     if (!finished.size) return later();
     const people = stored.people.map((person) => {
-      const next = finished.get(linkedinPersonKey(person.linkedin_url));
+      const key = linkedinPersonKey(person.linkedin_url);
+      const next = key && finished.get(key);
       if (!next || !person.lookups.some((attempt) => attempt.outcome === "pending")) return person;
       return {
         ...person,

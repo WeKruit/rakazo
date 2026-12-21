@@ -15,7 +15,8 @@ import { getRecruitingWorkspaceRoleId } from "@rakazo/domain/roles";
 import { armEmailLookupWait, lookupPending, lookupResult } from "../../email-lookup-wait.js";
 import { FULLENRICH_MCP } from "../../platform-mcp-credential.js";
 import type { RecruitingThreadTarget } from "../../recruiting-reads.js";
-import type { FindEmailsResult } from "./contact-lookup.js";
+import { readRecruitingCandidatePage, savedCandidateEmails } from "./candidate-page.js";
+import { FindEmailsInput, type FindEmailsResult, lookupOutcome } from "./contact-lookup.js";
 import { linkedinPersonKey } from "./profiles.js";
 
 const TOOL = "native_find_emails";
@@ -50,37 +51,69 @@ export async function executeCandidateEmailLookup(
       throw new IsolationError();
   };
   await guard();
-  const saved = await deps.prisma.recruitingCandidate.findMany({
-    where: {
-      roleId: input.roleId,
-      candidateKey: { in: [...new Set(input.candidateKeys)] },
-      role: { spaceId: actor.spaceId, userId: actor.userId },
-    },
-    select: {
-      candidateKey: true,
-      contactName: true,
-      sourcingName: true,
-      occurrences: { select: { name: true, company: true, linkedinUrl: true } },
-    },
-  });
-  const people = saved.map((candidate) => {
-    const row = candidate.occurrences.find((occurrence) =>
-      linkedinPersonKey(occurrence.linkedinUrl ?? ""),
-    );
+  const keys = [...new Set(input.candidateKeys)];
+  const page = await readRecruitingCandidatePage(
+    deps.prisma,
+    actor,
+    { roleId: input.roleId, limit: keys.length },
+    { exactKeys: keys },
+  );
+  const saved = new Map(page.items.map((row) => [row.candidateKey, row]));
+  const people = keys.map((candidateKey) => {
+    const row = saved.get(candidateKey);
+    const key = linkedinPersonKey(row?.linkedinUrl);
+    const emails = !key && row ? savedCandidateEmails(row) : [];
     return {
-      candidateKey: candidate.candidateKey,
-      name:
-        candidate.sourcingName?.trim() ||
-        candidate.contactName?.trim() ||
-        row?.name?.trim() ||
-        "Unknown",
-      linkedinUrl: row?.linkedinUrl ?? null,
-      company: row?.company?.trim() || undefined,
+      candidateKey,
+      key,
+      name: row?.name?.trim() || "Unknown",
+      linkedinUrl: key ? row?.linkedinUrl : null,
+      company: row?.company?.trim(),
+      emails,
+      known: !!row,
     };
   });
+  function answer(
+    result?: FindEmailsResult,
+    submitted?: FindEmailsInput["people"],
+  ): CandidateEmailLookupOutput {
+    // Limits name people only. Resolve against the original request, never a later page or namesake.
+    const limited = new Set<string>();
+    for (const name of result?.summary?.over_monthly_limit ?? []) {
+      const matches = submitted?.filter((person) => person.name === name);
+      if (name === "Unknown" || matches?.length !== 1) continue;
+      const key = linkedinPersonKey(matches[0]!.linkedin_url);
+      if (key) limited.add(key);
+    }
+    const byKey = new Map(
+      result?.people.map((person) => [linkedinPersonKey(person.linkedin_url), person]),
+    );
+    return {
+      people: people.map(({ candidateKey, key, emails, known }) => {
+        if (!key)
+          return {
+            candidateKey,
+            emails,
+            outcome: emails.length ? "found" : known ? "no_profile" : "not_looked_up",
+          };
+        const found = byKey.get(key);
+        return {
+          candidateKey,
+          emails: (found?.emails ?? []).map(({ address, type, status, origin }) => ({
+            address,
+            type,
+            status,
+            ...(origin === "profile" ? { origin } : {}),
+          })),
+          outcome: !found && limited.has(key) ? "over_monthly_limit" : lookupOutcome(found),
+        };
+      }),
+      paidLookups: result?.summary?.paid_lookups ?? 0,
+    };
+  }
   // find_emails holds the month's lookup limit for every caller (contact-allowance.ts).
   const lookable = people.filter((person) => person.linkedinUrl);
-  if (!lookable.length) return answer(people, undefined);
+  if (!lookable.length) return answer();
 
   const botIds = target.kind === "group" ? target.memberBotIds : [target.botId];
   const assignments = await deps.prisma.botMcpServer.findMany({
@@ -168,7 +201,8 @@ export async function executeCandidateEmailLookup(
       throw new IsolationError();
     if (pressed.status === "completed") {
       if (lookupPending(pressed.result)) await wait(pressed.id);
-      return answer(people, lookupResult(pressed.result));
+      const original = FindEmailsInput.safeParse({ people: binding.args.people });
+      return answer(lookupResult(pressed.result), original.data?.people);
     }
     if (pressed.status !== "intended" && pressed.status !== "executing")
       throw new Error("The email lookup did not finish.");
@@ -215,43 +249,7 @@ export async function executeCandidateEmailLookup(
       ? { status: "failed", result: { error: failure } }
       : { status: "completed", result: (result ?? null) as Prisma.InputJsonValue },
   });
-  if (failure) throw new Error("The email lookup did not finish. Nothing new was found.");
+  if (failure) throw new Error("The email lookup did not finish.");
   if (lookupPending(result)) await wait(effect.id);
-  return answer(people, lookupResult(result));
-}
-
-function answer(
-  people: { candidateKey: string; linkedinUrl: string | null }[],
-  result: FindEmailsResult | undefined,
-): CandidateEmailLookupOutput {
-  const byKey = new Map(
-    (result?.people ?? []).map((person) => [linkedinPersonKey(person.linkedin_url), person]),
-  );
-  return {
-    people: people.map((person) => {
-      const found = person.linkedinUrl
-        ? byKey.get(linkedinPersonKey(person.linkedinUrl))
-        : undefined;
-      const emails = (found?.emails ?? []).map((email) => ({
-        address: email.address,
-        type: email.type,
-        status: email.status,
-        ...(email.origin === "profile" ? { origin: email.origin } : {}),
-      }));
-      return {
-        candidateKey: person.candidateKey,
-        emails,
-        outcome: !person.linkedinUrl
-          ? "no_profile"
-          : !found
-            ? "over_monthly_limit"
-            : emails.length
-              ? "found"
-              : found?.lookups.some((attempt) => attempt.outcome === "pending")
-                ? "still_looking"
-                : "none_found",
-      };
-    }),
-    paidLookups: result?.summary.paid_lookups ?? 0,
-  };
+  return answer(lookupResult(result), args.people);
 }
