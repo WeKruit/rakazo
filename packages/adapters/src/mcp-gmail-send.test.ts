@@ -244,7 +244,7 @@ describe("Gmail send from the recruiter's own mailbox", () => {
       emailProvider: null,
     });
     expect(await run({ to: ["a@example.test"], subject: "Hi", body: "Hello" })).toEqual([
-      { type: "error", message: expect.stringMatching(/outreach mailbox/) },
+      { type: "error", message: expect.stringMatching(/^Email not sent\. This account .*outreach mailbox.*mail__activate_campaign/) },
     ]);
     expect(requests).toHaveLength(sends);
   });

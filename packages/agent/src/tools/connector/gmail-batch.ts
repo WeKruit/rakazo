@@ -5,7 +5,12 @@ import type { GmailReplyHeaders } from "@rakazo/adapters/modules/gmail-message";
 import { REVIEWED_EMAIL_BODIES } from "@rakazo/adapters/modules/approval-ask";
 import { gmailReplyCard, gmailSenderForCard } from "@rakazo/adapters/modules/gmail-reply-approval";
 import { type ReviewedRolePdf, readGmailRolePdf } from "@rakazo/adapters/modules/gmail-role-attachment";
-import { ownMailboxDailyLimitRefusal, ownMailboxSendRefusal } from "@rakazo/adapters/modules/own-mailbox-sends";
+import {
+  gmailRouteNote,
+  gmailBatchRoute,
+  ownMailboxDailyLimitRefusal,
+  ownMailboxSendRefusal,
+} from "@rakazo/adapters/modules/own-mailbox-sends";
 import { recruiterScreenLanguage } from "@rakazo/adapters/modules/recruiter-language";
 import {
   candidateAddressForCard,
@@ -102,7 +107,8 @@ export function gmailBatchDefinition(
     name: tool.name,
     ...(exposedName !== tool.name ? { exposedName } : {}),
     description:
-      "Send plain-text emails from the recruiter's own connected Gmail, one email per person in `emails`, each signed as the recruiter (their saved signature or name), never a generic name such as Recruiting Team. The recruiter confirms the whole list on one card before any goes out; each person then gets their own email. When preparing candidate outreach, resolve the selected person in this role. If the recruiter supplied a new candidate directly in chat, save them with recruiting_research save_contact and use its candidateKey. Other correspondents such as clients and coordinators do not become candidates. Supply the saved role candidateKey when the recipient is the selected candidate's own address, including a forwarding address the recruiter explicitly designates for them. For a coordinator, client, or other noncandidate, set recipientKind to other and omit candidateKey. Their verified profile name and this address will be shown together for approval. To prepare a requested share of candidate material, read the authorized original and its sharing decision. Use the original link or the saved attachment version for the named recipient. This preparation checks sharing permission before a send approval can open. For a role PDF pass its precise attachmentArtifactId on the intended email. To follow up, pass that person's replyThreadId (the thread id of the earlier email) so it goes as a reply in that thread.",
+      "Send plain-text emails from the recruiter's own connected Gmail, one email per person in `emails`, each signed as the recruiter (their saved signature or name), never a generic name such as Recruiting Team. The recruiter confirms the whole list on one card before any goes out; each person then gets their own email. When preparing candidate outreach, resolve the selected person in this role. If the recruiter supplied a new candidate directly in chat, save them with recruiting_research save_contact and use its candidateKey. Other correspondents such as clients and coordinators do not become candidates. Supply the saved role candidateKey when the recipient is the selected candidate's own address, including a forwarding address the recruiter explicitly designates for them. For a coordinator, client, or other noncandidate, set recipientKind to other and omit candidateKey. Their verified profile name and this address will be shown together for approval. To prepare a requested share of candidate material, read the authorized original and its sharing decision. Use the original link or the saved attachment version for the named recipient. This preparation checks sharing permission before a send approval can open. For a role PDF pass its precise attachmentArtifactId on the intended email. To follow up, pass that person's replyThreadId (the thread id of the earlier email) so it goes as a reply in that thread." +
+      gmailRouteNote(tool.inputSchema),
     parameters: parametersFor({
       ...tool,
       inputSchema: {
@@ -335,7 +341,11 @@ export function gmailBatchDefinition(
     const replyHeaders: Record<string, GmailReplyHeaders> = {};
     const attachments: Record<string, ReviewedRolePdf> = {};
     const candidateBindings: Record<string, ReviewedCandidateAddress> = {};
-    const limit = await ownMailboxDailyLimitRefusal(deps.prisma, await context(call));
+    const actor = await context(call);
+    const [limit, routeRefusal] = await Promise.all([
+      ownMailboxDailyLimitRefusal(deps.prisma, actor),
+      gmailBatchRoute(deps.prisma, actor),
+    ]);
     for (const email of Array.isArray(args.emails) ? args.emails : []) {
       const raw = object(email);
       const { candidateKey, recipientKind, ...fields } = raw ?? {};
@@ -373,7 +383,8 @@ export function gmailBatchDefinition(
         );
         attachments[to] = file.metadata;
       }
-      const refusal = limit ?? (await refusalFor(fields, to, call));
+      // The account's send route, as the send itself applies it, before any card opens.
+      const refusal = limit ?? routeRefusal(fields) ?? (await refusalFor(fields, to, call));
       if (refusal) notSent.push({ to, reason: refusal });
       else if (typeof fields.replyThreadId === "string") {
         try {

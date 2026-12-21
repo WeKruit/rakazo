@@ -7446,9 +7446,12 @@ describe("Gmail search in a role", () => {
       const connected = await connector.discoverTools({
         spaceId:"w1",userId:"u1",botId:"bot-1",signal:new AbortController().signal,
       } as never);
-      expect(connected.find(t => t.name === "mcp__gmail__send_message")?.inputSchema).toMatchObject({
+      const send = connected.find(t => t.name === "mcp__gmail__send_message");
+      expect(send?.inputSchema).toMatchObject({
         anyOf: [{ required: ["attachmentArtifactId"] }, { required: ["replyThreadId"] }],
       });
+      // The description states the same route and where other email goes.
+      expect(send?.description).toMatch(/outreach mailbox.*mail__ensure_role_campaign/);
     } finally {
       await connector.close();
     }

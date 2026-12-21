@@ -7,7 +7,7 @@ import {
   memoryWriteTarget,
   parseMemoryPath,
 } from "./memory-paths.js";
-import { runMemoryCommand } from "./memory-tools.js";
+import { MEMORY_TOOL, runMemoryCommand } from "./memory-tools.js";
 
 const context = {
   spaceId: "space",
@@ -349,7 +349,10 @@ describe("runMemoryCommand", () => {
       expectedRevision: 0,
       file_text: "Keep this draft for later.",
     };
-    expect(await write(create)).toHaveProperty("error");
+    // The refusal and the tool text name an attach_file call that validates: path is required.
+    const refusal = await write(create);
+    for (const text of [JSON.stringify(refusal), MEMORY_TOOL.description])
+      expect(text).toMatch(/attach_file \(?(?:with )?sourceMessageId, path[^;]*as selectedDraftArtifactId/);
     await expect(write({ ...create, selectedDraftArtifactId: "wrong-role" })).rejects.toThrow(
       "unavailable",
     );

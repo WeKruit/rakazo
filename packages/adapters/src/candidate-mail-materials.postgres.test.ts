@@ -36,6 +36,10 @@ vi.mock("./web/google-public-file.js", async (original) => ({
   readPublicGoogleFile: vi.fn(),
 }));
 
+// The forwarding-address approval uses a connected personal Gmail account.
+vi.mock("@rakazo/core", () =>
+  import("./testing/gmail-user-connection.js").then((m) => m.coreWithGmail()),
+);
 const url = process.env.INBOX_TEST_DATABASE_URL;
 (url ? describe.sequential : describe.skip)("mail originals on the role candidate profile", () => {
   const { prisma, pool } = createDb(url!);

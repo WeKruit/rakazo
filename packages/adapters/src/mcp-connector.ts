@@ -76,6 +76,7 @@ import {
 } from "./gmail-reply-approval.js";
 import { accountGmailOriginal, accountGmailOriginalTools, gmailReadScope, gmailRoleScope, readableGmailIds, requireGmailMailId } from "./gmail-role-mail.js";
 import { GmailSendInput, isOwnGmailSend, sendGmail } from "./gmail-send.js";
+import { gmailRouteNote, withGmailOutreachRoute } from "./own-mailbox-sends.js";
 import { googleCalendarToolResult, readCalendarResult } from "./google-calendar-approval.js";
 import { recruiterTimeZone } from "./recruiter-language.js";
 import {
@@ -551,14 +552,14 @@ function localGmailTools(assignment: Parameters<typeof localInstantlyTools>[0], 
     )
   )
     return [];
-  const schema = z.toJSONSchema(GmailSendInput, { io: "input" });
-  if (!ownMailbox)
-    schema.anyOf = [{ required: ["attachmentArtifactId"] }, { required: ["replyThreadId"] }];
+  const plain = z.toJSONSchema(GmailSendInput, { io: "input" });
+  const schema = ownMailbox ? plain : withGmailOutreachRoute(plain);
   return [
     {
       name: `mcp__${assignment.server.slug}__${GMAIL_SEND}`,
       description:
-        "Send one plain-text email from the recruiter's own connected Gmail to one person, signed as the recruiter (their saved signature or name), never a generic name such as Recruiting Team. The recruiter confirms each email on its own card before it goes out. To follow up, pass replyThreadId (the thread id of the earlier email) so it goes as a reply in that thread.",
+        "Send one plain-text email from the recruiter's own connected Gmail to one person, signed as the recruiter (their saved signature or name), never a generic name such as Recruiting Team. The recruiter confirms each email on its own card before it goes out. To follow up, pass replyThreadId (the thread id of the earlier email) so it goes as a reply in that thread." +
+        gmailRouteNote(schema),
       inputSchema: schema,
       readOnly: false,
       route: {

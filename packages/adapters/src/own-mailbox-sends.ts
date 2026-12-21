@@ -4,6 +4,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { Prisma } from "@rakazo/db"
 import { earlierConfirmedSends, projectRecruitingInboxMessages } from "@rakazo/domain/mail";
 import { getLogger } from "@rakazo/logging";
+import { ownMailboxSendingAllowed } from "./instantly-senders.js";
 import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
 
 /**
@@ -193,9 +194,42 @@ export async function beginOwnMailboxDelivery(
 }
 
 /**
- * Why this own-mailbox email must not go out, or undefined. Checked before its card and again
- * when its approved call replays, by the tool checks. A reply in an earlier thread (replyThreadId) is a follow-up, not a repeat; none goes out while the email before it has an unknown outcome.
+ * The one route rule for the recruiter's own Gmail: an account whose candidate email goes out
+ * from an outreach mailbox may still attach an approved role PDF or reply in an earlier Gmail
+ * thread here. The live schema, the descriptions and the refusals all come from it.
  */
+const GMAIL_OUTREACH_ROUTE =
+  "This account sends ordinary candidate email from its outreach mailbox, so this Gmail send takes only an email that attaches an approved role PDF (attachmentArtifactId) or replies in an earlier Gmail thread (replyThreadId). Send any other email with mail__ensure_role_campaign or mail__add_shortlist_leads, then mail__activate_campaign; mail__ensure_sender read shows how this account sends.";
+const OUTREACH_ROUTE_ONLY = [{ required: ["attachmentArtifactId"] }, { required: ["replyThreadId"] }];
+
+/** The Gmail send's schema on an account that sends from an outreach mailbox. */
+export function withGmailOutreachRoute<T extends Record<string, unknown>>(schema: T): T {
+  return { ...schema, anyOf: OUTREACH_ROUTE_ONLY };
+}
+
+/** The route sentence a Gmail send's description carries, read from its live schema. */
+export function gmailRouteNote(schema: unknown): string {
+  const anyOf = (schema as { anyOf?: unknown } | null)?.anyOf;
+  return JSON.stringify(anyOf) === JSON.stringify(OUTREACH_ROUTE_ONLY) ? ` ${GMAIL_OUTREACH_ROUTE}` : "";
+}
+
+type RoutedEmail = { attachmentArtifactId?: unknown; replyThreadId?: unknown };
+
+/** Why this email cannot go from the recruiter's Gmail, given the account's route; else undefined. */
+export function gmailRouteRefusalFor(assignedOutreach: boolean, email: RoutedEmail): string | undefined {
+  return assignedOutreach && !email.attachmentArtifactId && !email.replyThreadId ? GMAIL_OUTREACH_ROUTE : undefined;
+}
+
+/** Read the route once per card. Dispatch independently rechecks the current account. */
+export async function gmailBatchRoute(
+  prisma: Parameters<typeof ownMailboxSendingAllowed>[0],
+  context: Parameters<typeof ownMailboxSendingAllowed>[1],
+) {
+  const assigned = !(await ownMailboxSendingAllowed(prisma, context));
+  return (email: RoutedEmail) => gmailRouteRefusalFor(assigned, email);
+}
+
+/** Check stops and previous delivery before opening a card and again on approval. */
 export async function ownMailboxSendRefusal(
   prisma: PrismaClient,
   context: Pick<AdapterContext, "runId" | "spaceId" | "userId">,

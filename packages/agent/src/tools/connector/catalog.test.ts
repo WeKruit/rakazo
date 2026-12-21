@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/adapters/modules/mcp-connector";
 import { callPeopleSearchRun } from "@rakazo/adapters/modules/recruiting/search/people-search-runs";
+import { withGmailOutreachRoute } from "@rakazo/adapters/modules/own-mailbox-sends";
 import type { AdapterContextDeps } from "../adapter-context.js";
 import { adapterContextFor } from "../adapter-context.js";
 import { loadAssignedTools } from "../catalog.js";
@@ -106,6 +107,63 @@ describe("the recruiter's own Gmail send", () => {
       "recipientKind",
       "candidateKey",
     ]);
+  });
+
+  // An account that sends from an outreach mailbox: the batch carries the single send's route,
+  // says where other email goes, and refuses a plain email before any card opens.
+  it("states and applies the outreach-mailbox route before a card opens", async () => {
+    const gmail = tool("mcp__gmail__send_message", {
+      readOnly: false,
+      inputSchema: withGmailOutreachRoute(
+        z.toJSONSchema(
+          z.strictObject({ to: z.array(z.email()).length(1), subject: z.string(), body: z.string() }),
+          { io: "input" },
+        ),
+      ),
+      route: { connectorId: "mcp", toolName: "send_message", resourceId: "gmail" },
+    });
+    const connector = { execute: vi.fn() };
+    const prisma = {
+      externalEffect: { findUnique: vi.fn(async () => null), count: vi.fn(async () => 0) },
+      sendingMailboxAssignment: { findMany: vi.fn(async () => [{ email: "jo@send.example.test" }]) },
+      recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
+    };
+    const [definition] = connectorDefinitions(
+      { prisma, connector, context: async () => ({ spaceId: "w1", userId: "u1", runId: "run-1" }) } as never,
+      [gmail],
+      new Map([["gmail", GMAIL_MCP_ENDPOINT]]),
+    );
+    expect(definition?.description).toContain("mail__ensure_role_campaign");
+    const schema = JSON.parse(JSON.stringify(definition?.parameters));
+    expect(schema.properties.emails.items.anyOf).toEqual([
+      { required: ["attachmentArtifactId"] },
+      { required: ["replyThreadId"] },
+    ]);
+    const call = {
+      scope: { spaceId: "w1", userId: "u1", threadId: "t1", sessionId: "s1" },
+      invocationId: "inv",
+      operationId: "run-1",
+    };
+    await expect(
+      (definition as { prepareSend: (a: unknown, c: unknown) => Promise<unknown> }).prepareSend(
+        { emails: [{ to: ["ada@example.test"], subject: "Hi", body: "Hello" }] },
+        call,
+      ),
+    ).rejects.toThrow(/no card was shown: .*outreach mailbox.*mail__activate_campaign/);
+    expect(connector.execute).not.toHaveBeenCalled();
+  });
+
+  it("keeps an own-mailbox account's batch text free of the outreach route", () => {
+    const [definition] = connectorDefinitions(
+      {} as never,
+      [tool("mcp__gmail__send_message", {
+        readOnly: false,
+        inputSchema: { type: "object", properties: { to: { type: "array" } } },
+        route: { connectorId: "mcp", toolName: "send_message", resourceId: "gmail" },
+      })],
+      new Map([["gmail", GMAIL_MCP_ENDPOINT]]),
+    );
+    expect(definition?.description).not.toContain("outreach mailbox");
   });
 });
 

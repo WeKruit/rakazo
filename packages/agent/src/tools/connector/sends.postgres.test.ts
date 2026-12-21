@@ -44,6 +44,10 @@ import { connectorDefinitions, createConnectorSend } from "./catalog.js";
 // no list classifies shows a card; one invocation sends once; a confirmation named in another run
 // is refused and shows a new card; a send whose outcome is unknown is never sent again.
 
+// Exercise a connected personal mailbox, which is optional in deployed configurations.
+vi.mock("@rakazo/core", () =>
+  import("@rakazo/adapters/modules/testing/gmail-user-connection").then((m) => m.coreWithGmail()),
+);
 const skip = process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL;
 const REQUEST = { to: "ada@example.test", subject: "Backend role", body: "Hello Ada" };
 const context: Context = withAbortSignal(new AbortController().signal, BACKGROUND_CONTEXT);

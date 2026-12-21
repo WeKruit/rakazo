@@ -23,7 +23,7 @@ import {
 import { ReviewedRolePdf, readGmailRolePdf } from "./gmail-role-attachment.js";
 import { gmailRoleScope, requireGmailMailId } from "./gmail-role-mail.js";
 import { ownMailboxSendingAllowed } from "./instantly-senders.js";
-import { recordOwnMailboxSend, settleUnknownOwnMailboxSends } from "./own-mailbox-sends.js";
+import { gmailRouteRefusalFor, recordOwnMailboxSend, settleUnknownOwnMailboxSends } from "./own-mailbox-sends.js";
 import { createSafeRemoteFetch, type RemoteTransportDependencies } from "./remote-mcp.js";
 import { writeOutcomeUnknown } from "./send-outcome.js";
 
@@ -124,8 +124,8 @@ export async function* sendGmail(
     // The default outreach route cannot attach a role PDF. Gmail may review and send
     // that exact file under its own human approval without changing the account's route.
     const assignedOutreach = !(await ownMailboxSendingAllowed(deps.prisma, context));
-    if (assignedOutreach && !input.attachmentArtifactId && !input.replyThreadId)
-      throw new Error("Use the assigned outreach mailbox for email without a role PDF.");
+    const routeRefusal = gmailRouteRefusalFor(assignedOutreach, input);
+    if (routeRefusal) throw new Error(routeRefusal);
     const token = await deps.accessToken(server);
     if (!token) throw new Error(`${server.name} is not connected, so nothing was sent.`);
     redactions.push(token);
