@@ -51,8 +51,8 @@ const testRequest = () =>
   });
 type TestRequest = z.output<ReturnType<typeof testRequest>>;
 
-export const TEST_PREFIX = "[Test] ";
-const hasTestPrefix = (subject: string) => subject.toLowerCase().startsWith(TEST_PREFIX.toLowerCase());
+const TEST_LABEL = "[Test]";
+const hasTestLabel = (subject: string) => subject.toLowerCase().startsWith(TEST_LABEL.toLowerCase());
 
 export type InstantlyTestDisplay = {
   /** The sending address: what the send uses and is authorized against. */
@@ -146,12 +146,12 @@ export function composeTestEmails(input: {
     return fill({ subject, body });
   };
   const first = wanted.some((number) => number > 1) ? emailAt(1).subject.trim() : "";
-  const threadSubject = hasTestPrefix(first) ? first.slice(TEST_PREFIX.length) : first;
+  const threadSubject = hasTestLabel(first) ? first.slice(TEST_LABEL.length).trimStart() : first;
   return wanted.map((number) => {
     const email = emailAt(number);
     // A follow-up has no subject of its own: it goes in the first email's thread.
-    const subject = email.subject.trim() || `Re: ${threadSubject}`;
-    return { step: number, subject: hasTestPrefix(subject) ? subject : TEST_PREFIX + subject, html: email.body };
+    const subject = email.subject.trim() || `Re: ${threadSubject}`.trimEnd();
+    return { step: number, subject: hasTestLabel(subject) ? subject : `${TEST_LABEL} ${subject}`, html: email.body };
   });
 }
 
