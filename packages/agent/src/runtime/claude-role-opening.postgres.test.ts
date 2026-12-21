@@ -188,6 +188,14 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       }, "product");
       expect(delayed.revision.criteria).toEqual([]);
       expect(delayed.role.revision).toBe(removed.role.revision);
+
+      const note = await createThreadMessage(p, {
+        threadId, role: "user", blocks: [{ kind: "text", text: "Save the role, don't start a search." }],
+      });
+      const manual = await peer.openRole("Designer", { messageId: note.id }, undefined, undefined,
+        { peopleWanted: 10, notYetQuote: "don't start a search" });
+      expect(JSON.parse(JSON.stringify(manual))).toMatchObject({ scope: "recruiter_account", search: null });
+      expect(await p.recruitingSearchRequest.count({ where: { roleId: manual.roleId } })).toBe(0);
     } finally {
       await rm(dataDir, { recursive: true, force: true });
       await p.messagingIdentity.deleteMany({ where: { address } });

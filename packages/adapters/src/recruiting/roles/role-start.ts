@@ -540,7 +540,9 @@ export async function openRoleAssignment(
     label: saved.title,
     revision: saved.revision,
     requirements: saved.currentRevision.criteria,
-    search: saved.searchRequests[0],
+    // The read above is bound to this recruiter and space. Preserve an empty result on the wire.
+    scope: "recruiter_account" as const,
+    search: saved.searchRequests[0] ?? null,
     groupId: opened.group.id,
     threadId: targetId,
     roleId: opened.roleId,
