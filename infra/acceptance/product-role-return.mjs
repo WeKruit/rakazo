@@ -91,6 +91,7 @@ let crashPending = false,
   crashedPid;
 let roleReturnSent = false;
 let openQuestionId;
+let replayedReturn = false;
 let steeringTurnStarted = false;
 const lookupReady = Promise.withResolvers();
 const steerOpening = "I’ll check the outgoing interview emails.";
@@ -152,9 +153,9 @@ const server = createServer(async (req, res) => {
   const to = isRole ? "kruit" : newRole?.address;
   const texts = msgs.filter((m) => m.role === "user").map((m) => JSON.stringify(m.content));
   const returnFeedback = texts.some(
-    (t) => t.includes("SendMessage") && t.includes("Before ending"),
+    (t) => t.includes("No SendMessage to kruit is recorded"),
   );
-  const resuming = texts.some((t) => t.includes("Resume Kruit's outstanding request"));
+  const resuming = texts.some((t) => t.includes("Kruit's request to this role session has no returned result yet"));
   const direct =
     isRole &&
     msgs.some(
@@ -260,6 +261,7 @@ const server = createServer(async (req, res) => {
   else if (!isRole && !made)
     block = call("toolu_new", "mcp__recruiting__new_role", { title: "Platform Product", client: null, peopleWanted: 10 });
   else if (!isRole && returned) block = textBlock(answer);
+  else if (!isRole && newRole?.assignmentDispatched) block = textBlock("Delegated.");
   else if (isRole && !calls.some((c) => c.name === "mcp__recruiting__open_recruiting_chat"))
     block = call("toolu_warm_" + isRole, "mcp__recruiting__open_recruiting_chat", { address: to });
   else if (!calls.some((c) => c.name === "ListAgents"))
@@ -271,9 +273,11 @@ const server = createServer(async (req, res) => {
       to,
       message: isRole ? roleResult : "Report the saved decision.",
     });
-  else if (isRole && mode === "duplicate" && !calls.some((c) => c.id === "toolu_duplicate"))
-    block = call("toolu_duplicate", "SendMessage", { to, message: "DUPLICATE " + decision });
-  else block = textBlock(isRole ? "Decision sent." : "Delegated.");
+  else if (isRole && mode === "duplicate" && !replayedReturn) {
+    // A retry repeats the native id. A distinct call may legitimately carry identical text.
+    replayedReturn = true;
+    block = call("toolu_send_true", "SendMessage", { to, message: roleResult });
+  } else block = textBlock(isRole ? "Decision sent." : "Delegated.");
   const response = journeyModelResponse(simulatedModel, d.stream, replyBlock(block));
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(await response.text());
@@ -810,8 +814,8 @@ try {
               session: { threadId },
               type: "claude",
               OR: [
-                { body: { path: ["origin", "body"], equals: roleResult } },
-                { body: { path: ["attachment", "origin", "body"], equals: roleResult } },
+                { body: { path: ["origin", "body"], string_starts_with: roleResult + "\n\n" } },
+                { body: { path: ["attachment", "origin", "body"], string_starts_with: roleResult + "\n\n" } },
               ],
             },
           }),
@@ -949,7 +953,7 @@ try {
         select: { sessionId: true, body: true },
       });
       const peerOrigin = (r) => r.body.attachment?.origin ?? r.body.origin;
-      const receiver = journal.filter((r) => peerOrigin(r)?.body === roleResult);
+      const receiver = journal.filter((r) => peerOrigin(r)?.body?.split("\n\n", 1)[0] === roleResult);
       assert.equal(receiver.length, 1);
       const receipt = journal.filter(
         (r) => r.body.toolUseResult?.msg_id === peerOrigin(receiver[0]).msg_id,

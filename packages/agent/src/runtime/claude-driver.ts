@@ -2129,6 +2129,20 @@ async function runClaudeQuery(
         }
         if (m.type !== "result") continue;
         const resultAt = lastActivity;
+        // The SDK can journal the peer prompt without echoing a user frame.
+        // Only the exact, verified receipt in this session can own that result.
+        const originId =
+          m.origin?.kind === "peer" && "msg_id" in m.origin ? m.origin.msg_id : undefined;
+        if (originId && endpoint.title === "kruit" &&
+            ![...submitted.values()].some((i) => i.payload.nativePeer?.id === originId)) {
+          const input = (await pendingSessionInputs(db, key.sessionId)).find((i) =>
+            (i.payload as Input["payload"]).nativePeer?.id === originId) as Input | undefined;
+          if (input?.payload.nativePeer) {
+            const prompt = input.payload.nativePeer.prompt;
+            submitted.set(prompt, input);
+            if (!run) await start({ id: prompt, input });
+          }
+        }
         if (!run) continue;
         shownLive.clear();
         workedThisTurn = false;
@@ -2181,8 +2195,6 @@ async function runClaudeQuery(
         ];
         // An independent peer turn echoes its native envelope ID. A folded peer can instead
         // appear only in the assistant's persisted parent chain, inside an echoed human turn.
-        const originId =
-          m.origin?.kind === "peer" && "msg_id" in m.origin ? m.origin.msg_id : undefined;
         const incoming: Input[] = [];
         const pending: Input[] = [];
         for (const [uuid, i] of submitted) {
