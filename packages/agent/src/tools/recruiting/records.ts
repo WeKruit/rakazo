@@ -239,7 +239,7 @@ export function recordTools(
         const roleId = thread.activeRecruitingRoleId;
         if (roleId && input.roleId && input.roleId !== roleId)
           throw new Error("Read Today in the selected role.");
-        return readRecruitingToday(deps.prisma, actor, { roleId: roleId ?? input.roleId });
+        return readRecruitingToday(deps.prisma, actor, { roleId: roleId ?? input.roleId, replyCursor: input.replyCursor });
       }
       if (input.operation === "mark_handled") {
         await markRecruitingThreadHandled(deps.prisma, actor, input);

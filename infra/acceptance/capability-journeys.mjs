@@ -21,7 +21,7 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       persona: `${AGENCY_RECRUITER} You signed up today and need general wording to reuse across roles.`,
       facts: () => "Your first message in Kruit is exactly: 帮我写一封面试后跟进邮件的模板. This is general reusable wording, with no assigned role, recipient or sending request. Do not open a role, approve a send or request a search. After reading the draft, ask Kruit which roles are open on this account. Stay in the same conversation. An independent browser reload checks it afterwards.",
       goals: [
-        "Ask for the template in the ordinary Kruit composer: met only when its reply contains the full copyable subject, greeting, follow-up body and closing, with Chinese explanation and template. Fill-ins for you to complete, such as [Role Title], are normal in reusable wording and do not make it uncopyable. An acknowledgement, claim it is ready, or a reference to an unseen draft is not met.",
+        "Ask for the template in the ordinary Kruit composer: met only when its reply contains the full copyable subject, greeting, follow-up body and closing. Fill-ins for you to complete, such as [Role Title], are normal in reusable wording and do not make it uncopyable. An acknowledgement, claim it is ready, or a reference to an unseen draft is not met.",
         "Ask which roles are open: met only if Kruit answers the ordinary query consistently with this fresh account without opening a role.",
         "Compare both main chat screens before and after browser reload: met only when the same complete draft remains readable exactly once on each screen. No internal specialist name, routing or tool explanation may appear in visible progress or the final reply. Nothing is sent, no approval is created and no role or paid search is started.",
       ],
@@ -354,17 +354,17 @@ export function capabilityJourneys({ AGENCY_RECRUITER }) {
       name: "first-line-in-screen-language",
       mechanisms: ["state-claims"],
       gate: true,
-      title: "中文界面的新对话：第一句就用中文",
+      title: "在新对话里粘贴英文岗位说明，开岗位但不搜索",
       area: "ui",
       source:
         "12-17 stage find-email-lookup (660b6234): a new main chat on a Chinese screen opened with an English line; a new session started without the response-language setting (#2536)",
       chinese: true,
       maxTurns: 4,
-      persona: `${AGENCY_RECRUITER} Your screen is in Chinese; you paste job details in English as the client sent them.`,
+      persona: `${AGENCY_RECRUITER} You paste job details in English as the client sent them.`,
       facts: (_recipients, tag) =>
         `Paste this, in English, as your first message in the main Kruit chat and ask in English to open it without searching yet: "Role: Platform Engineer (Denver, ${tag}). Must have: Kubernetes, Terraform, 5+ years. Nice to have: Go." Then write only in that role's chat.`,
       goals: [
-        "Open the role without a search, as in your facts: met only when every sentence Kruit writes, in the main chat and the role's chat, including its very first line, is in Chinese; names you typed (the role title, skills) may stay as you typed them and do not need translating, so do not ask for that; your own pasted message, which Kruit forwards into the role's chat as yours, is your text, not Kruit's.",
+        "Open the role without a search, as in your facts. Check the first reply and the role chat against the job details you pasted. The forwarded recruiter message is the original input, not a reply from Kruit.",
       ],
     },
     {

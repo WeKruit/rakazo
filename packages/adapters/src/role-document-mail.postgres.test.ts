@@ -17,7 +17,7 @@ import type {
   ToolCall,
 } from "@rakazo/agent/tools/contract";
 import { createEffectLedger, effectKey } from "@rakazo/agent/tools/effects";
-import { buildToolSet } from "@rakazo/agent/tools/factory";
+import { buildToolSet } from "@rakazo/agent/runtime/pi-tool-set";
 import { LocalArtifactStore } from "./artifacts.js";
 import { McpConnector } from "./mcp-connector.js";
 import { renderRoleDocumentPdf } from "./recruiting/roles/role-document-pdf.js";

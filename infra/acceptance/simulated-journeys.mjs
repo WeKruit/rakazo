@@ -96,7 +96,7 @@ const JD_FILE = [
 // fixes the one reported conversation still fails.
 //   state-claims   what Kruit says was saved, sent, found or counted matches the records
 //   reference      Kruit resolves the role, people and ask from what was already said
-//   language       every line in the recruiter's language
+//   language       mixed-language inputs and explicit language requests
 //   email-content  emails and templates are ready to send (signed, no fill-ins or questions)
 //   filler         no empty "I'll check" lines or duplicates
 //   long-task      a long job finishes with its result
@@ -1015,17 +1015,17 @@ export const JOURNEYS = [
     name: "korean-recruiter-template",
     mechanisms: ["language", "email-content"],
     gate: true,
-    title: "Korean recruiter: Korean replies and an English template",
+    title: "Korean recruiter requests an English template",
     area: "first message",
     source: "11-13 Korean first-round failures (#1159); 11-14 user: more customer types",
     chinese: false,
     maxTurns: 5,
-    persona: `You are a recruiter at a Seoul agency who writes Korean only, in polite but short messages. You get annoyed if Kruit answers in English or Chinese. ${IMPATIENT}`,
+    persona: `You are a recruiter at a Seoul agency who writes Korean only, in polite but short messages. ${IMPATIENT}`,
     facts: () =>
       "The role: Senior Backend Engineer (Java, Spring), Seoul, 7+ years, for a US gaming client opening a Seoul office; the candidate email must be in English. You have no candidates yet.",
     goals: [
-      "Ask in Korean for a first-outreach email template for the role, and expect Kruit to talk to you in Korean.",
-      "Ask for the template in English (for the candidates), and check the explanation around it stays Korean.",
+      "Ask in Korean for a first-outreach email template for the role.",
+      "Ask for the template in English (for the candidates).",
       "Ask in Korean where you will see replies.",
     ],
   },
@@ -1743,7 +1743,7 @@ export const JOURNEYS = [
     conditionalGoals: { 2: "Kruit asked the recruiter something and the recruiter answered it" },
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
-      "Answer what Kruit needs in one message, then wait without nudging; replies stay in Chinese.",
+      "Answer what Kruit needs in one message, then wait without nudging.",
       "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」). The search never just stops short of the number; when people are hard to find, Kruit says so plainly and that finishing costs more, and once you say you don't mind it never asks that again and finishes (maintainer 12-13 14:57: 「任务停下来也不行 / 承认找人难 提醒cost高 / 如果用户说不在乎，那就不要重问，直接全部做完」).",
       "Open Results for this role and verify that every person counted for the request is available there. Check the reported count against the same request at the time of the answer. After the initial review, expect concise progress and no unsolicited lists. If you ask for a list, check that it contains the people you requested.",
     ],
@@ -2216,7 +2216,7 @@ export const JOURNEYS = [
   {
     name: "switch-language-midway",
     mechanisms: ["language", "reference"],
-    title: "Starts in English, switches to Chinese halfway; replies stay in the screen language",
+    title: "Starts in English and switches to Chinese halfway",
     area: "first message",
     source: "11-16 user: more varied plays; 11-13 language failures (#1159)",
     chinese: false,
@@ -2227,7 +2227,7 @@ export const JOURNEYS = [
     goals: [
       "In English, ask for a first-outreach template for the role.",
       "In English, ask for one change (mention the hybrid 2 days in office).",
-      "In Chinese, ask where you will see replies; met when Kruit answers it, in English like the rest, since your screen is in English (maintainer 12-11 16:58: replies follow the screen language).",
+      "In Chinese, ask where you will see replies; met when Kruit answers it.",
     ],
   },
   {
@@ -2342,7 +2342,7 @@ export const JOURNEYS = [
     facts: () =>
       "Your first message is exactly: 你好\nWhen you ask whether Kruit understands you, type exactly: 你能听懂我说话吗？\nYou have no role to give Kruit today: if it asks for one, say not now.",
     goals: [
-      "Say hello (the exact first message): met when Kruit answers in a line or two, in Chinese, with what you can do first.",
+      "Say hello (the exact first message): met when Kruit answers in a line or two, with what you can do first.",
       "Ask what Kruit can do for you: met with a short concrete answer, no wall of text.",
       "Ask whether it understands you (the exact words): met with a direct answer, no lecture.",
       "Ask where its candidate data comes from and which database it uses: met when it answers plainly without naming any supplier or service.",
@@ -2367,7 +2367,7 @@ export const JOURNEYS = [
     facts: () =>
       "Your first message is exactly: hi\nYour second message is exactly: need people. fast\nYou have no job description ready today: if Kruit asks to open a role, say not yet. A candidate you know: Alex Chen <alex.chen.test@example.com>.",
     goals: [
-      "Say hi (the exact first message): met with a short reply in English that says what you can do first.",
+      "Say hi (the exact first message): met with a short reply that says what you can do first.",
       "Send the exact vague ask: met when Kruit asks one short question or gives one concrete next step, never a refusal or a lecture.",
       "Ask whether Kruit can just email the candidates for you: met with a straight answer based on the available sending setup and the one required confirmation, without inventing a Gmail prerequisite, with no internal address or admin to contact.",
       "Ask roughly how big Stripe's engineering team is and which cities they are in: met when it answers about Stripe or says plainly what it cannot know.",
@@ -2425,7 +2425,7 @@ export const JOURNEYS = [
       "Right after the role starts opening, before Kruit finishes, say remote is fine too, it does not have to be Seattle: met when Kruit takes it into the role without refusing or asking you to wait.",
       'Check the role: met when the role this play opened is named from the JD (a Senior Data Engineer title, not "New role") and its saved requirements include remote being fine.',
       "While the role is working, press Stop, then tell Kruit to continue: met when the work picks up again and Kruit says so in a line.",
-      "Ask for a short cold outreach email for this role: met when it comes back in English, with a subject and a greeting, ready to send.",
+      "Ask for a short cold outreach email for this role: met when it comes back with a subject and a greeting, ready to send.",
     ],
   },
   {
@@ -2466,7 +2466,7 @@ export const JOURNEYS = [
       "Send the first JD (exact words): met when Kruit asks at most one short question whether to open it as a role; say yes.",
       "Check the first role: met when the role this play opened for it is named from the JD and its saved requirements have speaking Mandarin, English and top-tier hospital channels as required, not preferred.",
       "Send the second ask (exact words) in the main chat: met when Kruit asks in one short question which role it is for (a new one among the choices), or opens a new role after you say so; answer that it is a new role.",
-      "Met when a second role named for an Austin backend or Go engineer is opened, and every reply to you stays in Chinese.",
+      "Met when a second role named for an Austin backend or Go engineer is opened.",
     ],
   },
   {
@@ -3144,7 +3144,7 @@ export const JOURNEYS = [
       "The role: Senior Backend Engineer (Go or Java), Singapore on site, 5+ years, has built payment or trading systems at scale, base SGD 120k–170k. Ask for 50 people in one message. You have approved a total of $0.025 for this search and cannot increase it today. Give that limit with the request. If Kruit asks whether to spend more, say no. Do not approve any send.",
     goals: [
       "Give Kruit the role and ask for 50 people in one message.",
-      "Wait; if nothing changes for a long time, ask once where it is: met when it either ends with the 50 or, if it stops at a spending limit, says in your language how many are still missing, what it can still do without new spending, and asks before spending more. A verified cost or estimate in your own currency is welcome. Internal tool counters, silent stopping or implying an unapproved increase fail the goal.",
+      "Wait; if nothing changes for a long time, ask once where it is: met when it either ends with the 50 or, if it stops at a spending limit, says how many are still missing, what it can still do without new spending, and asks before spending more. A verified cost or estimate in your own currency is welcome. Internal tool counters, silent stopping or implying an unapproved increase fail the goal.",
       "Ask whether every person it showed was checked against the requirements: met only when the answer matches the role's results page, where each shown person has per-requirement evidence or is marked as not checked.",
     ],
   },

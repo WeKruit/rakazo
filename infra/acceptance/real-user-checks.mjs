@@ -48,28 +48,9 @@ export const PLACEHOLDER =
   /\[(?:candidate|first|last|full)?\s*(?:name|company|role|title|interviewer|your name|候选人|姓名|名字|公司)[^\]\n]{0,20}\]/i;
 const GATE_CODE = /\b(?:G[0-2]|S[1-5])\b(?!\.\d)/;
 
-// Addresses and links say nothing about the language a message is written in. A Chinese
-// sentence often carries English role titles and names ("这份 Senior Data Engineer 职位"), so
-// Chinese characters are weighed against English words, not letters, and eight or more Chinese
-// characters make a message Chinese however much English it quotes.
-// An email body the recruiter dictates ("正文：Hi Alex, …") or quotes is the candidate's language.
-const DICTATED =
-  /(?:正文|内容|邮件内容|\bbody|\bmessage)\s*[:：][\s\S]*$|“[^”]*”|「[^」]*」|"[^"]*"/gi;
-export const mostlyChinese = (raw) => {
-  const own = raw.replace(EMAIL, "").replace(/https?:\/\/\S+|linkedin\.com\/[\w/-]+/g, "");
-  const said = own.replace(DICTATED, " ");
-  const text = /[\p{Script=Han}A-Za-z]/u.test(said) ? said : own;
-  const han = text.match(/\p{Script=Han}/gu)?.length ?? 0;
-  // A Chinese writer mixes in English titles, skills and quoted emails; an English writer does not
-  // write a Chinese sentence. So a clause's worth of Chinese makes the message Chinese.
-  return han >= 8 || han > (text.match(/[A-Za-z]+/g)?.length ?? 0);
-};
 const quote = (text, match) =>
   `"…${text.slice(Math.max(0, match.index - 50), match.index + match[0].length + 50).replace(/\s+/g, " ")}…"`;
-// People lists carry English names and titles whatever the reply language.
-// An email draft is written for the candidate, in their language; only the words around it count.
-// A draft starts at its header or, for a bare template, at its greeting ("Hi {{firstName}}," or
-// "Hi Li Wei, I'm hiring…"): candidate emails stay English-first inside a Chinese reply.
+// Exclude quoted profiles and email drafts when checking Kruit’s own prose.
 const DRAFT =
   /^\s*(?:(?:\*\*)?(?:To|Subject|收件人|主题)(?:\*\*)?\s*[:：]|(?:Hi|Hello|Hey|Dear)\s[^\n,]{1,40},)/im;
 const prose = (text) =>
@@ -237,23 +218,8 @@ export function replyTimes(messages, since, progressAt = []) {
 const RECAP =
   /一句话|总结|概括|说下改了|改了(什么|啥)|summari[sz]e|\brecap\b|what changed|in one line|tl;?dr/i;
 
-// Kruit's shared language rule: replies follow the newest message with a clear language;
-// a word or two ("allow", "OK") says nothing.
-const clearLanguage = (text) =>
-  /\p{Script=Han}/u.test(text) || (text.match(/[A-Za-z]{2,}/g) ?? []).length >= 3;
-/**
- * `recruiter` is every message the recruiter wrote in any chat (with `at`): the product answers in
- * the language of their newest message wherever they wrote it, so a role chat's reply follows an
- * aside typed in Kruit's chat. Without it, the chat's own last message counts. The product's copy
- * of an earlier message (the JD it posts to open a role chat) keeps the original's time.
- */
-export function conversationChecks(messages, { recruiter } = {}) {
+export function conversationChecks(messages) {
   const failures = [];
-  recruiter = recruiter
-    ?.toSorted((a, b) => (a.at ?? "").localeCompare(b.at ?? ""))
-    .filter(
-      (item, index, all) => !all.slice(0, index).some((earlier) => earlier.text === item.text),
-    );
   const typed = messages
     .filter((message) => message.role === "user")
     .flatMap((message) => message.text.match(EMAIL) ?? [])
@@ -265,49 +231,6 @@ export function conversationChecks(messages, { recruiter } = {}) {
     const text = message.text;
     if (!text.trim()) continue;
     const asked = messages.slice(0, index).findLast((item) => item.role === "user");
-    const newest =
-      (recruiter && message.at
-        ? recruiter
-            .filter((item) => item.at <= message.at && clearLanguage(item.text))
-            .sort((a, b) => a.at.localeCompare(b.at))
-            .at(-1)
-        : undefined) ??
-      messages
-        .slice(0, index)
-        .findLast((item) => item.role === "user" && clearLanguage(item.text)) ??
-      asked;
-    // The reply follows the language of the recruiter's newest message; a lone "？" has none.
-    if (newest && /[\p{Script=Han}A-Za-z]/u.test(newest.text)) {
-      const chinese = mostlyChinese(newest.text);
-      const words = prose(text);
-      // A reply that only repeats words the recruiter typed (a name, an address) has no language.
-      const typed = new Set(
-        messages
-          .slice(0, index)
-          .filter((item) => item.role === "user")
-          .flatMap((item) => item.text.toLowerCase().match(/[a-z]+/g) ?? []),
-      );
-      const echo =
-        !/\p{Script=Han}/u.test(words) &&
-        (words.toLowerCase().match(/[a-z]+/g) ?? []).every((word) => typed.has(word));
-      // Its row's time is when it was created; the words may be written until the chat's next
-      // message, so a recruiter message in between can set the language too.
-      const until = messages[index + 1]?.at;
-      const between = (recruiter ?? []).filter(
-        (item) =>
-          message.at &&
-          item.at > message.at &&
-          (!until || item.at <= until) &&
-          clearLanguage(item.text),
-      );
-      const fits = [newest, ...between].some(
-        (item) => mostlyChinese(item.text) === mostlyChinese(words),
-      );
-      if (words.trim() && !echo && !fits)
-        failures.push(
-          `language: recruiter wrote ${chinese ? "Chinese" : "English"}, reply is not: "${words.slice(0, 80)}"`,
-        );
-    }
     for (const [name, pattern, where] of [
       ["overrides what the recruiter said", OVERRIDE],
       ["sends the recruiter to someone else", CONTACT_ADMIN],

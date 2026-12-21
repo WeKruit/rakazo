@@ -1,12 +1,6 @@
-import type {
-  AgentHarnessToolInvocation,
-  AgentToolResult,
-  JsonValue,
-} from "@earendil-works/pi-agent-core";
-import type { TSchema } from "@earendil-works/pi-ai";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { SendCardDisplay } from "@rakazo/adapters/modules/approval-ask";
-import type { MailReply, MessageBlock } from "@rakazo/contracts";
+import type { JsonValue, MailReply, MessageBlock, ToolResult } from "@rakazo/contracts";
 import type { StandingSendKind } from "@rakazo/core";
 
 // The runner's tool contract (plan step 5, maintainer 11-29 16:16): every tool a session offers is
@@ -67,9 +61,12 @@ export interface ToolCall {
   /** Stops the call: Pi's abort signal for this operation (one stop path, plan step R2). */
   signal: AbortSignal;
   /** Progress for the recruiter's screen; `checkpoint` stores it as Pi's recovery checkpoint. */
-  progress(partial: AgentToolResult<unknown>, options?: { checkpoint?: true }): void;
+  progress(partial: ToolResult<unknown>, options?: { checkpoint?: true }): void;
   /** Small durable per-invocation record (Pi `getMemo` / `setMemo`), kept across a replay. */
-  memo: Pick<AgentHarnessToolInvocation, "getMemo" | "setMemo">;
+  memo: {
+    getMemo(name: string): Promise<JsonValue | undefined>;
+    setMemo(name: string, value: JsonValue | undefined): Promise<void>;
+  };
   services: ToolServices;
 }
 
@@ -85,7 +82,7 @@ export interface ToolServices {
 }
 
 /** A tool's own result. Failure is a thrown Error whose message states facts only (Pi). */
-export type ToolOutput = AgentToolResult<unknown> | JsonValue | Record<string, unknown>;
+export type ToolOutput = ToolResult<unknown> | JsonValue | Record<string, unknown>;
 
 interface ToolDefinitionBase<TArgs> {
   /**
@@ -97,7 +94,8 @@ interface ToolDefinitionBase<TArgs> {
   /** The source the tool search lists an exposed name under, when it differs from the stored one. */
   exposedGroup?: string;
   description: string;
-  parameters: TSchema;
+  /** The JSON schema of the tool's input. */
+  parameters: object;
   family: ToolFamily;
   /** Operations that only read product records on an otherwise mixed tool. */
   readOperations?: readonly string[];
@@ -240,7 +238,7 @@ export type ConfirmationDecision =
   /** Confirmed for exactly this request in this run: dispatch it once under this effect. */
   | { kind: "confirmed"; effectId: string; request: JsonValue }
   /** A card is shown; the call pauses (`terminate: true`) and its answer replaces this result. */
-  | { kind: "card"; effectId: string; result: AgentToolResult<unknown> }
+  | { kind: "card"; effectId: string; result: ToolResult<unknown> }
   /** Never sent: e.g. the same idempotency key already sent; facts only. */
   | { kind: "settled"; result: ToolOutput };
 

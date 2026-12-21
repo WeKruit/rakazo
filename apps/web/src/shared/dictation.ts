@@ -1,7 +1,6 @@
 import { readBoundedResponseBytes } from "@rakazo/core";
-import { getActiveUiLocale } from "./i18n.js";
 import { selectedSpaceId, withSpaceHeaders } from "./rpc.js";
-import type { UiLocale } from "./ui-locale.js";
+import { resolveSpeechLocale, type UiLocale } from "./ui-locale.js";
 import { errorText } from "./user-error.js";
 
 export type DictationMode = "hold" | "endpoint";
@@ -116,11 +115,11 @@ export function speechLocaleTag(locale: UiLocale): string | undefined {
 }
 
 /**
- * Language hint for server transcription: the primary subtag of the app's own locale
+ * Language hint for server transcription: the primary subtag of the speech locale
  * (`es`, `pt`, `zh`). Undefined leaves detection to the provider.
  */
 export function transcriptionLanguage(): string | undefined {
-  const tag = speechLocaleTag(getActiveUiLocale());
+  const tag = speechLocaleTag(resolveSpeechLocale());
   return tag ? tag.split("-")[0]?.toLowerCase() : undefined;
 }
 

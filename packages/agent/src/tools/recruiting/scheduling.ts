@@ -1,5 +1,5 @@
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { googleEventMeetLink, RecruitingSchedulingToolInputSchema } from "@rakazo/contracts";
 import { abortableDelay, GMAIL_MCP_ENDPOINT, GOOGLE_CALENDAR_ENDPOINT, recruiterConnectBlock } from "@rakazo/core";

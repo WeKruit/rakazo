@@ -1,11 +1,9 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AdapterContext, MemoryStore } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import type { ReplyLanguage, RunBudgetLimit } from "@rakazo/core";
+import type { RunBudgetLimit } from "@rakazo/core";
 import {
   GMAIL_MCP_ENDPOINT,
-  screenLanguage,
-  screenNote,
   userConnectionAt,
   waitingApprovalCards,
 } from "@rakazo/core";
@@ -17,7 +15,7 @@ import { getLogger } from "@rakazo/logging";
 import { formatCurrentTimeInstruction } from "@rakazo/adapters/modules/current-time";
 import { accountSendRoute } from "@rakazo/adapters/modules/instantly-senders";
 import { loadAgentMemoryContext } from "@rakazo/adapters/modules/memory/memory-context";
-import { recruiterScreenLanguage, recruiterTimeZone } from "@rakazo/adapters/modules/recruiter-language";
+import { recruiterTimeZone } from "@rakazo/adapters/modules/recruiter-language";
 import type { readRoleMailEvidence, readRoleRecruiterHistory } from "./role-mail-evidence.js";
 import { senderNames } from "../tools/card-sender-names.js";
 
@@ -35,8 +33,6 @@ export interface RunFacts {
   kinds: RunKind[];
   recruiterMailHistory?: NonNullable<Awaited<ReturnType<typeof readRoleRecruiterHistory>>>;
   roleMail?: NonNullable<Awaited<ReturnType<typeof readRoleMailEvidence>>>;
-  /** The recruiter's screen language, from the UI locale their client sent. */
-  screen?: ReplyLanguage;
   /** The recruiter's device time zone, from their newest message that carries one. */
   timeZone?: string;
   /** First lines of each approval card still waiting for the person's press. */
@@ -203,8 +199,7 @@ function roleText(role: RoleActivity, asOf: Date): string {
 }
 
 /** The connect buttons as the recruiter's screen names them (the web app's own labels). */
-function connectionsText(connections: RecruiterConnections, screen: ReplyLanguage | undefined) {
-  const zh = screen === "zh";
+function connectionsText(connections: RecruiterConnections) {
   const state = (connected: boolean, page: string, button: string) =>
     connected ? "connected" : `not connected (the ${page} page shows a ${button} button)`;
   return [
@@ -220,9 +215,9 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
           ...(!connections.gmail
             ? ["Live Gmail history is unavailable. Stored role messages and confirmed sends establish only activity recorded here: the send receipts establish dispatch, and only that mailbox establishes anything mailbox-wide."]
             : []),
-          `The recruiter's Gmail: ${state(connections.gmail, zh ? "收件箱" : "Inbox", zh ? "连接 Gmail" : "Connect Gmail")}.`,
+          `The recruiter's Gmail: ${state(connections.gmail, "Emails", "Connect Gmail")}.`,
         ]),
-    `Google Calendar: ${state(connections.calendar, zh ? "面试" : "Interview", zh ? "连接日历" : "Connect calendar")}.`,
+    `Google Calendar: ${state(connections.calendar, "Interview", "Connect calendar")}.`,
     ...(connections.sendsFrom
       ? [
           `The default candidate sender is ${connections.sendsFrom === "outreach_mailbox" ? "this account's outreach mailbox" : "the recruiter's own Gmail"}.${connections.gmail === undefined ? "" : " A requested role PDF can go as a real attachment from the recruiter's Gmail, after connecting it if needed and showing its sender on the send approval."}`,
@@ -260,10 +255,6 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       ? [`This run started from: ${facts.kinds.map((kind) => KIND_TEXT[kind]).join("; ")}.`]
       : []),
   ];
-  if (facts.screen)
-    lines.push(
-      `The recruiter's screen is in ${facts.screen === "zh" ? "Chinese" : "English"}. ${screenNote(facts.screen)}`,
-    );
   if (facts.waitingCards.length)
     lines.push(
       "Approval cards waiting for the person's press:",
@@ -283,7 +274,7 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
     lines.push(
       `The previous model run in this conversation stopped at its ${facts.previousRunLimit === "cost" ? "spending" : "time"} limit.`,
     );
-  if (facts.connections) lines.push(...connectionsText(facts.connections, facts.screen));
+  if (facts.connections) lines.push(...connectionsText(facts.connections));
   if (facts.roles !== undefined) {
     if (facts.roles.length) {
       lines.push("Roles, from their records:", ...facts.roles.map((role) => roleText(role, now)));
@@ -380,7 +371,7 @@ export interface RunFactsScope {
   botId: string;
   threadId: string;
   groupId: string | null;
-  /** Screen language and cards are recruiter facts; other agents get the run kind and memory. */
+  /** Waiting cards are recruiter facts; other agents get the run kind and memory. */
   recruiting: boolean;
 }
 
@@ -600,9 +591,6 @@ export async function loadRunFacts(
       ? await senderNames(deps.prisma, scope).catch(() => undefined)
       : undefined;
   const named = <T,>(value: T): T => (names && value ? JSON.parse(names.shown(JSON.stringify(value))) : value);
-  const typedLocale = personBlocks
-    .flatMap((block) => (block.uiLocale ? [block.uiLocale] : []))
-    .at(-1);
   const timeZone =
     personBlocks.flatMap((block) => (block.timeZone ? [block.timeZone] : [])).at(-1) ??
     (await recruiterTimeZone(deps.prisma, scope).catch(() => undefined));
@@ -610,14 +598,8 @@ export async function loadRunFacts(
     previousRun?.stopKind === "cost" || previousRun?.stopKind === "time"
       ? previousRun.stopKind
       : undefined;
-  const screen = scope.recruiting
-    ? (screenLanguage(typedLocale) ??
-      (await recruiterScreenLanguage(deps.prisma, scope).catch(() => undefined)) ??
-      "en")
-    : undefined;
   return {
     kinds,
-    ...(screen ? { screen } : {}),
     ...(timeZone ? { timeZone } : {}),
     waitingCards,
     ...(openQuestions.length ? { openQuestions } : {}),
@@ -693,7 +675,7 @@ async function readConnections(
 
 /** Facts nobody could read are said to be missing, never silently left out (P11). */
 const unreadFacts = (now: Date) =>
-  `<run_facts>\n${formatCurrentTimeInstruction(now)}\nThis run's facts (why it started, memory, screen language, waiting cards, spending, roles, connections) could not be read.\n</run_facts>`;
+  `<run_facts>\n${formatCurrentTimeInstruction(now)}\nThis run's facts (why it started, memory, waiting cards, spending, roles, connections) could not be read.\n</run_facts>`;
 
 /** Pi `before_run` for one session: its facts, or a statement that they could not be read. */
 export function runFactsFor(deps: RunFactsDeps, scope: RunFactsScope) {

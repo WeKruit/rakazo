@@ -6,6 +6,7 @@ import { IsolationError } from "@rakazo/db";
 import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildApprovalAskBlock } from "./approval-ask.js";
 import { candidateMailCardRefusal, prepareSendCard } from "./send-cards.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import * as candidateArrival from "./candidate-mail-arrival.js";
@@ -4192,7 +4193,10 @@ describe("local native Instantly campaign and lead tools", () => {
       recruitingRoleCampaign: roles.delegate,
       recruitingSendingMailbox: senders.delegate,
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
-      sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
+      sendingMailboxAssignment: {
+        findMany: vi.fn(async () => []),
+        findFirst: vi.fn(async (): Promise<{ displayName: string } | null> => null),
+      },
       secret: { findFirst: vi.fn(async () => ({ id: "key-1", ciphertext: "encrypted" })) },
       mcpServer: {
         findFirst: vi.fn(async () => server),
@@ -5325,8 +5329,7 @@ describe("local native Instantly campaign and lead tools", () => {
     });
   });
 
-  it("still shortlists people with no sending mailbox, and says why none was added to an email", async () => {
-    // Noah story 12-20 (empty stage pool): "nobody can be added" left the shortlist empty too.
+  it("reports a missing sending mailbox without shortlisting the recipients", async () => {
     const f = fixture();
     f.state.accounts = [];
     const out = f.result(
@@ -5335,10 +5338,10 @@ describe("local native Instantly campaign and lead tools", () => {
         candidates: [{ candidate_key: "abe", email: "abe@x.test", first_name: "Abe" }],
       }),
     );
+    expect(out).not.toHaveProperty("shortlist");
     expect(out).toMatchObject({
       campaignId: null,
       added: [],
-      shortlist: expect.anything(),
       sending: expect.stringContaining("No sending mailbox is set up for this account yet"),
     });
   });
@@ -5574,6 +5577,7 @@ describe("local native Instantly campaign and lead tools", () => {
         ],
       }),
     );
+    expect(out).not.toHaveProperty("shortlist");
     expect(out).toMatchObject({
       added: ["a"],
       alreadyInCampaign: ["b"],
@@ -5736,6 +5740,69 @@ describe("local native Instantly campaign and lead tools", () => {
         activated: true, recipients: rest,
       });
       expect(f.state.campaignLeads.map((lead) => lead.email)).toEqual(rest);
+    });
+
+    it("shows the role mailbox's own sender name on the test card, never the recruiter's, and sends from its address", async () => {
+      const { f } = await roleWithSixteen();
+      // The role campaign's own sending address.
+      const address = f.state.accounts[0]!;
+      Object.assign(f.prisma, {
+        thread: { findUnique: async () => ({ activeRecruitingRoleId: f.state.activeRoleId }) },
+        chatGroup: { findMany: async () => [] },
+        user: { findUnique: async () => ({ name: "Recruiter Person" }) },
+      });
+      const card = () =>
+        prepareSendCard({
+          prisma: f.prisma as never,
+          connector: f.connector,
+          context: { ...f.context, operationId: "run-1", traceId: "trace-1" },
+          threadId: "thread-1",
+          roleId: "role-1",
+          executionId: "review",
+          route: route("send_test_email"),
+          args: { to: ["me@example.test"], drafts: [{ subject: "Hello", body: "An opening" }] },
+        });
+      const named = (shown: Awaited<ReturnType<typeof card>>) => {
+        const test = shown?.display?.instantlyTest;
+        const block = buildApprovalAskBlock("effect-1", "native_instantly_send_test_email", {}, [], {
+          instantlyTest: test,
+        });
+        return { test, block, request: shown?.request as { test: { from: string } } };
+      };
+      // No sender name on record: the address, never the recruiter's own name.
+      for (const row of await f.prisma.recruitingSendingMailbox.findMany({}))
+        row.displayName = "";
+      const unnamed = named(await card());
+      expect(unnamed.test?.fromName).toBeUndefined();
+      expect(unnamed.block.reviewedEmails?.[0]?.from).toBe(address);
+      expect(JSON.stringify(unnamed.block)).not.toContain("Recruiter Person");
+      // The mailbox assigned to this account names it.
+      vi.mocked(f.prisma.sendingMailboxAssignment.findFirst).mockResolvedValueOnce({ displayName: "Pool Sender" });
+      expect(named(await card()).test?.fromName).toBe("Pool Sender");
+      // This account's confirmed sender for exactly that address names it, over the assignment.
+      await f.senders.delegate.upsert({
+        where: { id: "other" },
+        create: {
+          id: "other", email: "other@x.test", spaceId: "w1", userId: "u1", mcpServerId: null,
+          displayName: "Other Sender", domain: "x.test", attached: false, emailProvider: null, createdAt: new Date(),
+        },
+      });
+      if (!(await f.senders.delegate.updateMany({ where: { email: address }, data: { displayName: "Role Sender" } })).count)
+        await f.senders.delegate.upsert({
+          where: { id: "role-sender" },
+          create: {
+            id: "role-sender", email: address, spaceId: "w1", userId: "u1", mcpServerId: null,
+            displayName: "Role Sender", domain: "x.test", attached: false, emailProvider: null, createdAt: new Date(),
+          },
+        });
+      vi.mocked(f.prisma.sendingMailboxAssignment.findFirst).mockResolvedValue({ displayName: "Pool Sender" });
+      const shown = named(await card());
+      expect(shown.test).toMatchObject({ from: address, fromName: "Role Sender" });
+      expect(shown.block.reviewedEmails?.[0]?.from).toBe("Role Sender");
+      expect(shown.block.detail).toContain("From: Role Sender");
+      expect(shown.block.detail).not.toContain(address);
+      // The confirmed request still sends from, and is authorized against, the address.
+      expect(shown.request.test.from).toBe(address);
     });
 
     it("refuses to email people another of this account's campaigns is already sending to", async () => {

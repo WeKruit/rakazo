@@ -1,6 +1,4 @@
-import type { AgentHarnessTool, AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
-import type { TSchema } from "@earendil-works/pi-ai";
-import { Type } from "@earendil-works/pi-ai";
+import type { JsonValue, ToolResult } from "@rakazo/contracts";
 import { recruiterChanges } from "../../src/tools/recruiter-changes.js";
 import type {
   ActionToolDefinition,
@@ -9,20 +7,19 @@ import type {
   ToolCall,
   ToolDefinition,
   ToolOutput,
-  ToolScope,
   ToolServices,
 } from "./contract.js";
 import { effectKey, unknownOutcome } from "./effects.js";
 
 /** A tool's result as Pi stores it: our own result shape, or the output as JSON text. */
-export function toToolResult(output: ToolOutput): AgentToolResult<unknown> {
+export function toToolResult(output: ToolOutput): ToolResult<unknown> {
   if (
     output &&
     typeof output === "object" &&
     !Array.isArray(output) &&
     Array.isArray((output as { content?: unknown }).content)
   )
-    return output as AgentToolResult<unknown>;
+    return output as ToolResult<unknown>;
   return { content: [{ type: "text", text: JSON.stringify(output) }], details: output };
 }
 
@@ -33,10 +30,10 @@ export interface ToolFactoryOptions {
    * and `clipWithFullOutput` in session-tools.ts, moved by workstream 1). Identity by default.
    */
   bound?(
-    result: AgentToolResult<unknown>,
+    result: ToolResult<unknown>,
     name: string,
     call: ToolCall,
-  ): Promise<AgentToolResult<unknown>>;
+  ): Promise<ToolResult<unknown>>;
   /**
    * Whether an owner's require-approval rule holds this call for a card (the `before_tool`
    * guards' `heldByRule`); read once per call. No call is held by default.
@@ -48,14 +45,9 @@ export interface ToolFactoryOptions {
 function sendParameters(
   definition: SendToolDefinition,
   confirmedBy: Record<string, unknown>,
-): TSchema {
-  const schema = definition.parameters as unknown as {
-    properties?: Record<string, unknown>;
-  };
-  return Type.Unsafe({
-    ...schema,
-    properties: { ...schema.properties, confirmed_by: confirmedBy },
-  }) as unknown as TSchema;
+): object {
+  const schema = definition.parameters as { properties?: Record<string, unknown> };
+  return { ...schema, properties: { ...schema.properties, confirmed_by: confirmedBy } };
 }
 
 /** A send tool's call that sent nothing, recorded once under its invocation id. */
@@ -221,46 +213,6 @@ export function buildOperations(definitions: readonly ToolDefinition[], options:
   return { tools: definitions.map((definition) => bindOperation(definition, options)), byName };
 }
 
-export interface SessionToolSet {
-  tools: AgentHarnessTool<ToolScope>[];
-  activeTools: string[];
-  byName: ReadonlyMap<string, ToolDefinition>;
-}
-
-/** Adapt scheduling, replay and context at the Pi boundary. */
-export function piToolSet({ tools, byName }: ReturnType<typeof buildOperations>): SessionToolSet {
-  return {
-    byName,
-    activeTools: tools.filter(({ definition }) => !definition.deferred).map(({ name }) => name),
-    tools: tools.map(({ definition, execute, ...schema }): AgentHarnessTool<ToolScope> => ({
-      ...schema,
-      label: definition.name,
-      ...(definition.executionMode ? { executionMode: definition.executionMode } : {}),
-      replay: definition.effect === "read" ? "safe" : "never",
-      async execute(toolCallId, params, onUpdate, scope, invocation, context) {
-        if (!context.abortSignal) throw new Error("No operation signal");
-        return execute((params ?? {}) as Record<string, unknown>, {
-          scope,
-          toolCallId,
-          invocationId: invocation.invocationId,
-          operationId: invocation.operationId,
-          signal: context.abortSignal,
-          progress: (partial, update) => onUpdate(partial, update),
-          memo: { getMemo: invocation.getMemo, setMemo: invocation.setMemo },
-        });
-      },
-    })),
-  };
-}
-
-export function buildToolSet(definitions: readonly ToolDefinition[], options: ToolFactoryOptions) {
-  return piToolSet(buildOperations(definitions, options));
-}
-
-export function toHarnessTool(definition: ToolDefinition, options: ToolFactoryOptions) {
-  return buildToolSet([definition], options).tools[0]!;
-}
-
 /**
  * A card answered with a press while the lane's tip is that card's paused call (R1 ⑨(a)): the
  * approved request runs through its tool's own `dispatch`, so the outcome is that call's result;
@@ -268,10 +220,10 @@ export function toHarnessTool(definition: ToolDefinition, options: ToolFactoryOp
  * (`openRunTurn` approved effects).
  */
 export async function dispatchApproved(
-  set: Pick<SessionToolSet, "byName">,
+  set: { byName: ReadonlyMap<string, ToolDefinition> },
   effect: { id: string; kind: string; request: JsonValue; result?: JsonValue | null },
   call: ToolCall,
-): Promise<AgentToolResult<unknown>> {
+): Promise<ToolResult<unknown>> {
   const stored = { kind: effect.kind, request: effect.request, result: effect.result ?? null };
   const owner = [...set.byName.values()].find(
     (candidate) => candidate.effect === "send" && candidate.dispatches?.(stored) === true,

@@ -91,28 +91,22 @@ test("Korean webhook routine keeps technical field labels in English", async ({
   page,
 }, testInfo) => {
   const stamp = Date.now();
+  await page.addInitScript(() => localStorage.setItem("rakazo.uiLocale", "ko"));
   const userName = `Korean Routine ${stamp}`;
   await signup(page, `routine-ko-${stamp}@rakazo.test`, "password12", userName);
   await completeOnboarding(page);
 
-  await page.getByRole("button", { name: new RegExp(userName) }).click();
-  await page.getByRole("button", { name: "Settings" }).click();
-  const settings = page.getByTestId("user-settings");
-  await settings.getByTestId("ui-locale-select").click();
-  await settings.getByRole("option", { name: "한국어", exact: true }).click();
-  await page.getByRole("button", { name: "계정 설정 닫기" }).click();
-
-  await page.getByTitle("Agent 컴퓨터").click();
-  await page.getByRole("button", { name: "자동 실행 만들기" }).click();
-  await page.getByPlaceholder("이 루틴의 이름을 정하세요").fill("한국어 웹훅 확인");
+  await page.getByTitle("Agent computer").click();
+  await page.getByRole("button", { name: "Create Routine" }).click();
+  await page.getByPlaceholder("Name this routine").fill("한국어 웹훅 확인");
   await page
-    .getByPlaceholder("이 루틴이 실행될 때마다 무엇을 해야 하나요?")
+    .getByPlaceholder("What should this routine do each time it runs?")
     .fill("웹훅을 확인합니다.");
-  await page.getByRole("button", { name: "트리거 추가" }).click();
-  await page.getByRole("menuitem", { name: "웹훅", exact: true }).click();
+  await page.getByRole("button", { name: "Add trigger" }).click();
+  await page.getByRole("menuitem", { name: "Webhook", exact: true }).click();
 
-  await expect(page.getByText("웹훅이 실행될 때", { exact: true })).toBeVisible();
-  await expect(page.getByText("POST 대상")).toBeVisible();
+  await expect(page.getByText("When a webhook fires", { exact: true })).toBeVisible();
+  await expect(page.getByText("POST to")).toBeVisible();
   await expect(page.getByText("key", { exact: true })).toBeVisible();
   await expect(page.getByText("header")).toBeVisible();
   await captureScreenshot(page, testInfo, "routine-webhook-ko");

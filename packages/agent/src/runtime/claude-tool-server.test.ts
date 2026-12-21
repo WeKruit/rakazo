@@ -973,3 +973,16 @@ describe("namedNotFound", () => {
     await expect(named).rejects.toThrow("Nothing was sent: no recipients.");
   });
 });
+
+it("defines the Claude tool contract with shared types, leaving Pi to the session-load adapter", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const file of [
+    "./claude-tool-server.ts",
+    "../../tools/_kit/contract.ts",
+    "../../tools/_kit/confirmation.ts",
+    "../../tools/_kit/effects.ts",
+    "../../tools/_kit/runner.ts",
+    "../../tools/_kit/factory.ts",
+  ])
+    expect(await readFile(new URL(file, import.meta.url), "utf8"), file).not.toMatch(/@earendil-works\/pi-/);
+});

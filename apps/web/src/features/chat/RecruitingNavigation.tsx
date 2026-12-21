@@ -715,7 +715,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
           title={t`To-do`}
           aria-description={
             todo?.status === "ready"
-              ? `${todo.count} ${t`waiting on you`}`
+              ? `${todo.count}${todo.partial ? "+" : ""} ${t`waiting on you`}`
               : todo?.status === "failed"
                 ? t`Could not load the to-do count`
                 : undefined

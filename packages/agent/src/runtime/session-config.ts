@@ -30,7 +30,7 @@ import { toHarnessTool } from "./harness-tools.js";
 import type { ContextSeen } from "../input/role-context.js";
 import { ROLE_CONTEXT_KEY } from "../input/role-context.js";
 import { createToolSearch } from "./tool-search.js";
-import type { SessionToolSet } from "../../tools/_kit/factory.js";
+import type { SessionToolSet } from "./pi-tool-set.js";
 
 /** Pi's defaults (compaction.js:75-79), stated so a Pi upgrade cannot move them silently. */
 export const SESSION_COMPACTION: CompactionSettings = {

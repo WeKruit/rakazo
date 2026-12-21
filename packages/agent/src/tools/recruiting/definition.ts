@@ -1,4 +1,4 @@
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
 import type { TSchema } from "@earendil-works/pi-ai";
 import { Type } from "@earendil-works/pi-ai";
 import type { ConnectorTool } from "@rakazo/adapter-kit";

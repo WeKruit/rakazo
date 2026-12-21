@@ -9,5 +9,5 @@ interface ImportMeta {
 }
 
 declare module "*.po" {
-  export const messages: Record<string, unknown>;
+  export const messages: import("@lingui/core").Messages;
 }

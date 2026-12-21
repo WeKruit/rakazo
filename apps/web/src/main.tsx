@@ -13,13 +13,12 @@ import { installClientErrorReporting } from "./shared/client-errors";
 import { markAfterPaint, markOnce } from "./shared/performance";
 import { installPreloadRecovery } from "./shared/preload-recovery";
 import { applyUiAppearance, watchSystemAppearance } from "./shared/ui-appearance";
-import { resolveUiLocale } from "./shared/ui-locale";
 import "./styles.css";
 
 markOnce("rk:renderer:module-evaluated");
 installPreloadRecovery();
 installClientErrorReporting();
-applyUiDirection(resolveUiLocale());
+applyUiDirection();
 applyUiAppearance();
 // The page module, translations and session load together rather than one after another.
 preloadFirstPage(window.location.pathname);

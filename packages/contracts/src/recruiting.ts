@@ -1072,6 +1072,10 @@ export const RecruitingRoundAcceptanceSchema = z.strictObject({
   intent: RecruitingHumanIntentSchema,
 });
 
+const EnrichSuppliedProfiles = z.boolean().optional().describe(
+  "Set false to save the supplied data without looking up or grading LinkedIn profiles. By default, supplied LinkedIn links are read and graded in the background.",
+);
+
 export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z
@@ -1097,8 +1101,9 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
     operation: z
       .literal("save_contact")
       .describe(
-        "Save one person in this role from whatever the recruiter gave: an email, a LinkedIn link, or only a name (with their company when known), such as a person read from a screenshot or file; new or on a person already saved; a CSV goes through import_csv. Include contacts who must not be emailed. Use the returned candidateKey. A link or email saved later with a by-name person's candidateKey becomes that same person's identity. A LinkedIn link's public profile is then read and graded against this role in the background, as for a person the search found. Does not send or shortlist.",
+        "Save one person in this role from whatever the recruiter gave: an email, a LinkedIn link, or only a name (with their company when known), such as a person read from a screenshot or file; new or on a person already saved; a CSV goes through import_csv. Include contacts who must not be emailed. Use the returned candidateKey. A link or email saved later with a by-name person's candidateKey becomes that same person's identity. Does not send or shortlist.",
       ),
+    enrichProfiles: EnrichSuppliedProfiles,
     email: z.email().max(320).optional(),
     linkedinUrl: z.string().trim().min(1).max(500).optional(),
     name: z.string().trim().min(1).max(300).optional(),
@@ -1153,6 +1158,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
   // Recruiter-supplied text/csv artifact saved as one unassessed candidate page; values are column names.
   z.strictObject({
     operation: z.literal("import_csv"),
+    enrichProfiles: EnrichSuppliedProfiles,
     roleId: RecruitingId,
     expectedRoleRevision: Revision,
     artifactId: RecruitingId,
@@ -1712,7 +1718,10 @@ export const RecheckSearchKeysSchema = z
   .min(1)
   .max(RECHECK_SEARCH_BATCH);
 
-export const RecruitingTodayInput = z.strictObject({ roleId: RecruitingId.optional() });
+export const RecruitingTodayInput = z.strictObject({
+  roleId: RecruitingId.optional(),
+  replyCursor: z.string().min(1).max(1600).optional(),
+});
 export type RecruitingTodayInput = z.infer<typeof RecruitingTodayInput>;
 
 export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operation", [

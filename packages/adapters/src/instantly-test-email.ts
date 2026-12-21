@@ -44,7 +44,10 @@ type TestRequest = z.output<ReturnType<typeof testRequest>>;
 export const TEST_PREFIX = "[Test] ";
 
 export type InstantlyTestDisplay = {
+  /** The sending address: what the send uses and is authorized against. */
   from: string;
+  /** That address's own sender name, as this account's records hold it; absent when unknown. */
+  fromName?: string;
   to: string[];
   /** A test numbers its emails by the role's step; an interviewer email has none. */
   emails: { step?: number; subject: string; body: string }[];
@@ -220,8 +223,31 @@ export async function rolePreviewPerson(
   );
 }
 
-export const testEmailDisplay = (request: TestRequest): InstantlyTestDisplay => ({
+/**
+ * The sender name of exactly this sending address, from this account's own records: its confirmed
+ * sender, else the mailbox assigned to it. Never the recruiter's own name, and no provider read.
+ */
+export async function sendingAddressName(
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox" | "sendingMailboxAssignment">,
+  owner: { spaceId: string; userId: string },
+  address: string,
+): Promise<string | undefined> {
+  const email = address.trim().toLowerCase();
+  const sender = await prisma.recruitingSendingMailbox.findFirst({
+    where: { userId: owner.userId, spaceId: owner.spaceId, email },
+    select: { displayName: true },
+  });
+  if (sender?.displayName.trim()) return sender.displayName.trim();
+  const assigned = await prisma.sendingMailboxAssignment.findFirst({
+    where: { userId: owner.userId, email },
+    select: { displayName: true },
+  });
+  return assigned?.displayName.trim() || undefined;
+}
+
+export const testEmailDisplay = (request: TestRequest, fromName?: string): InstantlyTestDisplay => ({
   from: request.test.from,
+  ...(fromName ? { fromName } : {}),
   to: request.to,
   emails: request.test.emails.map((email) => ({
     step: email.step,

@@ -5,7 +5,6 @@ import {
   cardAnswer,
   conversationChecks,
   deadEnd,
-  mostlyChinese,
   questionsIn,
   recipientsOf,
   replyTimes,
@@ -105,12 +104,9 @@ test("the address the recruiter typed may be repeated back", () => {
   );
 });
 
-test("the reply follows the recruiter's language, people lists aside", () => {
-  assert(
-    conversationChecks([user("找人"), bot("Sure, which role should I search for?")]).some(
-      (failure) => failure.startsWith("language"),
-    ),
-  );
+test("replies and cards can use a different language from the recruiter", () => {
+  assert.deepEqual(conversationChecks([user("找人"), bot("Sure, which role should I search for?")]), []);
+  assert.deepEqual(conversationChecks([user("Which role is open?"), bot("目前开放的是后端工程师。")]), []);
   assert.deepEqual(
     conversationChecks([
       user("这轮怎么样？"),
@@ -175,11 +171,7 @@ test("an English draft whose greeting runs on is the candidate's, not the reply'
     "Hi Li Wei, I'm hiring for a Staff ML role based in Beijing. Would you be open to a chat?\n\nBest,\nAlex";
   const recruiter = user("我不能发 InMail 的话，你能做什么？");
   assert.deepEqual(conversationChecks([recruiter, bot(`可直接粘贴：\n\n${draft}`)]), []);
-  assert(
-    conversationChecks([recruiter, bot(`Here is a draft you can paste:\n\n${draft}`)]).some(
-      (failure) => failure.startsWith("language"),
-    ),
-  );
+  assert.deepEqual(conversationChecks([recruiter, bot(`Here is a draft you can paste:\n\n${draft}`)]), []);
 });
 
 test("an agent's brief shown to the recruiter fails", () => {
@@ -191,13 +183,11 @@ test("an agent's brief shown to the recruiter fails", () => {
   );
 });
 
-test("an address inside Chinese text does not hide the Chinese around it", () => {
-  assert(
-    conversationChecks([
-      user("帮我约 Alex Chen（alex@example.com）下周二下午两点面试，30分钟"),
-      bot("Which time zone should 2pm be in?"),
-    ]).some((failure) => failure.startsWith("language: recruiter wrote Chinese")),
-  );
+test("a mixed-language scheduling request can receive an English clarification", () => {
+  assert.deepEqual(conversationChecks([
+    user("帮我约 Alex Chen（alex@example.com）下周二下午两点面试，30分钟"),
+    bot("Which time zone should 2pm be in?"),
+  ]), []);
 });
 
 test("a connect card is read by its reason, not the untranslated title", () => {
@@ -219,11 +209,7 @@ test("a connect card is read by its reason, not the untranslated title", () => {
       { ...card.blocks[0], connection: { name: "Gmail", reason: "Connect Gmail to send." } },
     ],
   };
-  assert(
-    conversationChecks([user("那你就直接发啊"), bot(botText(english), true)]).some((f) =>
-      f.startsWith("language"),
-    ),
-  );
+  assert.deepEqual(conversationChecks([user("那你就直接发啊"), bot(botText(english), true)]), []);
 });
 
 test("an agent's brief to a teammate is not read as the reply the recruiter sees", () => {
@@ -388,7 +374,7 @@ test("the recap a recruiter asks for may restate a sentence; an unasked repeat s
 
 test("a lone question mark has no language, so either reply language passes", () => {
   for (const reply of ["你想问哪个职位？", "Which role do you mean?"])
-    assert(!conversationChecks([user("？"), bot(reply)]).some((f) => f.startsWith("language")));
+    assert.deepEqual(conversationChecks([user("？"), bot(reply)]), []);
 });
 
 test("quoting the recruiter's question mark is not a second question", () => {
@@ -403,12 +389,8 @@ test("a reply that is only a name the recruiter typed passes in any language", (
     bot("记住了。"),
     user("我的候选人邮件署名是什么？"),
   ];
-  assert(!conversationChecks([...chat, bot("Jules Hou.")]).some((f) => f.startsWith("language")));
-  assert(
-    conversationChecks([...chat, bot("Your signature is Jules Hou.")]).some((f) =>
-      f.startsWith("language"),
-    ),
-  );
+  assert.deepEqual(conversationChecks([...chat, bot("Jules Hou.")]), []);
+  assert.deepEqual(conversationChecks([...chat, bot("Your signature is Jules Hou.")]), []);
 });
 
 test("a factual answer with a caveat is not a dead end", () => {
@@ -639,22 +621,6 @@ test("cardAnswer sends a button id, a filled form, or the typed text", () => {
   });
 });
 
-test("Chinese with English titles, skills or a quoted email is Chinese", () => {
-  assert.equal(
-    mostlyChinese(
-      "Senior Data Engineer，西雅图客户，hybrid每周3天，6年+，Spark和Kafka生产经验，base $180k–$220k。Noah Liu <a@b.com>, Ada Chen <c@d.com>",
-    ),
-    true,
-  );
-  assert.equal(
-    mostlyChinese(
-      "我已经写好了首封邮件，请看下面：\nHi Noah, I'm reaching out about a Senior Data Engineer role with a Seattle client. The role is hybrid, three days onsite, and the base is $180k to $220k. Would you be open to a brief call?",
-    ),
-    true,
-  );
-  assert.equal(mostlyChinese("Here is the draft for Wei Zhang. Want me to send it?"), false);
-});
-
 test("an unfilled placeholder in a reply fails, a merge field does not", () => {
   const ask = { role: "user", text: "写封邮件给 Noah", at: "2026-11-13T00:00:00Z" };
   const reply = (text) => ({ role: "bot", text, at: "2026-11-13T00:00:01Z" });
@@ -666,42 +632,9 @@ test("an unfilled placeholder in a reply fails, a merge field does not", () => {
   );
 });
 
-test("a role chat's reply follows the recruiter's newest message in any chat", () => {
-  // 11-21 change-while-opening: an English JD opened the role, then a Chinese aside went to Kruit's
-  // chat; the product answers in the newest message's language, so the role's Chinese list is right.
-  const at = (message, time) => ({ ...message, at: `2026-11-21T10:${time}Z` });
-  const jd = at(user("Senior Data Engineer, Seattle, 6+ years, Spark and Kafka"), "00:00");
-  const aside = at(user("对了，远程也可以，不一定要在西雅图"), "00:05");
-  const list = at(bot("本轮 10 人：张伟、李娜等，都做过 Spark 和 Kafka。"), "01:00");
-  const language = (failures) => failures.some((f) => f.startsWith("language"));
-  assert(!language(conversationChecks([jd, list], { recruiter: [jd, aside] })));
-  assert(language(conversationChecks([jd, list], { recruiter: [jd] })));
-  // 11-25: the role chat's copy of the JD lands just after the aside; it is not newer words.
-  const copy = at(user(jd.text), "00:06");
-  assert(!language(conversationChecks([copy, list], { recruiter: [copy, jd, aside] })));
-  // A message keeps the time its row was created; its words may come later, until the chat's next
-  // message (the quick first line is replaced in place by the answer).
-  const first = at(bot("已开始搜索西雅图的数据工程师。"), "00:04");
-  const later = at(bot("第一批结果出来了。"), "00:09");
-  assert(!language(conversationChecks([jd, first, later], { recruiter: [jd, aside] })));
-  assert(language(conversationChecks([jd, first], { recruiter: [jd] })));
-});
-
-test("a card answer does not set the recruiter's language", () => {
-  // 11-25 big-ask-split: a Chinese recruiter's role chat holds "allow", which the product reads
-  // as theirs; its Chinese replies were flagged.
-  const at = (message, time) => ({ ...message, at: `2026-11-25T02:${time}Z` });
-  const chat = [
-    at(user("找60个 Senior Backend Engineer，Go或Java，人在新加坡"), "53:15"),
-    at(user("allow"), "55:07"),
-    at(bot("已保存并检查到 57 名 Strong 或 Promising 候选人，尚差 3 名。"), "59:00"),
-  ];
-  assert(!conversationChecks(chat).some((f) => f.startsWith("language")));
-  assert(
-    !conversationChecks(chat, { recruiter: chat.filter((m) => m.role === "user") }).some((f) =>
-      f.startsWith("language"),
-    ),
-  );
+test("a language change does not excuse disclosure of an internal brief", () => {
+  const failures = conversationChecks([user("进度？"), bot("Goal: Continue the recruiter's intake. Where: Senior Data Engineer role. Done when: ask in Chinese.")]);
+  assert.ok(failures.some(failure => failure.startsWith("internal agent brief")));
 });
 
 test("the number Kruit says is the number of people listed", () => {
@@ -742,4 +675,24 @@ test("the number Kruit says is the number of people listed", () => {
     ),
     ["count: says 8 counted, its newest list said 10"],
   );
+});
+
+test("mixed-language journeys keep recruiter inputs and explicitly requested languages", async () => {
+  const { JOURNEYS } = await import("./simulated-journeys.mjs");
+  /** @param {string} name */
+  function play(name) {
+    const found = JOURNEYS.find(journey => journey.name === name);
+    assert.ok(found, name);
+    return found;
+  }
+  const switched = play("switch-language-midway");
+  assert.match(switched.goals[0], /In English/);
+  assert.match(switched.goals[2], /In Chinese/);
+  assert.doesNotMatch(switched.goals[2], /screen language|in English/);
+  assert.match(play("answer-in-the-language-asked").goals[1], /用中文回答/);
+  assert.match(play("korean-recruiter-template").goals[1], /template in English/);
+  const template = play("main-chat-post-interview-template");
+  assert.ok("reloadMainChat" in template && template.reloadMainChat);
+  assert.match(template.facts(), /帮我写一封面试后跟进邮件的模板/);
+  assert.doesNotMatch(template.goals[0], /Chinese/);
 });

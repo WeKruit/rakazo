@@ -8,8 +8,7 @@ import { getLogger } from "@rakazo/logging";
 import { nativeRecruiterDeliveryKey, type Prisma, type PrismaClient, roleSourceNonce } from "@rakazo/db"
 import { ensureConversationSession, submitConversationInput } from "@rakazo/domain/conversations"
 import { recordOpeningRequest, roleRequestState } from "@rakazo/domain/search"
-import { recruitingGlobalGroupId, roleReportEvidence, setRecruitingRoleArchived } from "@rakazo/domain/roles";
-import { archivedRecruitingRoles, openRecruitingRoles } from "@rakazo/adapters/modules/recruiting/roles/open-recruiting-roles";
+import { recruitingGlobalGroupId, roleReportEvidence, archivedRecruitingRoles, openRecruitingRoles, setRecruitingRoleArchived } from "@rakazo/domain/roles";
 import {
   confirmRoleOpeningDelivery,
   copyRecruiterMessageToRole,

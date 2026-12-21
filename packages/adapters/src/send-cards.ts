@@ -32,6 +32,7 @@ import {
   eligiblePreviewPeople,
   roleEmailChangeDisplay,
   sampleTestPerson,
+  sendingAddressName,
   testEmailDisplay,
   testEmailRequest,
   testPerson,
@@ -259,7 +260,9 @@ async function testEmailCard(
     : sampleTestPerson(eligible.leads, eligible.staged, { email: args.to[0]!, name: recruiter?.name });
   const emails = composeTestEmails({ campaign, binding, person, steps: args.steps, drafts: args.drafts });
   const request = testEmailRequest(input.args, binding.eaccount, emails);
-  return { request, display: { instantlyTest: testEmailDisplay(request) } };
+  // The name shown is the one this role's own mailbox carries; the request keeps its address.
+  const fromName = await sendingAddressName(input.prisma, input.context, binding.eaccount);
+  return { request, display: { instantlyTest: testEmailDisplay(request, fromName) } };
 }
 
 /** An interviewer email card: the exact email, its guests and the role's sending mailbox. */

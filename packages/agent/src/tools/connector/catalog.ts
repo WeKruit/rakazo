@@ -1,4 +1,4 @@
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
 import type {
   AdapterContext,
   ArtifactStore,

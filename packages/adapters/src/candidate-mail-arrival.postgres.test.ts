@@ -2909,5 +2909,37 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(restored).toHaveLength(1);
     expect(restored[0]!.payload).toMatchObject({ approved: false, runId: infra.id, stopReceiptId: receipt.stopReceiptId });
   });
+  it("keeps shortlist decisions when adding a saved lead alone or staging a batch for delivery", async () => {
+    const roleId = analytics, campaignId = randomUUID();
+    const run = await prisma.run.create({
+      data: { ...scope, threadId: roleId, botId: bot, trigger: "user", status: "running" },
+    });
+    const people = ["existing", "new", "selected"].map(name => ({
+      candidate_key: "contact:" + name + "@example.test", email: name + "@example.test",
+    }));
+    await prisma.recruitingCandidate.createMany({
+      data: people.map(({ candidate_key, email }, i) => ({
+        roleId, candidateKey: candidate_key, contactEmail: email, contactName: email, shortlisted: i === 2,
+      })),
+    });
+    await createRoleCampaign(prisma, {
+      ...scope, roleId, key: roleCampaignKey(source, roleId), mcpServerId: source, link: "sequence",
+    }, { campaignId, leads: {} });
+    const decisions = () => prisma.recruitingCandidate.findMany({
+      where: { roleId, candidateKey: { in: people.map(p => p.candidate_key) } },
+      select: { candidateKey: true, shortlisted: true, revision: true }, orderBy: { candidateKey: "asc" },
+    });
+    const before = await decisions();
+    const add = (candidates: typeof people) => runInstantlyWrite(prisma, async (method, path) => {
+      if (method === "POST" && path === "/leads/list") return { items: [{ id: "existing", email: people[0]!.email }] };
+      if (method === "GET" && path === `/campaigns/${campaignId}`) return { status: 1 };
+      throw new Error("Unexpected provider operation");
+    }, { ...scope, botId: bot, runId: run.id, signal: new AbortController().signal, traceId: randomUUID(), operationId: randomUUID() },
+    source, "native_instantly_add_shortlist_leads", { role_id: roleId, candidates });
+    expect(await add(people.slice(0, 1))).toMatchObject({ alreadyInCampaign: [people[0]!.candidate_key] });
+    expect.soft(await decisions()).toEqual(before);
+    expect(await add(people.slice(1))).toMatchObject({ readyToSend: people.slice(1).map(p => p.candidate_key) });
+    expect(await decisions()).toEqual(before);
+  });
 
 });

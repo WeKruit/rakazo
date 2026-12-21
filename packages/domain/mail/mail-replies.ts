@@ -461,6 +461,8 @@ export async function recruitingSendReceipts(
       }[];
       campaign: boolean;
       gmailBatch: boolean;
+      testSend: boolean;
+      requestHash: string | null;
       status: string;
       request: Prisma.JsonValue;
       result: Prisma.JsonValue | null;
@@ -506,6 +508,7 @@ export async function recruitingSendReceipts(
                AND lane."botId"=m."botId" AND i."operationId"=m."runId" AND i.kind='message'
                AND i."deliveredAt" IS NOT NULL), '[]'::jsonb) AS "questionsWhilePending",
            e.kind ~ '(^|_)activate_campaign$' AS campaign, direct.gmail AS "gmailBatch",
+           direct.test AS "testSend", press.payload->>'requestHash' AS "requestHash",
            e.status, e.request, e.result, e."updatedAt",
            CASE press.payload->>'answer' WHEN 'allow' THEN true WHEN 'always' THEN true
              WHEN 'deny' THEN false ELSE CASE WHEN standing.recorded THEN true END
@@ -521,7 +524,8 @@ export async function recruitingSendReceipts(
     CROSS JOIN LATERAL jsonb_array_elements(m.blocks) b
     JOIN external_effects e ON e.id=b->>'approvalEffectId'
     CROSS JOIN LATERAL (SELECT e.kind ~ '^mcp__.+__send_message$'
-      AND jsonb_typeof(e.request->'emails')='array' AND jsonb_typeof(e.request->'notSent')='array' AS gmail) direct
+      AND jsonb_typeof(e.request->'emails')='array' AND jsonb_typeof(e.request->'notSent')='array' AS gmail,
+      e.kind ~ '^instantly__.+__send_test_email$' AS test) direct
     LEFT JOIN mcp_servers gmail ON direct.gmail AND gmail."userId"=t."userId" AND gmail."spaceId"=t."spaceId"
       AND gmail.endpoint=${GMAIL_MCP_ENDPOINT} AND e.kind='mcp__'||gmail.slug||'__send_message'
     JOIN runs run ON run.id=e."runId" AND run."threadId"=t.id AND run."userId"=t."userId"
@@ -532,15 +536,16 @@ export async function recruitingSendReceipts(
       AND source.role='user' AND source."botId" IS NULL
     LEFT JOIN LATERAL (
       SELECT a.payload, a."createdAt" FROM events a
-      WHERE a."threadId"=t.id AND a."spaceId"=${spaceId} AND a."runId"=m."runId"
+      WHERE a."threadId"=t.id AND a."spaceId"=${spaceId}
+        AND (a."runId"=m."runId" OR (direct.test AND a."runId"=e."runId"))
         AND a.type='effect.approval.answered' AND a.payload->>'effectId'=e.id
         AND a.payload->>'messageId'=m.id AND a.payload->>'answeredByUserId'=${userId}
       ORDER BY a.seq DESC LIMIT 1
     ) press ON true
     -- A send made under the recruiter's don't-ask-again choice leaves an answered record card and
     -- no press; the provider's result later replaces the effect's, so the card is the lasting record.
-    CROSS JOIN LATERAL (SELECT (b->>'standingSend' IS NOT NULL AND b->>'status'='answered'
-      AND b->>'answer'='always') OR e.result ? 'standingApproval' AS recorded) standing
+    CROSS JOIN LATERAL (SELECT NOT direct.test AND ((b->>'standingSend' IS NOT NULL AND b->>'status'='answered'
+      AND b->>'answer'='always') OR e.result ? 'standingApproval') AS recorded) standing
     LEFT JOIN action_approval_rules rule ON standing.recorded AND rule."spaceId"=${spaceId}
       AND rule."createdByUserId"=${userId} AND rule.effect='always_allow' AND rule."matchKind"='role_send'
       AND rule."matchValue"=t.id||':'||(b->>'standingSend')
@@ -550,13 +555,16 @@ export async function recruitingSendReceipts(
       AND (r.id IS NOT NULL OR (t."groupId"=${recruitingGlobalGroupId(scope)}
         AND t."activeRecruitingRoleId" IS NULL AND gmail.id IS NOT NULL))
       AND (${filter.effectId ?? null}::text IS NULL OR e.id=${filter.effectId ?? null})
-      AND b->>'kind'='ask' AND (b ? 'mailReply' OR e.kind ~ '(^|_)activate_campaign$' OR direct.gmail)
+      AND b->>'kind'='ask' AND (b ? 'mailReply' OR e.kind ~ '(^|_)activate_campaign$' OR direct.gmail OR direct.test)
+      AND (NOT direct.test OR (r.id IS NOT NULL AND COALESCE(e.request->>'role_id',r.id)=r.id))
       AND (${scope.threadId ?? null}::text IS NULL OR t.id=${scope.threadId ?? null})
       AND (${filter.roleId ?? null}::text IS NULL OR r.id=${filter.roleId ?? null}
         OR 'role-'||r.id=${filter.roleId ?? null})
       AND (${filter.recipient ?? null}::text IS NULL OR EXISTS (
         SELECT 1 FROM jsonb_array_elements(
-          CASE WHEN b ? 'mailReply' THEN b->'mailReply'->'to'
+          CASE WHEN direct.test THEN jsonb_path_query_array(e.request, '$.to[*]')
+            || COALESCE(jsonb_path_query_array(e.result, '$.structuredContent.result.to[*]'), '[]'::jsonb)
+            WHEN b ? 'mailReply' THEN b->'mailReply'->'to'
             WHEN direct.gmail THEN jsonb_path_query_array(e.request, '$.emails[*].to[*]') ELSE
             COALESCE(e.result#>'{instantlyActivationShown,recipients}', '[]'::jsonb)
             || COALESCE(e.request->'recipients', '[]'::jsonb)
@@ -590,6 +598,44 @@ export async function recruitingSendReceipts(
           ? { questionsWhilePending: row.questionsWhilePending }
           : {}),
       };
+      if (row.testSend) {
+        // /emails/test returns no candidate delivery record. Match the native acknowledgment
+        // to every approved step and address before reporting that the provider accepted it.
+        const request = object(row.request);
+        const test = object(request?.test);
+        const to = Array.isArray(request?.to) ? request.to : [];
+        const emails = (Array.isArray(test?.emails) ? test.emails : []).map((value) => {
+          const email = object(value);
+          return {
+            step: email?.step, subject: email?.subject,
+            body: typeof email?.html === "string" ? htmlToPlainText(email.html).trim() : null,
+          };
+        });
+        const result = object(row.result);
+        const native = object(result?.structuredContent);
+        const receipt = object(native?.result);
+        const acknowledged = row.status === "completed" && row.decision === true &&
+          row.requestHash === campaignSendCardHash(row.request) &&
+          native?.source === "local_native_instantly_rest" && !native.error &&
+          !result?.isError && !result?.error && result?.dispatched !== false &&
+          receipt && !receipt.error && sameEmail(receipt.from, test?.from) &&
+          to.length > 0 && to.every((address) => typeof address === "string" && address.trim()) &&
+          Array.isArray(receipt.to) && stableJsonValue(receipt.to) === stableJsonValue(to) &&
+          emails.length > 0 && emails.every((email) =>
+            Number.isInteger(email.step) && typeof email.subject === "string" && email.body !== null) &&
+          Array.isArray(receipt.sent) && stableJsonValue(receipt.sent) === stableJsonValue(emails);
+        const testStatus = row.decision === false || row.status === "denied" ? "denied"
+          : acknowledged ? "provider_acknowledged"
+          : row.status === "intended" ? "awaiting_confirmation"
+          : row.decision === true && (row.status === "approved" || row.status === "executing") ? "confirmed_pending"
+          : row.status === "failed" || row.status === "cancelled" ? row.status
+          : "unknown";
+        return {
+          ...card, kind: "test" as const, effectStatus: row.status, testStatus,
+          cardDraft: { from: test?.from, to, emails },
+          provider: acknowledged ? { from: receipt.from, to: receipt.to, sent: receipt.sent } : null,
+        };
+      }
       if (row.campaign) {
         const receipt = row.status === "completed" ? campaignSendReceipt(row.result) : undefined;
         const body =

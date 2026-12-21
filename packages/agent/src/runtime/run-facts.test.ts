@@ -56,7 +56,7 @@ function fakeDeps(
       findMany: async ({ where }: { where: { id?: { in: string[] }; runId?: unknown } }) => {
         if (where.id) return (rows.messages ?? []).filter((row) => where.id!.in.includes(row.id));
         if (where.runId) return (rows.cardBlocks ?? []).map((blocks) => ({ blocks }));
-        // recruiterScreenLanguage's read of recent conversations.
+        // Device metadata on a previous message.
         return rows.recentLocale
           ? [{ blocks: [{ kind: "text", text: "hi", uiLocale: rows.recentLocale }] }]
           : [];
@@ -195,24 +195,24 @@ describe("run facts", () => {
     expect(query).toHaveBeenCalledOnce();
   });
 
-  it("states the screen language the person's client sent with this message", async () => {
+  it("does not dictate a response language from device metadata", async () => {
     const deps = fakeDeps({
       inputs: [person("a")],
       messages: [{ id: "m-a", blocks: [{ kind: "text", text: "找十个人", uiLocale: "zh-CN" }] }],
       recentLocale: "en",
     });
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
-    expect(facts.screen).toBe("zh");
-    expect(runFactsText(facts)).toContain("The recruiter's screen is in Chinese.");
+    expect(facts).not.toHaveProperty("screen");
+    expect(runFactsText(facts)).not.toContain("The recruiter's screen is in");
   });
 
-  it("falls back to the screen language of the recruiter's latest message anywhere", async () => {
+  it("does not use another conversation to set a response language", async () => {
     const deps = fakeDeps({
       inputs: [{ ...person("a"), payload: { text: "x", internal: true } }],
       recentLocale: "zh-TW",
     });
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
-    expect(facts.screen).toBe("zh");
+    expect(facts).not.toHaveProperty("screen");
   });
 
   it("lists approval cards still waiting when the person writes", async () => {
@@ -254,7 +254,7 @@ describe("run facts", () => {
       prompt("a"),
       new AbortController().signal,
     );
-    expect(facts.screen).toBeUndefined();
+    expect(facts).not.toHaveProperty("screen");
     expect(facts.waitingCards).toEqual([]);
   });
 
@@ -271,7 +271,7 @@ describe("run facts", () => {
     const text = JSON.stringify(message);
     expect(text).toContain("Could not be read this run: the memory");
     expect(text).toContain("This run started from: the person's message.");
-    expect(text).toContain("The recruiter's screen is in Chinese.");
+    expect(text).not.toContain("The recruiter's screen is in");
   });
 
   it("states the applicable account-wide ceiling separately from request fees and any actual model stop", async () => {
@@ -572,7 +572,7 @@ describe("run facts", () => {
     const after = await loadRunFacts(connected, scope, prompt("a"), new AbortController().signal);
     expect(after.connections).toEqual({ calendar: true, sendsFrom: "outreach_mailbox" });
     expect(runFactsText(after)).toContain("Google Calendar: connected.");
-    expect(runFactsText({ ...facts, screen: "zh" })).toContain("面试 page shows a 连接日历 button");
+    expect(runFactsText(facts)).not.toContain("连接日历");
     const other = await loadRunFacts(
       none,
       { ...scope, recruiting: false },
@@ -635,7 +635,6 @@ it("renders every item of the run-context list with the marker the stage check l
   const text = runFactsText(
     {
       kinds: ["person"],
-      screen: "en",
       waitingCards: ["Send 3 emails"],
       openQuestions: [{ id: "q", text: "Which first?", postedAt: new Date(0) }],
       roles: [role as unknown as RoleActivity],
@@ -668,7 +667,6 @@ it("re-adds the state in brief after a compaction: every list item, the newest w
   const text = runFactsText(
     {
       kinds: ["person"],
-      screen: "en",
       waitingCards: ["Send 3 emails"],
       roles: [role as unknown as RoleActivity],
       roleState: { counted: 3 },

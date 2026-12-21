@@ -34,7 +34,8 @@ import { offerCardConfirmation, sendRequestHash } from "@rakazo/adapters/modules
 import { createSendConfirmation } from "../../../tools/_kit/confirmation.js";
 import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../../../tools/_kit/contract.js";
 import { createEffectLedger, effectKey } from "../../../tools/_kit/effects.js";
-import { buildToolSet, dispatchApproved } from "../../../tools/_kit/factory.js";
+import { dispatchApproved } from "../../../tools/_kit/factory.js";
+import { buildToolSet } from "../../runtime/pi-tool-set.js";
 import { createReplySteps, type ReplyStepsDeps } from "../connector-reply.js";
 import { fileLinkKey, openFileLink } from "@rakazo/adapters/modules/file-link";
 import { activationCardChanged } from "@rakazo/adapters/modules/send-cards";

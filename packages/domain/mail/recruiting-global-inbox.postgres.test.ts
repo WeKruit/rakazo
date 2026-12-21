@@ -1882,6 +1882,37 @@ suite("stored global Inbox projection", () => {
       await prisma.thread.update({ where: { id: actor.userId }, data: { groupId: null, botId: actor.userId } });
     });
 
+    it("pages through equal-time replies in a busy role even when an earlier reply is handled", async () => {
+      const busy = `${roleId}-busy`;
+      await createSecondRole(busy);
+      const initializedAt = new Date(Date.now() - day);
+      await prisma.recruitingInboxInitialization.upsert({
+        where: { userId_spaceId: { userId: actor.userId, spaceId: actor.spaceId } },
+        create: { userId: actor.userId, spaceId: actor.spaceId, initializedAt },
+        update: { initializedAt },
+      });
+      const at = ago(60_000);
+      const emails = Array.from({ length: 51 }, (_, i) => received(`busy-${i}`, `busy-thread-${i}`, at));
+      await projectRecruitingInboxMessages(prisma, actor, { roleId: busy, emails, observedAt: new Date() });
+      await store([received("other-role", "other-thread", ago(1_000))]);
+      await createRecruitingReminder(prisma, actor, { roleId: busy, title: "Review busy role", dueAt: at });
+      const first = await readRecruitingToday(prisma, actor, { roleId: busy });
+      expect(first.now.some(item => item.kind === "reminder")).toBe(true);
+      const replies = first.now.filter(item => item.kind === "reply");
+      expect(replies).toHaveLength(50);
+      expect(first.nextReplyCursor).toBeTruthy();
+      await markRecruitingThreadHandled(prisma, actor, {
+        threadKey: replies[0]!.threadKey, throughIncomingAt: at,
+      });
+      const input = { roleId: busy, replyCursor: first.nextReplyCursor! };
+      const last = await readRecruitingToday(prisma, actor, input);
+      expect(last.now).toMatchObject([{ kind: "reply", roleId: busy }]);
+      expect(last.nextReplyCursor).toBeNull();
+      expect([...replies, ...last.now].flatMap(item => item.kind === "reply" ? [item.providerMessageId] : []).sort())
+        .toEqual(emails.map(email => email.id).sort());
+      expect((await readRecruitingToday(prisma, actors[1]!, input)).now).toEqual([]);
+    });
+
     it("selects a project before limiting replies and keeps the original private to its owner", async () => {
       const selected = `${roleId}-selected`;
       await createSecondRole(selected);
@@ -1902,14 +1933,29 @@ suite("stored global Inbox projection", () => {
       const replies = account.now.filter(item => item.kind === "reply");
       expect(replies).toHaveLength(50);
       expect(replies.some(item => item.roleId === selected)).toBe(false);
-      expect(account.hasMoreReplies).toBe(true);
+      expect(account.nextReplyCursor).toBeTruthy();
+      let replyCursor = account.nextReplyCursor;
+      const seen = new Set(replies.map(item => JSON.stringify([item.roleId, item.threadKey])));
+      while (replyCursor) {
+        const page = await readRecruitingToday(prisma, actor, { replyCursor });
+        expect(page.unavailable).toEqual([]);
+        expect(page.now.length).toBeLessThanOrEqual(50);
+        for (const item of page.now) {
+          if (item.kind !== "reply") throw new Error("Only replies should continue");
+          const key = JSON.stringify([item.roleId, item.threadKey]);
+          expect(seen.has(key)).toBe(false);
+          seen.add(key);
+        }
+        replyCursor = page.nextReplyCursor;
+      }
+      expect(seen.has(JSON.stringify([selected, threadKey("selected-thread")]))).toBe(true);
       const scoped = () => readRecruitingToday(prisma, actor, { roleId: selected });
       const result = await scoped();
       expect(result.unavailable).toEqual([]);
       expect(result.now).toMatchObject([{
         kind: "reply", roleId: selected, providerMessageId: last.id, threadKey: threadKey("selected-thread"),
       }]);
-      expect(result.hasMoreReplies).toBe(false);
+      expect(result.nextReplyCursor).toBeNull();
       expect((await readRecruitingToday(prisma, actors[1]!, { roleId: selected })).now).toEqual([]);
       await markRecruitingThreadHandled(prisma, actor, {
         threadKey: threadKey("selected-thread"), throughIncomingAt: last.date!,

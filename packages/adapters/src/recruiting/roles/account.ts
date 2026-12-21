@@ -9,13 +9,11 @@ import {
   RecruitingAccountViewInputSchema,
   RecruitingAccountViewOutputSchema,
 } from "@rakazo/contracts";
-import { pendingInputAttention } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db"
 import type { RoleFence } from "@rakazo/domain/roles"
 import type { SavedRoleInterviews } from "@rakazo/domain/interviews";
-import { IsolationError, listRoutinesDto, Prisma, readSnapshot } from "@rakazo/db"
-import { countRoleResults, failedRoleFences, getRecruitingWorkspace, getRecruitingWorkspaces, listRecruitingFeedback, listRecruitingReminders } from "@rakazo/domain/roles"
-import { countSavedPeopleByExaGrade, roleRequestFacts } from "@rakazo/domain/search"
+import { IsolationError, listRoutinesDto, Prisma } from "@rakazo/db"
+import { countRoleResults, failedRoleFences, getRecruitingWorkspace, getRecruitingWorkspaces, listRecruitingFeedback, listRecruitingReminders, openRecruitingRoles, readRoleStatuses } from "@rakazo/domain/roles"
 import { createGroupRepos } from "@rakazo/domain/conversations"
 import { createRepos } from "@rakazo/domain/accounts"
 import { listRecruitingContacts } from "@rakazo/domain/candidates"
@@ -39,7 +37,6 @@ import {
   phaseTimer,
 } from "../../recruiting-reads.js";
 import { roleInterviews } from "../../recruiting-account-interviews.js";
-import { openRecruitingRoles } from "./open-recruiting-roles.js";
 
 export const listRecruitingAccountContacts = listRecruitingContacts;
 
@@ -60,91 +57,6 @@ const ROLE_READ_CONCURRENCY = 2;
 // roles table's status read per role (its Results total) is the same kind of read, so it takes
 // the same limit: at two at a time a page of 20 roles took 6–7 s on stage with nothing else running.
 const INTERVIEW_READ_CONCURRENCY = 8;
-
-type RoleStatusFacts = Omit<
-  NonNullable<RecruitingAccountViewOutput["items"][number]["status"]>,
-  "savedPeople"
->;
-
-/**
- * Saved counts, latest activity and any open card per role, in five bounded reads of one snapshot,
- * so a role's progress and its grade counts describe the same moment (data-access standard D2).
- */
-function readRoleStatuses(
-  prisma: PrismaClient,
-  actor: Actor,
-  roles: readonly { id: string; sourceThreadId: string }[],
-): Promise<Map<string, RoleStatusFacts>> {
-  return readSnapshot(prisma, (tx) => roleStatusesIn(tx, actor, roles));
-}
-
-async function roleStatusesIn(
-  prisma: PrismaClient,
-  actor: Actor,
-  roles: readonly { id: string; sourceThreadId: string }[],
-): Promise<Map<string, RoleStatusFacts>> {
-  const roleIds = roles.map((role) => role.id);
-  const threadIds = roles.map((role) => role.sourceThreadId);
-  if (!roleIds.length) return new Map();
-  const owned = { spaceId: actor.spaceId, userId: actor.userId };
-  const waiting = await prisma.run.findMany({
-    where: { threadId: { in: threadIds }, status: "waiting_input", thread: owned },
-    select: { id: true },
-  });
-  const [facts, saved, shortlisted, latest, cards] = await Promise.all([
-    roleRequestFacts(prisma, actor, roleIds),
-    countSavedPeopleByExaGrade(prisma, owned, roleIds),
-    prisma.recruitingCandidate.groupBy({
-      by: ["roleId"],
-      where: { roleId: { in: roleIds }, role: owned, shortlisted: true },
-      _count: { _all: true },
-    }),
-    prisma.message.groupBy({
-      by: ["threadId"],
-      where: { threadId: { in: threadIds }, thread: owned },
-      _max: { createdAt: true },
-    }),
-    prisma.message.findMany({
-      where: {
-        threadId: { in: threadIds },
-        runId: { in: waiting.map((run) => run.id) },
-        role: "bot",
-        thread: owned,
-        blocks: { array_contains: [{ kind: "ask", status: "pending" }] },
-      },
-      orderBy: { seq: "desc" },
-      select: { threadId: true, blocks: true },
-    }),
-  ]);
-  const count = (rows: { roleId: string; _count: { _all: number } }[], id: string) =>
-    rows.find((row) => row.roleId === id)?._count._all ?? 0;
-  return new Map(
-    roles.map((role) => {
-      const card = cards.find((row) => row.threadId === role.sourceThreadId);
-      const kind = card ? pendingInputAttention(card.blocks) : null;
-      const ask = Array.isArray(card?.blocks)
-        ? (card.blocks as { kind?: unknown; status?: unknown; text?: unknown }[]).find(
-            (block) => block?.kind === "ask" && block.status === "pending",
-          )
-        : undefined;
-      const at = latest.find((row) => row.threadId === role.sourceThreadId)?._max.createdAt;
-      const groups = saved.filter((row) => row.roleId === role.id);
-      return [
-        role.id,
-        {
-          progress: facts.get(role.id)?.progress,
-          grades: Object.fromEntries(
-            groups.flatMap((row) => (row.grade ? [[row.grade, row.count]] : [])),
-          ),
-          shortlisted: count(shortlisted, role.id),
-          lastActivityAt: at ? at.toISOString() : null,
-          waitingOnYou:
-            kind && typeof ask?.text === "string" ? { kind, text: ask.text } : null,
-        },
-      ];
-    }),
-  );
-}
 
 /** One account-scoped read used by the recruiting pages and the native recruiting tool. */
 export async function readRecruitingAccountView(
@@ -283,7 +195,7 @@ export async function readRecruitingAccountView(
     const statuses =
       input.view === "roles" && !input.roleDirectoryOnly
         ? await readRoleStatuses(deps.prisma, actor, page)
-        : new Map<string, RoleStatusFacts>();
+        : new Map<string, never>();
     // Every role's conversation check and workspace in one read up front: per role they were
     // about a dozen statements each, the bulk of an account page's database round trips.
     const [workspaces, groupTargets] = await Promise.all([

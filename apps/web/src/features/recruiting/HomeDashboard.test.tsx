@@ -91,6 +91,7 @@ const today = (
   unavailable: string[] = [],
   starredWithoutNextStep: unknown[] = [],
 ) => ({
+  nextReplyCursor: null,
   now,
   later,
   starredWithoutNextStep,
@@ -602,6 +603,56 @@ it("shows a retry when Today cannot load", async () => {
   expect(text()).toContain("Nothing needs you right now.");
 });
 
+it("keeps a local To-do search through a failed continuation and retry", async () => {
+  const reply = (index: number) => ({
+    kind: "reply", roleId: "role-thread-g1", roleTitle: "Busy", threadKey: `busy-${index}`,
+    providerMessageId: `message-${index}`, from: `Sender ${index}`, subject: "Question",
+    at: "2026-12-15T10:00:00Z",
+  });
+  readToday.mockResolvedValueOnce({
+    ...today(Array.from({ length: 50 }, (_, i) => reply(i + 1))), nextReplyCursor: "account-next",
+  }).mockResolvedValueOnce(today([], [], ["mail"])).mockResolvedValueOnce(today([reply(51)]));
+  await act(async () => root.render(
+    <TodoPage groups={groups} readCacheScope="alice" refreshSignal={0} onNavigate={onNavigate} />,
+  ));
+  const search = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+  expect(search.placeholder).toBe("Search loaded replies…");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "Sender 51");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(text()).toContain("No results in loaded replies");
+  await act(async () => button("Load more replies").click());
+  expect(text()).toContain("Showing 0 of 50 loaded replies");
+  await act(async () => button("Retry loading more replies").click());
+  expect(readToday).toHaveBeenLastCalledWith({ roleId: undefined, replyCursor: "account-next" });
+  expect(text()).toContain("Sender 51");
+  expect(text()).not.toContain("Sender 1");
+});
+
+it("opens the next batch of a busy project's replies in one click", async () => {
+  const roleId = "role-thread-g2";
+  const reply = (index: number) => ({
+    kind: "reply", roleId, roleTitle: "Busy", threadKey: `busy-${index}`,
+    providerMessageId: `message-${index}`, from: `Sender ${index}`, subject: "Question",
+    at: "2026-12-15T10:00:00Z",
+  });
+  readToday.mockImplementation(async (input?: { roleId?: string; replyCursor?: string }) =>
+    input?.replyCursor
+      ? { ...today([reply(51)]), nextReplyCursor: null }
+      : { ...today(Array.from({ length: 50 }, (_, i) => reply(i + 1))), nextReplyCursor: input?.roleId ? "busy-next" : "account-next" },
+  );
+  await render();
+  await select("Project", "g2");
+  expect(text()).toContain("50 replies loaded");
+  await act(async () => button("Load more replies").click());
+  expect(readToday).toHaveBeenLastCalledWith({ roleId, replyCursor: "busy-next" });
+  expect(text()).toContain("51 replies to review");
+  expect(text()).not.toContain("Load more replies");
+  await act(async () => button("Sender 51").click());
+  expect(onNavigate).toHaveBeenCalledWith("/app?view=inbox&role=role-thread-g2&mailThread=busy-51&mailMessage=message-51");
+});
+
 it("loads the selected project's own replies when older mail fills the account page", async () => {
   const reply = (index: number, roleId: string) => ({
     kind: "reply", roleId, roleTitle: roleId, threadKey: `thread-${index}`,
@@ -611,7 +662,7 @@ it("loads the selected project's own replies when older mail fills the account p
   readToday.mockImplementation(async (input?: { roleId: string }) =>
     input?.roleId === "role-thread-g2"
       ? today([reply(51, "role-thread-g2")])
-      : { ...today(Array.from({ length: 50 }, (_, i) => reply(i, "role-thread-g1"))), hasMoreReplies: true },
+      : { ...today(Array.from({ length: 50 }, (_, i) => reply(i, "role-thread-g1"))), nextReplyCursor: "account-next" },
   );
   await render();
   await select("Project", "g2");

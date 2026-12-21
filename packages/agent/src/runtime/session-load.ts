@@ -64,7 +64,8 @@ import {
 import { loadAssignedTools } from "../tools/catalog.js";
 import type { ToolCatalog, ToolDefinition, ToolScope, ToolServices } from "../../tools/_kit/contract.js";
 import type { ToolFactoryOptions } from "../../tools/_kit/factory.js";
-import { buildOperations, piToolSet } from "../../tools/_kit/factory.js";
+import { buildOperations } from "../../tools/_kit/factory.js";
+import { piToolSet } from "./pi-tool-set.js";
 import type { RunOperations } from "../../tools/_kit/operation.js";
 import { parametersFor } from "../../tools/_kit/parameters.js";
 
@@ -486,8 +487,7 @@ export async function loadSessionConfig(
         })
       )?.activeRecruitingRoleId ?? null,
   });
-  // The run kind, memory index and, for a recruiter, the screen language and waiting cards,
-  // read when each run starts (the screen language is the one their client sent with it).
+  // Read the run kind, memory index and pending recruiter cards at the start of each run.
   const assignedSkills = skillsForAgent(agentSkills, assembled.agentScope);
   const currentSkills = async () =>
     skillsForAgent(await listAgentSkillRecords(deps.prisma, key), assembled.agentScope);

@@ -9,13 +9,12 @@ const ReminderItem = z.strictObject({
 });
 
 /**
- * One list of what the recruiter has to act on, read the same way by Home and Kruit; its count is
- * the length of `now`. A source that could not be read is named in `unavailable`, never counted
- * as zero.
+ * Home and Kruit share one queue. `now` includes only the items returned on this page.
+ * A source that could not be read is named in `unavailable`, never counted as zero.
  */
 export const RecruitingTodayOutputSchema = z.strictObject({
-  /** The bounded reply queue has more waiting threads in this scope. */
-  hasMoreReplies: z.boolean(),
+  /** Continue in the same scope for replies only. */
+  nextReplyCursor: z.string().nullable(),
   now: z.array(
     z.discriminatedUnion("kind", [
       ReminderItem,

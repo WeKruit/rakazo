@@ -15,19 +15,6 @@ export type UiLocale = (typeof UI_LOCALES)[number];
 
 export const UI_LOCALE_STORAGE_KEY = "rakazo.uiLocale";
 
-export const UI_LOCALE_LABELS: Record<UiLocale, string> = {
-  en: "English",
-  de: "Deutsch",
-  ko: "한국어",
-  tr: "Türkçe",
-  hi: "हिन्दी",
-  "pt-BR": "Português (Brasil)",
-  "zh-CN": "简体中文",
-  es: "Español",
-  ru: "Русский",
-  fr: "Français",
-};
-
 /** Return whether a value is one of the supported web UI locales. */
 export function isUiLocale(value: string | null | undefined): value is UiLocale {
   return (
@@ -88,7 +75,7 @@ function readNavigatorLanguage(
   return typeof first === "string" && first ? first : null;
 }
 
-export type ResolveUiLocaleOptions = {
+export type ResolveSpeechLocaleOptions = {
   stored?: string | null;
   envDefault?: string | null;
   navigatorLanguage?: string | null;
@@ -98,10 +85,10 @@ export type ResolveUiLocaleOptions = {
 };
 
 /**
- * Order: saved choice (`localStorage`) → `VITE_DEFAULT_UI_LOCALE` →
+ * For dictation only. Order: saved choice (`localStorage`) → `VITE_DEFAULT_UI_LOCALE` →
  * `navigator.language` → English.
  */
-export function resolveUiLocale(options: ResolveUiLocaleOptions = {}): UiLocale {
+export function resolveSpeechLocale(options: ResolveSpeechLocaleOptions = {}): UiLocale {
   const stored =
     options.stored !== undefined
       ? options.stored
@@ -132,18 +119,4 @@ export function resolveUiLocale(options: ResolveUiLocaleOptions = {}): UiLocale 
   if (navigatorLanguage) return normalizeUiLocale(navigatorLanguage);
 
   return "en";
-}
-
-export function persistUiLocale(
-  locale: UiLocale,
-  storage: Pick<Storage, "setItem"> | null = typeof localStorage !== "undefined"
-    ? localStorage
-    : null,
-): void {
-  if (!storage) return;
-  try {
-    storage.setItem(UI_LOCALE_STORAGE_KEY, locale);
-  } catch {
-    // Ignore quota / private-mode failures; in-memory locale still applies.
-  }
 }

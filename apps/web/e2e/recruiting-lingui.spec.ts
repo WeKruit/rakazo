@@ -2,26 +2,26 @@ import { expect, test } from "@playwright/test";
 import { appGroupId, mockRecruitingApp } from "./fixtures/recruiting-app-data";
 
 for (const locale of ["en", "zh-CN"] as const) {
-  test(`extracted recruiting controls retain translated accessible names in ${locale}`, async ({
+  test(`extracted recruiting controls retain English accessible names with stored ${locale}`, async ({
     page,
   }) => {
     const fixture = await mockRecruitingApp(page, { locale });
     await page.goto(`/app/g/${appGroupId}?view=contacts`);
     await expect(page.locator('[data-rakazo-app-state="ready"]')).toBeVisible();
-    const chinese = locale === "zh-CN";
     const chat = page.getByRole("region", {
-      name: chinese ? "岗位对话" : "Role conversation",
+      name: "Role conversation",
       exact: true,
     });
     const openChat = page.getByRole("button", {
-      name: chinese ? "打开岗位对话" : "Open role chat",
+      name: "Open role chat",
       exact: true,
     });
+    await chat.getByRole("button", { name: "Collapse role chat", exact: true }).click();
     await expect(chat).toBeHidden();
     await openChat.click();
     await expect(chat).toBeVisible();
     await expect(
-      chat.getByRole("button", { name: chinese ? "导出对话" : "Export conversation", exact: true }),
+      chat.getByRole("button", { name: "Export conversation", exact: true }),
     ).toBeVisible();
     await page.route("**/rpc/threads/messages", (route) =>
       route.fulfill({
@@ -38,18 +38,18 @@ for (const locale of ["en", "zh-CN"] as const) {
       }),
     );
     await chat
-      .getByRole("button", { name: chinese ? "导出对话" : "Export conversation", exact: true })
+      .getByRole("button", { name: "Export conversation", exact: true })
       .click();
     await expect(
-      page.getByText(chinese ? "无法导出对话" : "Could not export conversation", { exact: true }),
+      page.getByText("Could not export conversation", { exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: chinese ? "收起岗位对话" : "Collapse role chat", exact: true })
+      .getByRole("button", { name: "Collapse role chat", exact: true })
       .click();
     await expect(chat).toBeHidden();
     await expect(
       page.getByRole("textbox", {
-        name: chinese ? "搜索候选人" : "Search candidates",
+        name: "Search candidates",
         exact: true,
       }),
     ).toBeVisible();
@@ -57,15 +57,12 @@ for (const locale of ["en", "zh-CN"] as const) {
   });
 }
 
-for (const [locale, searching, updates] of [
-  ["en", "Search in progress", "Searching, 3 profiles read"],
-  ["zh-CN", "搜索进行中", "搜索中，已查看 3 份资料"],
-] as const) {
+for (const locale of ["en", "zh-CN"] as const) {
   for (const [sources, label] of [
-    [0, searching],
-    [3, updates],
+    [0, "Search in progress"],
+    [3, "Searching, 3 profiles read"],
   ] as const) {
-    test(`source search progress in ${locale} with ${sources} updates`, async ({ page }, info) => {
+    test(`English source search progress with stored ${locale} with ${sources} updates`, async ({ page }, info) => {
       const fixture = await mockRecruitingApp(page, {
         locale,
         searchProgress: {

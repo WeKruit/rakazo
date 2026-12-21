@@ -1,4 +1,4 @@
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
 import { createBrowserProvider } from "@rakazo/adapters/modules/browser-provider-factory";
 import { resolveBotWorkspaceCwd } from "@rakazo/adapters/modules/computer-support";
 import type { ExecutorDeps } from "@rakazo/adapters/modules/executor";

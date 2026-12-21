@@ -10,7 +10,7 @@ import type {
   ToolServices,
 } from "@rakazo/agent/tools/contract";
 import { coordinationTools } from "@rakazo/agent/tools/coordination/index";
-import { toHarnessTool } from "@rakazo/agent/tools/factory";
+import { toHarnessTool } from "@rakazo/agent/runtime/pi-tool-set";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/providers/exa";
 import { createRouter, type RouterDeps } from "./router.js";
 

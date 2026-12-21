@@ -5,7 +5,6 @@ import { fillRecruiterForm } from "./recruiter-form.mjs";
 // pages instead of the API. It types in the chat composer, presses the buttons on cards, opens
 // pages such as Sent emails, Inbox and Contacts and reads what they show, and every step leaves a
 // screenshot. A missing action remains visible to the recruiter and reviewer.
-import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -33,18 +32,6 @@ export function dialogMoveProblem(screen, move) {
   return null;
 }
 let browser;
-let catalog;
-/** A card button's label as the Chinese page shows it (from the web app's own catalog). */
-function inChinese(label) {
-  catalog ??= Object.fromEntries(
-    ["startup", "messages"].flatMap((file) => {
-      const po = fs.readFileSync(new URL(`../../apps/web/src/locales/zh-CN/${file}.po`, import.meta.url), "utf8");
-      return Array.from(po.matchAll(/^msgid "(.+)"\nmsgstr "(.+)"$/gm), ([, id, text]) => [id, text]);
-    }),
-  );
-  return catalog[label];
-}
-
 /** Resolve the intended role without substituting another busy conversation. */
 export function roleForStop(groups, chat) {
   const matches = groups.filter(group => group.id.startsWith("role-") &&
@@ -83,7 +70,6 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
       : { viewport: { width: 1440, height: 900 } }),
     ...(loopbackMail ? { serviceWorkers: "block" } : {}),
-    locale: chinese ? "zh-CN" : "en-US",
     // A real recruiter's browser is on their local clock, not the test machine's UTC.
     timezoneId: deviceTimeZone(chinese),
   });
@@ -135,13 +121,6 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     }
     await sleep(60_000);
   }
-  // The page language a Chinese recruiter would pick.
-  const locale = chinese ? "zh-CN" : "en";
-  await context.addInitScript((value) => {
-    try {
-      globalThis.localStorage.setItem("rakazo.uiLocale", value);
-    } catch {}
-  }, locale);
   // When the first person showed on the recruiter's own screen: a row in the chat's live table or
   // in the Results table, stamped by the page itself (the user's measure of "first person").
   await context.addInitScript(() => {
@@ -559,26 +538,20 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     },
     /** Only a browser response to this role's turn-level Stop acknowledges the click. */
     async stop(groupId) {
-      const names = ["Stop", inChinese("Stop")].filter(Boolean);
-      const bar = page.getByTestId("composer-bar");
+      const button = page.getByTestId("composer-bar").getByRole("button", { name: "Stop", exact: true });
       // The native request may commit before the subscribed role UI paints its Stop control.
-      const buttonVisible = bar.getByRole("button", {name: new RegExp("^(" + names.join("|") + ")$")});
-      await buttonVisible.waitFor({state:"visible",timeout:10_000}).catch(() => undefined);
-      for (const name of names) {
-        const button = bar.getByRole("button", { name, exact: true });
-        if (!(await button.isVisible())) continue;
-        const received = page.waitForResponse(response => {
-          if (new URL(response.url()).pathname !== "/rpc/threads/stop") return false;
-          const input = response.request().postDataJSON()?.json;
-          return input?.groupId === groupId && input.scope === "turn" && !input.runId;
-        }, {timeout: 20_000}).then(async response => ({
-          httpStatus: response.status(),
-          acknowledged: response.ok() && (await response.json()).json?.ok === true,
-        })).catch(() => ({ acknowledged: false }));
-        const clicked = await press(button);
-        return { clicked, ...(clicked ? await received : { acknowledged: false }) };
-      }
-      return { clicked: false, acknowledged: false };
+      await button.waitFor({state:"visible",timeout:10_000}).catch(() => undefined);
+      if (!(await button.isVisible())) return { clicked: false, acknowledged: false };
+      const received = page.waitForResponse(response => {
+        if (new URL(response.url()).pathname !== "/rpc/threads/stop") return false;
+        const input = response.request().postDataJSON()?.json;
+        return input?.groupId === groupId && input.scope === "turn" && !input.runId;
+      }, {timeout: 20_000}).then(async response => ({
+        httpStatus: response.status(),
+        acknowledged: response.ok() && (await response.json()).json?.ok === true,
+      })).catch(() => ({ acknowledged: false }));
+      const clicked = await press(button);
+      return { clicked, ...(clicked ? await received : { acknowledged: false }) };
     },
     /**
      * Whether a press on this card only picked its answer on a question stack's page: the stack
@@ -613,32 +586,30 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         if (!(await body.isVisible().catch(() => false))) return false;
         await body.fill(editedReply);
       }
-      for (const name of [label, inChinese(label)].filter(Boolean)) {
-        const target = card.getByRole("button", { name, exact: true }).last();
-        if (await target.isVisible().catch(() => false)) {
-          if (!(await press(target))) return false;
-          await settle();
-          return true;
-        }
-        // A multiple-choice card shows its options as checkboxes and sends them with one button;
-        // a box is named by its option's label (its description only describes it).
-        const named = card.getByRole("checkbox", { name, exact: true }).last();
-        const option = card
-          .locator("label")
-          .filter({ has: page.getByRole("checkbox") })
-          .filter({
-            hasText: new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`),
-          })
-          .last();
-        const box = (await named.isVisible().catch(() => false)) ? named : option.getByRole("checkbox").first();
-        if (await box.isVisible().catch(() => false)) {
-          if (!(await press(box))) return false;
-          const send = card.getByRole("button", { name: /^(Send answer|发送回答)$/ }).last();
-          if (!(await send.isEnabled().catch(() => false))) return false;
-          if (!(await press(send))) return false;
-          await settle();
-          return true;
-        }
+      const target = card.getByRole("button", { name: label, exact: true }).last();
+      if (await target.isVisible().catch(() => false)) {
+        if (!(await press(target))) return false;
+        await settle();
+        return true;
+      }
+      // A multiple-choice card shows its options as checkboxes and sends them with one button;
+      // a box is named by its option's label (its description only describes it).
+      const named = card.getByRole("checkbox", { name: label, exact: true }).last();
+      const option = card
+        .locator("label")
+        .filter({ has: page.getByRole("checkbox") })
+        .filter({
+          hasText: new RegExp(`^\\s*${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`),
+        })
+        .last();
+      const box = (await named.isVisible().catch(() => false)) ? named : option.getByRole("checkbox").first();
+      if (await box.isVisible().catch(() => false)) {
+        if (!(await press(box))) return false;
+        const send = card.getByRole("button", { name: /^(Send answer|发送回答)$/ }).last();
+        if (!(await send.isEnabled().catch(() => false))) return false;
+        if (!(await press(send))) return false;
+        await settle();
+        return true;
       }
       return false;
     },
@@ -733,13 +704,13 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         await openedDisclosure.getAttribute("open") !== null
         ? await openedDisclosure.innerText() : "";
       const detail = (panel ?? page).getByRole("complementary", {
-        name: chinese ? inChinese("Event details") : "Event details", exact: true,
+        name: "Event details", exact: true,
       });
       const eventDetails = await detail.isVisible().catch(() => false) ? await detail.innerText() : "";
       const openedEventId = eventDetails ? await detail.getAttribute("data-selected-event-id") : null;
       let openedEvent;
       if (openedEventId && eventDetails) {
-        const term = detail.getByText(chinese ? inChinese("Attendees") : "Attendees", { exact: true }).and(detail.locator("dt"));
+        const term = detail.getByText("Attendees", { exact: true }).and(detail.locator("dt"));
         const attendees = term.locator("xpath=following-sibling::dd[1]");
         openedEvent = { id: openedEventId, text: eventDetails,
           attendees: await attendees.isVisible().catch(() => false) ? await attendees.innerText() : null };

@@ -1,4 +1,4 @@
-import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { ToolResult } from "@rakazo/contracts";
 import { readsSkillFile } from "@rakazo/adapters/modules/agent-skills";
 import { shortenToolResultText } from "@rakazo/adapters/modules/context-selection";
 import { boundAgentToolResult } from "@rakazo/adapters/modules/pi-runtime";
@@ -59,6 +59,6 @@ export function boundToolResult(
           : part,
       ),
     );
-    return boundAgentToolResult({ ...result, content } as AgentToolResult<unknown>, store);
+    return boundAgentToolResult({ ...result, content } as ToolResult<unknown>, store);
   };
 }

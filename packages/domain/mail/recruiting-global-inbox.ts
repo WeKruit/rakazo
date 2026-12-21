@@ -650,6 +650,9 @@ export async function readObservedRoleMail(
   }));
 }
 
+const mailCursor = (at: Date | null, id: string) =>
+  Buffer.from(JSON.stringify({ at: at?.toISOString() ?? null, id })).toString("base64url");
+
 const cursorSchema = {
   parse(value: string) {
     const parsed = record(JSON.parse(Buffer.from(value, "base64url").toString("utf8")));
@@ -896,9 +899,7 @@ export async function readGlobalRecruitingInbox(
         : {}),
       nextCursor:
         rows.length > input.limit && last
-          ? Buffer.from(
-              JSON.stringify({ at: last.message_at?.toISOString() ?? null, id: last.id }),
-            ).toString("base64url")
+          ? mailCursor(last.message_at, last.id)
           : null,
       // count(*) OVER() is taken before LIMIT/OFFSET; a page past the end has no row to carry it.
       total: cursor ? null : rows[0] ? Number(rows[0].total) : input.offset ? null : 0,
@@ -969,10 +970,18 @@ export async function readGlobalRecruitingInboxSummary(
  * after any "no reply needed" the recruiter gave; longest waiting first. Reading a thread does
  * not handle it. The same thread rule as the list's needs_reply filter.
  */
-export async function readRepliesToHandle(prisma: PrismaClient, actor: Actor, roleId?: string) {
+export async function readRepliesToHandle(
+  prisma: PrismaClient,
+  actor: Actor,
+  roleId?: string,
+  replyCursor?: string,
+) {
+  const cursor = replyCursor ? cursorSchema.parse(replyCursor) : null;
+  if (cursor && !cursor.at) throw new Error("Invalid reply cursor");
   const limit = 50;
   const rows = await prisma.$queryRaw<
     {
+      id: string;
       role_id: string;
       view_key: string;
       provider_message_id: string | null;
@@ -995,9 +1004,15 @@ export async function readRepliesToHandle(prisma: PrismaClient, actor: Actor, ro
           WHERE user_id=${actor.userId} AND space_id=${actor.spaceId}),CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
       ORDER BY role_id,view_key,id DESC
     )
-    SELECT w.role_id,w.view_key,w.provider_message_id,original.email->>'sender' AS sender,
+    SELECT w.id,w.role_id,w.view_key,w.provider_message_id,original.email->>'sender' AS sender,
       original.email->>'subject' AS subject,w.latest_incoming_at
     FROM waiting w JOIN recruiting_inbox_messages original ON original.id=w.id
-    ORDER BY w.latest_incoming_at ASC,w.view_key,w.role_id LIMIT ${limit + 1}`);
-  return { items: rows.slice(0, limit), hasMore: rows.length > limit };
+    ${cursor ? Prisma.sql`WHERE (w.latest_incoming_at,w.id)>(${date(cursor.at)},${cursor.id})` : Prisma.empty}
+    ORDER BY w.latest_incoming_at,w.id LIMIT ${limit + 1}`);
+  const items = rows.slice(0, limit);
+  const last = items.at(-1);
+  return {
+    items,
+    nextCursor: rows.length > limit && last ? mailCursor(last.latest_incoming_at, last.id) : null,
+  };
 }

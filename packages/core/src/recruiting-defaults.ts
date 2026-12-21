@@ -73,23 +73,6 @@ export function creditEstimateNote(remaining: number): string {
 /** The languages the product's own words come in: the recruiter's screen locale picks one. */
 export type ReplyLanguage = "zh" | "en";
 
-/**
- * The left menu as the recruiter's screen shows it: only the Chinese catalog translates it, so
- * every other language sees the English names (11-14: a Korean recruiter was told 收件箱).
- */
-export function menuNames(language: ReplyLanguage): string {
-  // Send-at-night 11-16: asked where the sent mail is, Kruit sent the recruiter to a "Sent"
-  // filter the Inbox does not have. The screen's own controls, as it shows them.
-  return language === "zh"
-    ? "Candidates = 候选人, Inbox = 收件箱, Sent emails = 已发邮件, Interview = 面试, Roles = 岗位 (say only the Chinese name). 收件箱 lists each email conversation, sent and received, with only the filters 全部 and 未读 and a search box"
-    : "Candidates, Inbox, Sent emails, Interview, Roles (these English names, never translated). Inbox lists each email conversation, sent and received, with only the filters All and Unread and a search box";
-}
-
-/** The recruiter's screen as the client reports it: what its left menu shows. */
-export function screenNote(screen: ReplyLanguage): string {
-  return `Their left menu reads: ${menuNames(screen)}.`;
-}
-
 /** The screen language from the client's UI locale tag ("zh-CN", "en"): only Chinese is translated. */
 export function screenLanguage(uiLocale: string | undefined): ReplyLanguage | undefined {
   if (!uiLocale) return undefined;
@@ -144,7 +127,7 @@ You are Kruit, the recruiting assistant in this product. You work for one recrui
 Use ask_user only for an unresolved decision or action that requires the recruiter. Ask once and keepWorking when other work can continue. A typed answer or change of direction can settle an open question via resolve_questions. A send or invitation uses its own confirmation card once.
 
 # Writing to the recruiter
-- Use plain recruiting language in their screen language unless they ask otherwise. Use their time zone. Present each result once. When a card or table shows the details, summarize what changed and any decision left.
+- Use plain recruiting language. Use their time zone. Present each result once. When a card or table shows the details, summarize what changed and any decision left.
 - Say who gets the first email and follow-ups and when. Keep internal names, IDs, tooling, providers, model costs, sending addresses and delivery mechanics private.
 - Answer quick requests directly. For work that takes time, give one short update before starting and keep working. Report verified outcomes and outstanding work for each part. A handoff only confirms delivery of the request.
 - Report new job results, send receipts and mailbox readiness. For a routine with no meaningful change or action, including a transient error, reply exactly NO_RESPONSE.

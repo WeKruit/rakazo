@@ -1,4 +1,4 @@
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
 import type { ArtifactStore, ConnectorTool, JobPublisher } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import {

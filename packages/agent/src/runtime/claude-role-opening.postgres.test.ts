@@ -1,11 +1,10 @@
 import { randomInt } from "node:crypto";
 import { createDb, createThreadMessage } from "@rakazo/db"
 import { createGroupRepos, provisionMessagingIdentity, recordTypedCardAnswers } from "@rakazo/domain/conversations"
-import { setRecruitingRoleArchived } from "@rakazo/domain/roles";
+import { archivedRecruitingRoles, openRecruitingRoles, setRecruitingRoleArchived } from "@rakazo/domain/roles";
 import { expect, it } from "vitest";
 import { selectRecruiterSource } from "./claude-peers.js";
 import { typedRoleQuestion } from "./claude-role-opening.js";
-import { archivedRecruitingRoles, openRecruitingRoles } from "@rakazo/adapters/modules/recruiting/roles/open-recruiting-roles";
 
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
   "binds an ordinary composer reply to its resumed question across a steps-only message",

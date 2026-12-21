@@ -1,4 +1,4 @@
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
 import type { ExternalEffectStore } from "@rakazo/adapters/modules/approval-effect";
 import { claimIntendedEffect } from "@rakazo/adapters/modules/approval-effect";
 import type { ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";

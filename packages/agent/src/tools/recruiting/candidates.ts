@@ -16,7 +16,7 @@ import {
   roleLinkBlocks,
   rolePageBlocks,
   rolePagesOpened,
-} from "@rakazo/adapters/modules/recruiting/roles/role-links";
+} from "@rakazo/domain/roles";
 import { requestCounts } from "@rakazo/adapters/modules/recruiting/search/round-check";
 import { recruitingRoundListText } from "@rakazo/adapters/modules/turn-end-guard";
 import { attachWorkspaceFileToThread } from "@rakazo/adapters/modules/thread-artifacts";

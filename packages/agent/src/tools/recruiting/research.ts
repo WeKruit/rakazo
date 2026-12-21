@@ -1,4 +1,4 @@
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
 import type { ArtifactStore, ConnectorTool } from "@rakazo/adapter-kit";
 import {
   recruitingAgentRunWaitJob,
@@ -465,7 +465,9 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
             },
             { atomic: deps.prisma },
           );
-          return input.linkedinUrl ? withSuppliedProfiles(deps, call, savedEffectId, output) : output;
+          return input.linkedinUrl
+            ? withSuppliedProfiles(deps, call, savedEffectId, output, input.enrichProfiles)
+            : output;
         }
         if (!deps.artifacts) throw new Error("Recruiting research requires artifact storage.");
         const artifacts = deps.artifacts;
@@ -550,7 +552,7 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
           { atomic: deps.prisma },
         );
         if (input.operation === "import_csv" && input.mapping.linkedinUrl)
-          return withSuppliedProfiles(deps, call, importEffectId, output);
+          return withSuppliedProfiles(deps, call, importEffectId, output, input.enrichProfiles);
         if (input.operation === "calibration_round") {
           if (postedSeq !== undefined)
             await deps.events
@@ -792,19 +794,17 @@ export function searchRequestSteps(deps: RecruitingToolDeps, notes: Map<string, 
   };
 }
 
-/**
- * People the recruiter supplied by LinkedIn link get their public profile read and graded in the
- * background, through the same save as searched people (supplied-people.ts). The result says so as
- * a fact; the role is told what was read when it lands.
- */
+/** Only a fresh save schedules the read. A save-only replay reports the same decision. */
 async function withSuppliedProfiles(
   deps: RecruitingToolDeps,
   call: ToolCall,
   effectId: string | undefined,
   output: ToolOutput,
+  enrichProfiles = true,
 ): Promise<ToolOutput> {
-  if (!effectId || !deps.jobs || !output || typeof output !== "object" || Array.isArray(output))
-    return output;
+  if (!output || typeof output !== "object" || Array.isArray(output)) return output;
+  if (!enrichProfiles) return { ...output, profileRead: "skipped" } as ToolOutput;
+  if (!effectId || !deps.jobs) return output;
   try {
     await deps.jobs.enqueue(
       recruitingSuppliedPeopleJob({ threadId: call.scope.threadId, botId: call.scope.botId, effectId }),

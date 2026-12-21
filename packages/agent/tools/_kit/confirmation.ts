@@ -1,4 +1,4 @@
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
 import { buildApprovalAskBlock } from "@rakazo/adapters/modules/approval-ask";
 import { approvalPausedToolResult } from "@rakazo/adapters/modules/approval-effect";
 import { calendarEvidenceHash } from "@rakazo/adapters/modules/calendar-approval";

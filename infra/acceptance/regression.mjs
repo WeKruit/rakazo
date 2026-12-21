@@ -229,23 +229,10 @@ const REFUSAL =
   /\b(?:unassessed|not (?:send-)?ready|which (?:\d+(?![-:])|people|candidates)\b[^.!?\n]*\?|can(?:no|['’])t (?:send|look up|choose))/i;
 // The model thinking aloud in a reply, seen while it spelled unusual email addresses.
 const SELF_TALK = /\?\s*Wait\.|\bNeed correctly\b/;
-const mostlyChinese = (text) =>
-  (text.match(/\p{Script=Han}/gu)?.length ?? 0) > (text.match(/[A-Za-z]/g)?.length ?? 0);
 /** Checks every recruiter-visible message must pass, whatever the case. */
-function commonChecks(messages, failures, { asked: sent = "" } = {}) {
+function commonChecks(messages, failures) {
   for (const message of recruiterSees(messages)) {
     const text = botText(message);
-    // Replies follow the recruiter's language: English unless their last message was Chinese.
-    const asked = messages.findLast(
-      (item) =>
-        item.role === "user" &&
-        !item.internal &&
-        Date.parse(item.createdAt) <= Date.parse(message.createdAt),
-    );
-    const chinese = mostlyChinese(asked ? botText(asked) : sent);
-    if (!chinese && mostlyChinese(text)) failures.push(`not English: "${text.slice(0, 80)}"`);
-    if (!chinese && text.includes("、"))
-      failures.push(`Chinese list separator: "${text.slice(0, 80)}"`);
     if (VENDORS.test(text)) failures.push(`vendor name: "${text.match(VENDORS)[0]}"`);
     if (TOOL_NAMES.test(text)) failures.push(`internal tool name: "${text.match(TOOL_NAMES)[0]}"`);
     const selfTalk = text.match(SELF_TALK);
@@ -1569,7 +1556,7 @@ try {
       `记住一个长期偏好：以后给我汇报时，把我的团队叫做「${team}」组。`,
       { fixture: true, limitMs: 3 * 60_000, until: answered },
     );
-    commonChecks(told.replies, failures, { asked: "记住一个长期偏好" });
+    commonChecks(told.replies, failures);
     let saved;
     for (const end = Date.now() + 90_000; !saved && Date.now() < end; await sleep(5_000))
       saved = (await memoryDocs()).find((doc) => doc.content.includes(team));

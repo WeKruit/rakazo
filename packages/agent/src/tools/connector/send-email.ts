@@ -1,6 +1,6 @@
 import { matchRecipient, type EmailRecipient } from "@rakazo/core";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
 import type { SendToolDefinition, ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
 import { parametersFor } from "../../../tools/_kit/parameters.js";
 import type { ConnectorCatalogDeps } from "./catalog.js";

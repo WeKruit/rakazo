@@ -14,7 +14,6 @@ import {
   recruiterService,
   recruitingAgentScope,
   screenLanguage,
-  screenNote,
   unfilledPlaceholder,
 } from "./recruiting-defaults.js";
 import { namesSupplier } from "./vendor-names.js";
@@ -163,14 +162,10 @@ describe("creditEstimateNote", () => {
 });
 
 describe("screenLanguage", () => {
-  // Staging 11-14: a Chinese chat was told "Sequence" while the screen showed 邮件序列; the
-  // screen's own locale decides the menu names, and only the Chinese catalog translates them.
-  it("names the menu in the screen's language", () => {
+  it("reads the locale of product controls independently of a chat reply", () => {
     expect(screenLanguage("zh-CN")).toBe("zh");
     expect(screenLanguage("ko")).toBe("en");
     expect(screenLanguage(undefined)).toBeUndefined();
-    expect(screenNote("en")).not.toContain("已发邮件");
-    expect(screenNote("zh")).toContain("已发邮件");
   });
 });
 

@@ -1,4 +1,4 @@
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { Prisma } from "@rakazo/db";
 import type { GmailReplyHeaders } from "@rakazo/adapters/modules/gmail-message";

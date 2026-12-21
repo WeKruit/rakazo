@@ -1,25 +1,27 @@
 import type { PrismaClient } from "@rakazo/db";
 
-/**
- * The cards that open the named roles' conversations in the side drawer, for this user's own
- * roles only, in the order named. Kruit names the roles its answer is about; the card is the
- * same one a new role or a hand-off shows.
- */
-export async function roleLinkBlocks(
-  prisma: Pick<PrismaClient, "recruitingRole">,
-  owner: { spaceId: string; userId: string },
-  roleIds: readonly string[],
-): Promise<{ kind: "role_link"; groupId: string; title: string }[]> {
-  if (!roleIds.length) return [];
+type RoleReader = Pick<PrismaClient, "recruitingRole">;
+type Owner = { spaceId: string; userId: string };
+type RoleLink = { kind: "role_link"; groupId: string; title: string };
+
+async function linksByRole(prisma: RoleReader, owner: Owner, roleIds: readonly string[]) {
+  const links = new Map<string, RoleLink>();
+  if (!roleIds.length) return links;
   const roles = await prisma.recruitingRole.findMany({
-    where: { id: { in: [...roleIds] }, spaceId: owner.spaceId, userId: owner.userId },
+    where: { id: { in: [...new Set(roleIds)] }, spaceId: owner.spaceId, userId: owner.userId },
     select: { id: true, title: true, sourceThread: { select: { groupId: true } } },
   });
-  return roleIds.flatMap((id) => {
-    const role = roles.find((row) => row.id === id);
-    const groupId = role?.sourceThread.groupId;
-    return role && groupId ? [{ kind: "role_link" as const, groupId, title: role.title }] : [];
-  });
+  for (const role of roles) {
+    const groupId = role.sourceThread.groupId;
+    if (groupId) links.set(role.id, { kind: "role_link", groupId, title: role.title });
+  }
+  return links;
+}
+
+/** Cards for the recruiter's own conversations, in the order requested. */
+export async function roleLinkBlocks(prisma: RoleReader, owner: Owner, roleIds: readonly string[]) {
+  const links = await linksByRole(prisma, owner, roleIds);
+  return roleIds.flatMap((id) => links.get(id) ?? []);
 }
 
 const PERSON_VIEWS = {
@@ -36,8 +38,8 @@ const PERSON_VIEWS = {
  * person by their saved search key or CRM record, as a shared link does.
  */
 export async function personLinkBlocks(
-  prisma: Pick<PrismaClient, "recruitingRole">,
-  owner: { spaceId: string; userId: string },
+  prisma: RoleReader,
+  owner: Owner,
   items: readonly {
     roleId: string;
     candidateKey: string;
@@ -45,13 +47,7 @@ export async function personLinkBlocks(
     tab: keyof typeof PERSON_VIEWS;
   }[],
 ) {
-  const byRole = new Map(
-    await Promise.all(
-      [...new Set(items.map((item) => item.roleId))].map(
-        async (id) => [id, (await roleLinkBlocks(prisma, owner, [id]))[0]] as const,
-      ),
-    ),
-  );
+  const byRole = await linksByRole(prisma, owner, items.map((item) => item.roleId));
   return items.flatMap((item) => {
     const role = byRole.get(item.roleId);
     if (!role) return [];
@@ -80,17 +76,11 @@ const ROLE_PAGE_VIEWS = {
  * brief, sent emails or interviews), for this user's own roles only, as the role's navigation does.
  */
 export async function rolePageBlocks(
-  prisma: Pick<PrismaClient, "recruitingRole">,
-  owner: { spaceId: string; userId: string },
+  prisma: RoleReader,
+  owner: Owner,
   items: readonly { roleId: string; page: keyof typeof ROLE_PAGE_VIEWS }[],
 ) {
-  const byRole = new Map(
-    await Promise.all(
-      [...new Set(items.map((item) => item.roleId))].map(
-        async (id) => [id, (await roleLinkBlocks(prisma, owner, [id]))[0]] as const,
-      ),
-    ),
-  );
+  const byRole = await linksByRole(prisma, owner, items.map((item) => item.roleId));
   return items.flatMap((item) => {
     const role = byRole.get(item.roleId);
     if (!role) return [];

@@ -30,7 +30,7 @@ import {
   stopWaitSound,
 } from "./call-sounds";
 import * as dictation from "./dictation";
-import { getActiveUiLocale, t } from "./i18n";
+import { getActiveUiLocale, getSpeechLocale, t } from "./i18n";
 import { errorText } from "./user-error";
 import { speakText, stopSpeaking } from "./voice";
 
@@ -642,7 +642,7 @@ function productionDeps(): CallDeps {
 /** The device's own speech recognition, which works with a speak-only voice provider. */
 async function dictateTurn(handlers: DictationHandlers, signal: AbortSignal): Promise<boolean> {
   if (!(await dictation.available())) return false;
-  await dictation.listen({ ...handlers, signal, lang: getActiveUiLocale() });
+  await dictation.listen({ ...handlers, signal, lang: getSpeechLocale() });
   return true;
 }
 

@@ -20,7 +20,7 @@ import { rpc } from "../../shared/rpc";
 import { PersonAvatar } from "./ProfileImage";
 import { RetryNotice } from "./RetryNotice";
 import { roleCandidateProfilePath } from "./roleCandidates";
-import { useKeyedRead } from "./shared";
+import { useKeyedPages, useKeyedRead } from "./shared";
 
 type Reminder = Extract<RecruitingTodayItem, { kind: "reminder" }>;
 type Starred = RecruitingTodayOutput["starredWithoutNextStep"][number];
@@ -44,6 +44,7 @@ function ReplyQueue({
   standalone,
   pageKey,
   replies,
+  more,
   saving,
   onNavigate,
   onHandle,
@@ -51,6 +52,7 @@ function ReplyQueue({
   standalone: boolean;
   pageKey?: string;
   replies: Reply[];
+  more?: { load: () => void; loading: boolean; failed: boolean };
   saving?: string;
   onNavigate: (href: string) => void;
   onHandle: (reply: Reply) => Promise<void>;
@@ -78,7 +80,7 @@ function ReplyQueue({
   const perPage = standalone ? 15 : 5;
   const pageCount = Math.max(1, Math.ceil(matching.length / perPage));
   const shown = Math.min(page, pageCount - 1);
-  if (page !== shown) setPage(shown);
+  if (page !== shown && !more?.loading) setPage(shown);
   // Store only the page number, never a sender, message or thread identifier.
   useEffect(() => {
     if (!pageKey) return;
@@ -101,7 +103,13 @@ function ReplyQueue({
               : "flex flex-wrap items-baseline justify-between gap-x-2 px-2 text-sm font-semibold"
           }
         >
-          <Plural value={matching.length} one="# reply to review" other="# replies to review" />
+          {needle ? (
+            <Trans>Showing {matching.length} of {replies.length} loaded replies</Trans>
+          ) : more ? (
+            <Plural value={replies.length} one="# reply loaded" other="# replies loaded" />
+          ) : (
+            <Plural value={matching.length} one="# reply to review" other="# replies to review" />
+          )}
           <span className="text-xs font-normal text-muted-foreground">
             <Trans>Received · oldest first</Trans>
           </span>
@@ -116,8 +124,8 @@ function ReplyQueue({
               type="search"
               className="ps-9"
               value={query}
-              aria-label={t`Search mail…`}
-              placeholder={t`Search mail…`}
+              aria-label={t`Search loaded replies…`}
+              placeholder={t`Search loaded replies…`}
               onChange={(event) => {
                 setQuery(event.target.value);
                 setPage(0);
@@ -135,7 +143,7 @@ function ReplyQueue({
       >
         {!matching.length ? (
           <li role="status" className="py-8 text-center text-sm text-muted-foreground">
-            <Trans>No results</Trans>
+            <Trans>No results in loaded replies</Trans>
           </li>
         ) : null}
         {matching.slice(start, start + perPage).map((item) => {
@@ -262,6 +270,20 @@ function ReplyQueue({
           );
         })}
       </ul>
+      {more ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={more.loading}
+          onClick={() => {
+            setExpanded(undefined);
+            setPage(Math.floor(matching.length / perPage));
+            more.load();
+          }}
+        >
+          {more.failed ? <Trans>Retry loading more replies</Trans> : <Trans>Load more replies</Trans>}
+        </Button>
+      ) : null}
       <ListPager
         page={shown}
         pageCount={pageCount}
@@ -314,7 +336,7 @@ export function TodayList({
   );
   // A complete account read already contains every project. A full queue can hide
   // a project's first reply behind older threads from another role.
-  const selected = project && account.data?.hasMoreReplies
+  const selected = project && account.data?.nextReplyCursor
     ? [...roleGroups].find(([, group]) => group.id === project)?.[0]
     : undefined;
   const scoped = useKeyedRead(
@@ -343,7 +365,32 @@ export function TodayList({
           : inProject(item.kind === "reminder" ? item.reminder.roleId : item.roleId)),
     );
   const data: RecruitingTodayOutput | undefined = read.data;
-  const now = shown(data?.now ?? []);
+  // Keep the first read shared with the sidebar. Only fetch continuations on demand.
+  const cursor = data?.nextReplyCursor;
+  const queue = JSON.stringify(["today-replies", scope, selected]);
+  const [requested, setRequested] = useState<string>();
+  const [retry, setRetry] = useState(0);
+  const extra = useKeyedPages(
+    cursor && requested === queue ? JSON.stringify([queue, cursor]) : null,
+    (replyCursor: string | undefined) =>
+      rpc.recruiting.today.read({ roleId: selected, replyCursor: replyCursor ?? cursor! }),
+    (page) => page.nextReplyCursor,
+    { cache: readCache },
+    [refreshSignal, reload, retry],
+  );
+  const failed = extra.failed || extra.pages?.at(-1)?.unavailable.includes("mail");
+  const more = cursor && (!extra.pages || extra.hasMore || failed)
+    ? {
+        load: () => {
+          if (failed) setRetry((value) => value + 1);
+          else if (requested === queue) extra.loadMore();
+          else setRequested(queue);
+        },
+        loading: extra.loading || extra.fetching,
+        failed: !!failed || extra.moreFailed,
+      }
+    : undefined;
+  const now = shown([...(data?.now ?? []), ...(extra.pages ?? []).flatMap(page => page.now)]);
   const replies = now.filter((item) => item.kind === "reply");
   const later = shown(data?.later ?? []) as Reminder[];
   const unavailable = data?.unavailable ?? [];
@@ -531,6 +578,7 @@ export function TodayList({
             : undefined
         }
         replies={replies}
+        more={more}
         saving={saving}
         onNavigate={onNavigate}
         onHandle={(reply) =>
@@ -628,7 +676,7 @@ export function TodayList({
               <Trans>Today</Trans>
               {data && (replies.length === 0 || replies.length !== now.length) ? (
                 <span className="text-sm font-medium tabular-nums">
-                  {now.length} <Trans>awaiting action</Trans>
+                  {now.length}{more || unavailable.length ? "+" : ""} <Trans>awaiting action</Trans>
                 </span>
               ) : null}
             </h2>

@@ -158,7 +158,7 @@ export function buildApprovalAskBlock(
       : test
         ? test.emails.map((email) => ({
             to: test.to,
-            from: test.from,
+            from: test.fromName ?? test.from,
             step: email.step,
             subject: email.subject,
             body: email.body,
@@ -333,7 +333,7 @@ function outboundTitle(toolName: string): string | undefined {
 function formatTestEmails(display: InstantlyTestDisplay) {
   return [
     `To: ${display.to.join(", ")}`,
-    `From: ${display.from}`,
+    `From: ${display.fromName ?? display.from}`,
     ...display.emails.flatMap((email) => ["", `Subject: ${email.subject}`, email.body]),
   ].join("\n");
 }

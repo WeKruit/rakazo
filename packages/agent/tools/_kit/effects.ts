@@ -1,4 +1,4 @@
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
 import { resolveDuplicateEffectGate } from "@rakazo/adapters/modules/approval-effect";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { toolResultError } from "../../src/runtime/tool-result-error.js";

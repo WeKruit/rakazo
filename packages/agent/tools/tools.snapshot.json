@@ -2436,7 +2436,7 @@
   },
   {
     "name": "recruiting_candidates",
-    "description": "Read the role's and the account's saved people and records, and open pages for the recruiter. For supplied people missing from the role, the role lead can save them directly with recruiting_research (import_csv for a CSV, save_contact for an individual). A name and email suffice without LinkedIn or a new search. Operations:\n- list: saved people best-ranked first, with email and its source; brief:true gives everyone one line each; in Kruit, show:true posts an unfiltered role page, leaving out people already shown or turned down.\n- request_state: the role's one live count of found people, who it covers and whether a search is running.\n- resolve: find a named person among CRM contacts and saved people (partial name or exact email) in this role, or across the account's roles (roleIds to narrow); ambiguous lists every match.\n- sources: each person's saved judgment on every requirement with passages and citations, their saved profile and the original rows.\n- subset: post or read a breakdown of people against one criterion.\n- round: the latest or a numbered calibration round, the people it showed and their marks.\n- recheck: In the role, reread saved profiles. preferencesOnly:true uses saved profiles only. New evidence or missing profiles require search. Search requires saved LinkedIn candidateKeys (linkedin:/in/...). Re-read this role's keys with list (brief:true). Split searches into batches of 1–20.\n- mail_history: Stored correspondence with one person in this role.\n- contacts: the Contacts page's people with personKey, tags and last emailed/replied.\n- directory: the role directory Results and its CRM share.\n- interviews | shortlist | replies | sequences: account reads per role.\n- roles: read role status, filter by title or job URL with query. In Kruit, pass an array of role IDs in show to post their cards.\n- activity: what changed in a window: new people, shortlisted, emailed, replied, per role.\n- today {roleId?}: what waits in this role, or across roles in Kruit. If hasMoreReplies is true, the reply list is partial. Use roleId in Kruit for a specific project.\n- latest_report: the role's latest published report.\n- open {items:[{roleId,candidateKey,name,tab}]}: posts a card that opens a person at profile, emails, interview, notes, resume.\n- open_page {items:[{roleId,page}]}: posts a card that opens a role at chat, candidates, brief, sent, interview (candidates opens Results).\nEvery result names its role and carries nextCursor when there are more pages; totals are only for complete reads.",
+    "description": "Read the role's and the account's saved people and records, and open pages for the recruiter. For supplied people missing from the role, the role lead can save them directly with recruiting_research (import_csv for a CSV, save_contact for an individual). A name and email suffice without LinkedIn or a new search. Operations:\n- list: saved people best-ranked first, with email and its source; brief:true gives everyone one line each; in Kruit, show:true posts an unfiltered role page, leaving out people already shown or turned down.\n- request_state: the role's one live count of found people, who it covers and whether a search is running.\n- resolve: find a named person among CRM contacts and saved people (partial name or exact email) in this role, or across the account's roles (roleIds to narrow); ambiguous lists every match.\n- sources: each person's saved judgment on every requirement with passages and citations, their saved profile and the original rows.\n- subset: post or read a breakdown of people against one criterion.\n- round: the latest or a numbered calibration round, the people it showed and their marks.\n- recheck: In the role, reread saved profiles. preferencesOnly:true uses saved profiles only. New evidence or missing profiles require search. Search requires saved LinkedIn candidateKeys (linkedin:/in/...). Re-read this role's keys with list (brief:true). Split searches into batches of 1–20.\n- mail_history: Stored correspondence with one person in this role.\n- contacts: the Contacts page's people with personKey, tags and last emailed/replied.\n- directory: the role directory Results and its CRM share.\n- interviews | shortlist | replies | sequences: account reads per role.\n- roles: read role status, filter by title or job URL with query. In Kruit, pass an array of role IDs in show to post their cards.\n- activity: what changed in a window: new people, shortlisted, emailed, replied, per role.\n- today {roleId?, replyCursor?}: what waits in this role, or across roles in Kruit. With nextReplyCursor the count is partial. Pass it as replyCursor in the same scope for more replies only.\n- latest_report: the role's latest published report.\n- open {items:[{roleId,candidateKey,name,tab}]}: posts a card that opens a person at profile, emails, interview, notes, resume.\n- open_page {items:[{roleId,page}]}: posts a card that opens a role at chat, candidates, brief, sent, interview (candidates opens Results).\nOther paged results carry nextCursor when there are more pages. Totals are only for complete reads.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "oneOf": [
@@ -2461,6 +2461,11 @@
             "roleId": {
               "type": "string",
               "minLength": 1
+            },
+            "replyCursor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1600
             },
             "operation": {
               "type": "string",
@@ -3280,7 +3285,7 @@
   },
   {
     "name": "recruiting_research",
-    "description": "Save recruiter-supplied people directly in this role or manage searches. Start discovery with people_search__agent_run, passing searchTarget. asked is the number the recruiter wants (ten by default for a new role); initialBudget quotes a ceiling the recruiter stated, else null; total:true when they name a role total (\"get me to 25\"). roundAccepted records that the recruiter accepted the current round. The receipt gives activeSearchRunId; people the search returns are saved to the role and graded as they arrive.\nOperations here:\n- resume_search: continue the same stopped or limited request.\n- set_search_budget: record the recruiter's decision on a request's ceiling; propose_search_budget offers an increase on a card ({{totalCredits}} stands for the credits).\n- calibration_round: show an ordered sample of saved people with optional headings. Automatic turns fill the remaining sample, then keep further results in Results (results_only). For requested lists or breakdowns use recruiting_candidates list or subset with show:true.\n- save_search: save profiles this run fetched one by one.\n- import_csv: save the supplied CSV using the exact name header in mapping.name and the email header in mapping.email when present. Names alone suffice. Only mapped LinkedIn profiles trigger background reads and grading. Match candidateRows by csvRowIndex and use each candidateKey for the requested action, including recruiting_shortlist. Check skipped and truncated before claiming full coverage.\n- save_contact: save one supplied person (name, email or LinkedIn link) in this role, or add an address to a saved person; returns their candidateKey. Several people: one call each, in parallel.\n- set_exclusion_sources: people the recruiter says to leave out (a roster file).\nKeep internal costs private.",
+    "description": "Save recruiter-supplied people directly in this role or manage searches. Start discovery with people_search__agent_run, passing searchTarget. asked is the number the recruiter wants (ten by default for a new role); initialBudget quotes a ceiling the recruiter stated, else null; total:true when they name a role total (\"get me to 25\"). roundAccepted records that the recruiter accepted the current round. The receipt gives activeSearchRunId; people the search returns are saved to the role and graded as they arrive.\nFor save_contact and import_csv, set enrichProfiles:false to save supplied data without profile lookup or grading. Otherwise supplied LinkedIn links are read and graded in the background.\nOperations here:\n- resume_search: continue the same stopped or limited request.\n- set_search_budget: record the recruiter's decision on a request's ceiling; propose_search_budget offers an increase on a card ({{totalCredits}} stands for the credits).\n- calibration_round: show an ordered sample of saved people with optional headings. Automatic turns fill the remaining sample, then keep further results in Results (results_only). For requested lists or breakdowns use recruiting_candidates list or subset with show:true.\n- save_search: save profiles this run fetched one by one.\n- import_csv: save the supplied CSV using the exact name header in mapping.name and the email header in mapping.email when present. Names alone suffice. Match candidateRows by csvRowIndex and use each candidateKey for the requested action, including recruiting_shortlist. Check skipped and truncated before claiming full coverage.\n- save_contact: save one supplied person (name, email or LinkedIn link) in this role, or add an address to a saved person; returns their candidateKey. Several people: one call each, in parallel.\n- set_exclusion_sources: people the recruiter says to leave out (a roster file).\nKeep internal costs private.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "oneOf": [
@@ -3331,7 +3336,11 @@
             "operation": {
               "type": "string",
               "const": "save_contact",
-              "description": "Save one person in this role from whatever the recruiter gave: an email, a LinkedIn link, or only a name (with their company when known), such as a person read from a screenshot or file; new or on a person already saved; a CSV goes through import_csv. Include contacts who must not be emailed. Use the returned candidateKey. A link or email saved later with a by-name person's candidateKey becomes that same person's identity. A LinkedIn link's public profile is then read and graded against this role in the background, as for a person the search found. Does not send or shortlist."
+              "description": "Save one person in this role from whatever the recruiter gave: an email, a LinkedIn link, or only a name (with their company when known), such as a person read from a screenshot or file; new or on a person already saved; a CSV goes through import_csv. Include contacts who must not be emailed. Use the returned candidateKey. A link or email saved later with a by-name person's candidateKey becomes that same person's identity. Does not send or shortlist."
+            },
+            "enrichProfiles": {
+              "description": "Set false to save the supplied data without looking up or grading LinkedIn profiles. By default, supplied LinkedIn links are read and graded in the background.",
+              "type": "boolean"
             },
             "email": {
               "type": "string",
@@ -3576,6 +3585,10 @@
             "operation": {
               "type": "string",
               "const": "import_csv"
+            },
+            "enrichProfiles": {
+              "description": "Set false to save the supplied data without looking up or grading LinkedIn profiles. By default, supplied LinkedIn links are read and graded in the background.",
+              "type": "boolean"
             },
             "roleId": {
               "type": "string",
@@ -3956,7 +3969,7 @@
   },
   {
     "name": "recruiting_reminders",
-    "description": "Internal reminders, stars and contact logs (no approval, nothing is sent). Use list, create, update or delete. Give due dates as ISO timestamps with offsets. For a no-reply reminder use create {roleId,noReply {threadKey, waitBusinessDays+timeZone or dueAt}} (a reply or opt-out ends it, a bounce makes it due); today {roleId?} (current role by default, hasMoreReplies signals a partial list), mark_handled, clear_failed_send; star {scope: role|account} and starred; log_contact (a call, meeting or LinkedIn chat; closesReminderIds) and contact_log. candidateKey is \"sourced:<key>\" or \"crm:<id>\".",
+    "description": "Internal reminders, stars and contact logs (no approval, nothing is sent). Use list, create, update or delete. Give due dates as ISO timestamps with offsets. For a no-reply reminder use create {roleId,noReply {threadKey, waitBusinessDays+timeZone or dueAt}} (a reply or opt-out ends it, a bounce makes it due); today {roleId?, replyCursor?} (current role by default, nextReplyCursor means a partial count. Pass it as replyCursor in the same scope for more replies only), mark_handled, clear_failed_send; star {scope: role|account} and starred; log_contact (a call, meeting or LinkedIn chat; closesReminderIds) and contact_log. candidateKey is \"sourced:<key>\" or \"crm:<id>\".",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "oneOf": [
@@ -4224,6 +4237,11 @@
             "roleId": {
               "type": "string",
               "minLength": 1
+            },
+            "replyCursor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1600
             },
             "operation": {
               "type": "string",

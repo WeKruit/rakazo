@@ -820,6 +820,90 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       direction: "sent" as const, snippet: false, savedRead: null, url: null,
     };
   }
+  it("keeps test-send confirmation, denial and provider acknowledgment separate from candidate delivery", async () => {
+    const { threadId, userId, spaceId } = identity;
+    const owner = { userId, spaceId };
+    const f = await fixture(false, identity.botId, randomUUID());
+    const { role } = await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, { threadId, title: "Preview receipts" }),
+    );
+    const to = ["preview@example.test", "second-preview@example.test"];
+    const from = "sender@example.test";
+    const email = { step: 1, subject: "[Test] Hello", html: "<p>Hi Sam</p>" };
+    const request = { role_id: role.id, to, test: { from, emails: [email] } };
+    const kind = "instantly__team-mail__send_test_email";
+    const card = async (record: typeof f, args: Prisma.InputJsonValue = request) => {
+      await prisma.message.update({ where: { id: record.message.id }, data: { blocks: [{
+        kind: "ask", text: "Send test?", approvalEffectId: record.effect.id, toolCallId: "test",
+        status: "pending", actions: [{ id: "allow", label: "Send" }, { id: "deny", label: "Cancel" }],
+      }] } });
+      await prisma.externalEffect.update({ where: { id: record.effect.id }, data: { kind, request: args, result: {} } });
+    };
+    await card(f);
+    const read = async (recipient: string, scope: typeof owner & { threadId?: string } = owner, roleId = role.id) =>
+      (await recruitingSendReceipts(prisma, scope, { roleId, recipient })).receipts;
+    const recipient = to[1]!.toUpperCase();
+    expect(await read(recipient)).toMatchObject([{
+      effectId: f.effect.id, kind: "test", approved: null, testStatus: "awaiting_confirmation", provider: null,
+    }]);
+    expect(await answerRunInput(prisma, { ...f.input, answer: "allow" })).toBeTruthy();
+    expect(await read(recipient)).toMatchObject([{
+      approved: true, testStatus: "confirmed_pending", effectStatus: "approved", provider: null,
+    }]);
+    const sent = [{ step: 1, subject: email.subject, body: "Hi Sam" }];
+    const receipt = { from, to, sent };
+    const structuredContent = { source: "local_native_instantly_rest", result: receipt };
+    const finish = (result: Prisma.InputJsonValue, status = "completed") =>
+      prisma.externalEffect.update({ where: { id: f.effect.id }, data: { status, result } });
+    for (const result of [
+      {}, { structuredContent: { ...structuredContent, source: "unrelated" } },
+      { structuredContent: { ...structuredContent, result: { ...receipt, sent: [] } } },
+      { structuredContent: { ...structuredContent, result: { ...receipt, from: "wrong@example.test" } } },
+      { structuredContent: { ...structuredContent, result: { ...receipt, sent: [{ ...sent[0], body: "Other" }] } } },
+      { structuredContent, isError: true },
+      { structuredContent, dispatched: false },
+    ]) {
+      await finish(result);
+      expect(await read(recipient)).toMatchObject([{ testStatus: "unknown", provider: null }]);
+    }
+    const mismatch = "other-preview@example.test";
+    await finish({ structuredContent: { ...structuredContent, result: { ...receipt, to: [mismatch] } } });
+    for (const address of [recipient, mismatch])
+      expect(await read(address)).toMatchObject([{ testStatus: "unknown", provider: null }]);
+    await finish({ structuredContent }, "failed");
+    expect(await read(recipient)).toMatchObject([{ testStatus: "failed", provider: null }]);
+    await finish({ structuredContent }, "uncertain");
+    expect(await read(recipient)).toMatchObject([{ testStatus: "unknown", provider: null }]);
+    await finish({ structuredContent });
+    for (const scope of [owner, { ...owner, threadId }])
+      expect(await read(recipient, scope)).toMatchObject([{
+        roleId: role.id, kind: "test", approved: true, testStatus: "provider_acknowledged", provider: receipt,
+      }]);
+    expect(await confirmedSendRecipients(prisma, owner, ["preview"], to)).toEqual(new Set());
+    expect(await read(mismatch)).toEqual([]);
+    expect(await read(recipient, owner, randomUUID())).toEqual([]);
+    expect(await read(recipient, { ...owner, threadId: randomUUID() })).toEqual([]);
+    expect(await read(recipient, { ...owner, userId: randomUUID() })).toEqual([]);
+    expect(await read(recipient, { ...owner, spaceId: randomUUID() })).toEqual([]);
+    // A replacement request and result can match each other without matching the approved card.
+    await prisma.externalEffect.update({ where: { id: f.effect.id }, data: {
+      request: { ...request, to: [mismatch] },
+      result: { structuredContent: { ...structuredContent, result: { ...receipt, to: [mismatch] } } },
+    } });
+    expect(await read(mismatch)).toMatchObject([{ testStatus: "unknown", provider: null }]);
+    await prisma.externalEffect.update({ where: { id: f.effect.id }, data: {
+      request: { ...request, role_id: randomUUID() },
+    } });
+    expect(await read(recipient)).toEqual([]);
+
+    const denied = await fixture(false, identity.botId, randomUUID());
+    await card(denied, { to, test: request.test });
+    expect(await answerRunInput(prisma, { ...denied.input, answer: "deny" })).toBeTruthy();
+    expect(await read(recipient)).toMatchObject([{
+      effectId: denied.effect.id, approved: false, testStatus: "denied", provider: null,
+    }]);
+  });
+
   it("reads direct Gmail decisions and individual delivery receipts once from their original approved card", async () => {
     const f = await fixture(false, identity.botId, randomUUID());
     const { threadId, userId, spaceId } = identity;

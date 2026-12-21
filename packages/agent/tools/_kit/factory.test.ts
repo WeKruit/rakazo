@@ -11,7 +11,8 @@ import type {
   ToolServices,
 } from "./contract.js";
 import { effectKey } from "./effects.js";
-import { buildOperations, buildToolSet, dispatchApproved } from "./factory.js";
+import { buildOperations, dispatchApproved } from "./factory.js";
+import { buildToolSet } from "../../src/runtime/pi-tool-set.js";
 
 const scope: ToolScope = {
   spaceId: "space",
@@ -103,6 +104,17 @@ describe("buildToolSet", () => {
     expect(tool!.replay).toBe("safe");
     const result = await tool!.execute("call", {}, () => undefined, scope, invocation, context);
     expect(result.details).toEqual({ roleId: "role" });
+  });
+
+  it("keeps a send tool's TypeBox schema for Pi while the native operation stays plain JSON", () => {
+    const options = { services: services({ kind: "settled", result: {} }) };
+    const [pi] = buildToolSet([sendTool(vi.fn())], options).tools;
+    const [native] = buildOperations([sendTool(vi.fn())], options).tools;
+    // TypeBox marks its schemas with non-enumerable metadata; Pi validates by it.
+    expect(Object.getOwnPropertyNames(pi!.parameters)).toContain("~unsafe");
+    expect(Object.getOwnPropertyNames(native!.parameters)).not.toContain("~unsafe");
+    expect(JSON.parse(JSON.stringify(pi!.parameters))).toEqual(JSON.parse(JSON.stringify(native!.parameters)));
+    expect(native!.parameters).toMatchObject({ properties: { confirmed_by: expect.any(Object) } });
   });
 
   it("pauses a send on its card without sending", async () => {

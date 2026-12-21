@@ -267,7 +267,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
                   ? {
                       status: "ready",
                       count: todo.data.now.length,
-                      partial: todo.data.unavailable.length > 0,
+                      partial: !!todo.data.nextReplyCursor || todo.data.unavailable.length > 0,
                     }
                   : { status: "loading" }
             }

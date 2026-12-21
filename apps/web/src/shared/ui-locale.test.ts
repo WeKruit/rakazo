@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   normalizeUiLocale,
-  persistUiLocale,
-  resolveUiLocale,
+  resolveSpeechLocale,
   UI_LOCALE_STORAGE_KEY,
 } from "./ui-locale";
 
@@ -57,10 +56,10 @@ describe("normalizeUiLocale", () => {
   });
 });
 
-describe("resolveUiLocale", () => {
+describe("resolveSpeechLocale", () => {
   it("prefers the saved choice over env and navigator", () => {
     expect(
-      resolveUiLocale({
+      resolveSpeechLocale({
         stored: "ko",
         envDefault: "de",
         navigatorLanguage: "en-US",
@@ -70,7 +69,7 @@ describe("resolveUiLocale", () => {
 
   it("uses VITE_DEFAULT_UI_LOCALE when nothing is saved", () => {
     expect(
-      resolveUiLocale({
+      resolveSpeechLocale({
         stored: null,
         envDefault: "de-AT",
         navigatorLanguage: "ko-KR",
@@ -80,42 +79,42 @@ describe("resolveUiLocale", () => {
 
   it("uses navigator.language next, then English", () => {
     expect(
-      resolveUiLocale({
+      resolveSpeechLocale({
         stored: null,
         envDefault: null,
         navigatorLanguage: "ko-KR",
       }),
     ).toBe("ko");
     expect(
-      resolveUiLocale({
+      resolveSpeechLocale({
         stored: null,
         envDefault: null,
         navigatorLanguage: "zh-CN",
       }),
     ).toBe("zh-CN");
     expect(
-      resolveUiLocale({
+      resolveSpeechLocale({
         stored: null,
         envDefault: null,
         navigatorLanguage: "es-MX",
       }),
     ).toBe("es");
     expect(
-      resolveUiLocale({
+      resolveSpeechLocale({
         stored: null,
         envDefault: null,
         navigatorLanguage: "ru-RU",
       }),
     ).toBe("ru");
     expect(
-      resolveUiLocale({
+      resolveSpeechLocale({
         stored: null,
         envDefault: null,
         navigatorLanguage: "fr-FR",
       }),
     ).toBe("fr");
     expect(
-      resolveUiLocale({
+      resolveSpeechLocale({
         stored: null,
         envDefault: null,
         navigatorLanguage: null,
@@ -127,18 +126,6 @@ describe("resolveUiLocale", () => {
     const storage = {
       getItem: (key: string) => (key === UI_LOCALE_STORAGE_KEY ? "de" : null),
     };
-    expect(resolveUiLocale({ storage, envDefault: null, navigatorLanguage: null })).toBe("de");
-  });
-});
-
-describe("persistUiLocale", () => {
-  it("writes the storage key", () => {
-    const store = new Map<string, string>();
-    persistUiLocale("ko", {
-      setItem: (key, value) => {
-        store.set(key, value);
-      },
-    });
-    expect(store.get(UI_LOCALE_STORAGE_KEY)).toBe("ko");
+    expect(resolveSpeechLocale({ storage, envDefault: null, navigatorLanguage: null })).toBe("de");
   });
 });

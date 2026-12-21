@@ -11,7 +11,6 @@ import type {
 import { z } from "zod";
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import { getLogger, runWithLogContext } from "@rakazo/logging";
-import type { AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import {
@@ -20,7 +19,7 @@ import {
   ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { RECRUITING_DEFAULT_BOTS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
-import { RECRUITING_SEARCH_TARGET_MAX, toolOperations } from "@rakazo/contracts";
+import { RECRUITING_SEARCH_TARGET_MAX, toolOperations, type JsonValue, type ToolResult } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { readSentPeople } from "@rakazo/domain/outreach"
 import { recruitingSendReceipts } from "@rakazo/domain/mail"
@@ -156,7 +155,7 @@ export interface ClaudeToolRun {
     clientNonce?: string,
   ): Promise<unknown>;
   started(name: string, id: string, args: Record<string, unknown>): Promise<void>;
-  ended(name: string, id: string, output: AgentToolResult<unknown>, error: boolean): Promise<void>;
+  ended(name: string, id: string, output: ToolResult<unknown>, error: boolean): Promise<void>;
 }
 
 /**
@@ -193,7 +192,7 @@ const ONE_CARD_PER_STEP =
   "Not sent and no card opened: an approval card pauses a step only when it is that step's single tool call, and this step also made another card call.";
 
 function converted(
-  output: AgentToolResult<unknown>,
+  output: ToolResult<unknown>,
   shown: (text: string) => string = (text) => text,
 ): CallToolResult {
   const content = output.content.map((block) =>
@@ -284,7 +283,7 @@ export function createClaudeToolServer(
             {
               name: "read_send_receipts",
               description:
-                "Read direct Gmail sends, sends of a role's first emails and candidate replies by recipient or role. Kruit includes its own sends and the account’s active roles. Each confirmed Gmail delivery identifies the original sending connection (provider.sourceId), messageId and threadId. Use that connection and those IDs for provider reads. For a clickable original in a report, use the returned provider.inboxUrl. Each receipt shows the card, questions asked while it was pending, when they were answered, and the human decision. Results of sending a role's emails record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards. Calendar invitations and their guests' current responses are not receipts here; recruiting_candidates operation interviews reads them from the calendar. mailService lists each person emailed as the mail service last reported them (waiting with the next send time, sent, replied, paused, stopped, bounced, unsubscribed; last email, last reply, observedAt; roleArchived when its role is archived) with counts over all of them; it is refreshed after each send, on each reply and every 15 minutes while sending.",
+                "Read direct Gmail sends, role outreach, test emails and candidate replies by recipient or role. For kind=test, confirmed_pending means approved and awaiting a provider outcome. Only provider_acknowledged confirms acceptance of the test. Never count tests as candidate delivery. Kruit includes its own sends and the account’s active roles. Each confirmed Gmail delivery identifies the original sending connection (provider.sourceId), messageId and threadId. Use that connection and those IDs for provider reads. For a clickable original in a report, use the returned provider.inboxUrl. Each receipt shows the card, questions asked while it was pending, when they were answered, and the human decision. Results of sending a role's emails record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards. Calendar invitations and their guests' current responses are not receipts here; recruiting_candidates operation interviews reads them from the calendar. mailService lists each person emailed as the mail service last reported them (waiting with the next send time, sent, replied, paused, stopped, bounced, unsubscribed; last email, last reply, observedAt; roleArchived when its role is archived) with counts over all of them; it is refreshed after each send, on each reply and every 15 minutes while sending.",
               inputSchema: {
                 type: "object" as const,
                 properties: {
@@ -296,7 +295,7 @@ export function createClaudeToolServer(
                   recipient: {
                     type: "string",
                     format: "email",
-                    description: "The candidate's complete email address.",
+                    description: "The recipient's complete email address, including a test address.",
                   },
                   roleId: {
                     type: "string",

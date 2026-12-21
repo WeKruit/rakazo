@@ -8,6 +8,7 @@ export * from "./bot-avatar.js";
 export * from "./bot-secrets.js";
 export * from "./builtin-tools.js";
 export * from "./tool-operations.js";
+export * from "./tool-result.js";
 export * from "./cloudflare-ai-gateway.js";
 export * from "./desktop.js";
 export * from "./domain.js";

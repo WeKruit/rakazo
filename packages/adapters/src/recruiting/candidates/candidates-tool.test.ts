@@ -259,8 +259,8 @@ describe("native saved candidate reads", () => {
 
   it("reads Today in the active role and accepts a named role from the account", async () => {
     const f = fixture();
-    const read = (roleId?: string) => executeRecruitingCandidatesTool(
-      f.deps, trusted, { operation: "today", roleId }, context,
+    const read = (roleId?: string, replyCursor?: string) => executeRecruitingCandidatesTool(
+      f.deps, trusted, { operation: "today", roleId, replyCursor }, context,
     );
     const today = { now: [{ kind: "reply", providerMessageId: "reply-51" }] };
     db.today.mockResolvedValue(today);
@@ -269,8 +269,8 @@ describe("native saved candidate reads", () => {
     await expect(read("selected")).rejects.toThrow();
     expect(db.today).toHaveBeenCalledTimes(1);
     db.roleId.mockResolvedValueOnce(null);
-    expect(await read("selected")).toEqual(today);
-    expect(db.today).toHaveBeenLastCalledWith(f.deps.prisma, actor, { roleId: "selected" });
+    expect(await read("selected", "next")).toEqual(today);
+    expect(db.today).toHaveBeenLastCalledWith(f.deps.prisma, actor, { roleId: "selected", replyCursor: "next" });
   });
 
   it("opens a saved role reply with its original reference even when there is no published subset", async () => {

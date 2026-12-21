@@ -3,7 +3,6 @@
   "items": [
     { "id": "time", "sessions": ["role", "kruit"], "when": "every", "marker": "Current date and time:", "source": "current-time.ts formatCurrentTimeInstruction, recruiter's device time zone" },
     { "id": "run kind", "sessions": ["role", "kruit"], "when": "every", "marker": "This run started from:", "source": "the run's inputs (runKindOf)" },
-    { "id": "screen language", "sessions": ["role", "kruit"], "when": "every", "marker": "The recruiter's screen is in", "source": "the recruiter's UI locale" },
     { "id": "role details", "sessions": ["role"], "when": "revision", "marker": "<recruiting_role>", "source": "getRecruitingRoleSnapshot: brief, requirements, ideals, recruiter feedback (role-context.ts)" },
     { "id": "role state and count", "sessions": ["role"], "when": "every", "marker": "This role's state when this run started", "source": "request_state's reads (the one count, P5)" },
     { "id": "recruiter's own words", "sessions": ["role", "kruit"], "when": "compaction", "marker": "The recruiter's own messages in this conversation", "source": "messages the recruiter typed in this conversation (readRecruiterWords)" },

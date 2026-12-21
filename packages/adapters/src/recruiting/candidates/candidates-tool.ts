@@ -662,7 +662,7 @@ export async function executeRecruitingCandidatesTool(
     if (input.operation === "today") {
       if (roleId && input.roleId && input.roleId !== roleId) throw new IsolationError();
       const today = await readRecruitingToday(deps.prisma, trusted.actor, {
-        roleId: roleId ?? input.roleId,
+        roleId: roleId ?? input.roleId, replyCursor: input.replyCursor,
       });
       itemCount = today.now.length;
       succeeded = true;

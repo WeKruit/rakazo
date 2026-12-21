@@ -1,4 +1,4 @@
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@rakazo/contracts";
 import type { AdapterContext, ConnectorRoute, ConnectorTool } from "@rakazo/adapter-kit";
 import { boundDirectApprovalDetails, boundDirectApprovalRequest } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";

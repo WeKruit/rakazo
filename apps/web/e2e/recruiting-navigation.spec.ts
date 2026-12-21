@@ -14,7 +14,7 @@ for (const [locale, width] of [
   ["en", 390],
   ["zh-CN", 1440],
 ] as const) {
-  test(`the candidate drawer reopens the submitted Drive original and reflects lost access in ${locale}`, async ({
+  test(`the candidate drawer reopens the submitted Drive original and reflects lost access with stored ${locale}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -98,23 +98,22 @@ for (const [locale, width] of [
       await route.fulfill({ json: { json: { contentBase64: content.toString("base64") } } });
     });
     const open = async (name: string) =>
-      // The name button's label is "View <name>" in each locale ("查看<name>" in zh-CN).
-      page.getByRole("main").getByRole("button", { name: new RegExp(`^(View |查看)${name}$`) }).first().click();
+      page.getByRole("main").getByRole("button", { name: new RegExp(`^View ${name}$`) }).first().click();
     const panel = page.getByTestId("recruiting-detail-panel");
     const resumeTab = panel.getByRole("button", {
-      name: locale === "en" ? "Résumé" : "简历",
+      name: "Résumé",
       exact: true,
     });
     await page.goto(`/app/g/${appGroupId}?view=results`);
     await open(person.name!);
     await resumeTab.first().click();
     const material = page.getByRole("region", {
-      name: locale === "en" ? "Candidate-submitted materials" : "候选人提交的材料",
+      name: "Candidate-submitted materials",
     });
     await expect(material.getByRole("link", { name: url })).toHaveAttribute("href", url);
     const download = page.waitForEvent("download");
     await material
-      .getByRole("button", { name: locale === "en" ? "Download CV.docx" : "下载 CV.docx", exact: true })
+      .getByRole("button", { name: "Download CV.docx", exact: true })
       .last()
       .click();
     const original = await download;
@@ -124,9 +123,7 @@ for (const [locale, width] of [
     allowed = false;
     sourceVisible = false;
     await page.reload();
-    await expect(material).toContainText(
-      locale === "en" ? "Connected Drive was denied access." : "关联的云端硬盘无权访问。",
-    );
+    await expect(material).toContainText("Opening it needs permission.");
     await expect(material.getByRole("button", { name: /CV\.docx/ })).toHaveCount(0);
     // The reopened drawer keeps the person the recruiter opened (selection survives a reload), so
     // its read still names both of that person's keys; the CRM key is always among them.
@@ -134,11 +131,11 @@ for (const [locale, width] of [
     removed = true;
     await page.reload();
     await expect(material).toContainText("Submitted CV.pdf");
-    await expect(material).toContainText(locale === "en" ? "Removed from Files" : "已从文件中移除");
+    await expect(material).toContainText("Removed from Files");
     await expect(material.getByRole("button")).toHaveCount(0);
     await expect(material.getByRole("link")).toHaveCount(0);
     await panel
-      .getByRole("button", { name: locale === "en" ? "Close" : "关闭", exact: true })
+      .getByRole("button", { name: "Close", exact: true })
       .click();
     // The closing drawer still covers the list until it is gone.
     await expect(panel).toBeHidden();
@@ -150,17 +147,13 @@ for (const [locale, width] of [
     await expect.poll(() => reads.at(-1)).toContain(`sourced:${candidates[1]!.candidateKey}`);
     await expect(page.getByRole("link", { name: url })).toHaveCount(0);
     const emptyText =
-      locale === "en"
-        ? "No email materials are filed for this candidate in this role."
-        : "这位候选人在本岗位尚无已归档的邮件材料。";
+      "No email materials are filed for this candidate in this role.";
     await expect(panel.getByText(emptyText)).toBeVisible();
     matchResolved = false;
     await page.reload();
     await expect(
       panel.getByText(
-        locale === "en"
-          ? "We couldn’t match this profile to one candidate in this role."
-          : "无法确认这份档案对应本岗位的哪位候选人。",
+        "We couldn’t match this profile to one candidate in this role.",
       ),
     ).toBeVisible();
     await expect(panel.getByText(emptyText)).toHaveCount(0);

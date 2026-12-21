@@ -90,10 +90,6 @@ vi.mock("../../shared/components/ComputersUnavailableHint", () => ({
 vi.mock("../../shared/components/DesktopUpdates", () => ({ DesktopUpdateSection: () => null }));
 vi.mock("../../shared/components/SoftwareUpdateSection", () => ({ SoftwareUpdateSection: () => null }));
 vi.mock("../../shared/auth", () => ({ authClient: { changePassword: vi.fn() } }));
-vi.mock("../../shared/i18n", () => ({
-  getActiveUiLocale: () => "en",
-  setUiLocale: (locale: string) => Promise.resolve(locale),
-}));
 vi.mock("../../shared/ui-appearance", () => ({
   getUiAppearancePreference: () => "system",
   setUiAppearance: vi.fn(),
@@ -170,6 +166,7 @@ it("does not offer diagnostics to a non-owner with a saved enabled preference", 
       );
     });
     expect(container.querySelector('[data-testid="tool-activity-toggle"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ui-locale-select"]')).toBeNull();
     expect(container.textContent).not.toContain("Developer diagnostics");
   } finally {
     await act(async () => root.unmount());

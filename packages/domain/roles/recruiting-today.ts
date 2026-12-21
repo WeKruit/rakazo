@@ -208,15 +208,15 @@ async function starredWithoutNextStep(prisma: PrismaClient, actor: Actor, roleId
 export async function readRecruitingToday(
   prisma: PrismaClient,
   actor: Actor,
-  { roleId }: RecruitingTodayInput = {},
+  { roleId, replyCursor }: RecruitingTodayInput = {},
   now = new Date(),
 ): Promise<RecruitingTodayOutput> {
   const [reminders, replies, cards, failed, starred, roles] = await Promise.allSettled([
-    listRecruitingReminders(prisma, actor, { status: "open", roleId }, now),
-    readRepliesToHandle(prisma, actor, roleId),
-    waitingCards(prisma, actor, roleId),
-    failedSends(prisma, actor, now, roleId),
-    starredWithoutNextStep(prisma, actor, roleId),
+    replyCursor ? { items: [] } : listRecruitingReminders(prisma, actor, { status: "open", roleId }, now),
+    readRepliesToHandle(prisma, actor, roleId, replyCursor),
+    replyCursor ? [] : waitingCards(prisma, actor, roleId),
+    replyCursor ? [] : failedSends(prisma, actor, now, roleId),
+    replyCursor ? [] : starredWithoutNextStep(prisma, actor, roleId),
     prisma.recruitingRole.findMany({
       where: { spaceId: actor.spaceId, userId: actor.userId, id: roleId },
       select: { id: true, title: true },
@@ -241,7 +241,7 @@ export async function readRecruitingToday(
   if (failed.status === "rejected") unavailable.push("sends");
   if (starred.status === "rejected") unavailable.push("starred");
   return {
-    hasMoreReplies: replies.status === "fulfilled" && replies.value.hasMore,
+    nextReplyCursor: replies.status === "fulfilled" ? replies.value.nextCursor : null,
     now: [
       ...due.filter((item) => !item.reminder.noReply || item.reminder.outcome === "bounced"),
       ...(replies.status === "fulfilled"
