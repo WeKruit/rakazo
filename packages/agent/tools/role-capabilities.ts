@@ -5,12 +5,12 @@ import { EMAIL_LOOKUP_FAILURES } from "@rakazo/core";
  * This list is the names, recovery and card rule the role is allowed to be taught.
  */
 
-export interface RoleCapabilityFailure {
+interface RoleCapabilityFailure {
   code: string;
   nextStep: string;
 }
 
-export interface RoleCapability {
+interface RoleCapability {
   id:
     | "candidate_list_files"
     | "company_links"

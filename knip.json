@@ -10,7 +10,7 @@
   "ignoreDependencies": ["@rakazo/.*"],
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.{mjs,ts}", "infra/acceptance/*.{mjs,ts}"],
+      "entry": ["scripts/*.{mjs,ts}", "infra/acceptance/*.{mjs,ts}", "infra/acceptance/fixtures/*.test.mjs"],
       "project": ["scripts/**/*.{mjs,ts}", "infra/**/*.{mjs,ts}"]
     },
     "apps/*": {
