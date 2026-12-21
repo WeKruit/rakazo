@@ -40,6 +40,7 @@ interface Rows {
   /** The account's MCP server rows and sending mailboxes. */
   servers?: { endpoint: string; secretId: string | null }[];
   mailboxes?: number;
+  assignedName?: string;
 }
 
 function fakeDeps(
@@ -77,7 +78,8 @@ function fakeDeps(
         emailVerified: true,
       }),
     },
-    sendingMailboxAssignment: { findMany: async () => [] },
+    sendingMailboxAssignment: { findMany: async () => rows.assignedName === undefined
+      ? [] : [{ email: "assigned@outreach.test", displayName: rows.assignedName }] },
     mcpServer: { findMany: async () => rows.servers ?? [] },
     recruitingSendingMailbox: {
       findMany: async () =>
@@ -553,9 +555,7 @@ describe("run facts", () => {
     // Email goes only through the outreach mailbox (12-07): no Gmail state, and no route until one is set up.
     expect(facts.connections).toEqual({ calendar: false });
     const text = runFactsText(facts);
-    expect(text).toContain(
-      "Email to candidates is sent and received only through this account's outreach mailbox",
-    );
+    expect(text).toContain("No outreach mailbox is recorded");
     expect(text).not.toContain("Gmail");
     expect(text).toContain(
       "Google Calendar: not connected (the Interview page shows a Connect calendar button).",
@@ -564,13 +564,24 @@ describe("run facts", () => {
     const connected = fakeDeps({
       inputs: [person("a")],
       mailboxes: 1,
+      assignedName: "Older assignment",
       servers: [
         { endpoint: "https://calendarmcp.googleapis.com/mcp/v1", secretId: "s1" },
         { endpoint: "https://gmailmcp.googleapis.com/mcp/v1", secretId: null },
       ],
     });
     const after = await loadRunFacts(connected, scope, prompt("a"), new AbortController().signal);
-    expect(after.connections).toEqual({ calendar: true, sendsFrom: "outreach_mailbox" });
+    expect(after.connections).toEqual({ calendar: true, sendsFrom: "outreach_mailbox", senderName: "Sender" });
+    expect(runFactsText(after)).not.toContain("Older assignment");
+    const assigned = fakeDeps({ inputs: [person("a")], assignedName: "Assigned Sender" });
+    const summary = runFactsText(await loadRunFacts(assigned, scope, prompt("a"), new AbortController().signal));
+    expect(summary).toContain('Account default sender name: "Assigned Sender"');
+    expect(summary).toContain("Role binding and delivery readiness are unverified");
+    expect(summary).not.toContain("outreach.test");
+    const addressOnly = fakeDeps({ inputs: [person("a")], assignedName: "assigned@outreach.test" });
+    const privateFacts = await loadRunFacts(addressOnly, scope, prompt("a"), new AbortController().signal);
+    expect(privateFacts.connections).toEqual({ calendar: false, sendsFrom: "outreach_mailbox" });
+    expect(runFactsText(privateFacts)).not.toContain("outreach.test");
     expect(runFactsText(after)).toContain("Google Calendar: connected.");
     expect(runFactsText(facts)).not.toContain("连接日历");
     const other = await loadRunFacts(

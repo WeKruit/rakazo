@@ -80,6 +80,7 @@ export interface RecruiterConnections {
   calendar: boolean;
   /** As ensure_sender read's sendsFrom; undefined where an address may still be set up. */
   sendsFrom?: "outreach_mailbox" | "own_gmail";
+  senderName?: string;
 }
 
 export interface RunInputFacts {
@@ -210,7 +211,9 @@ function connectionsText(connections: RecruiterConnections) {
       : []),
     "Wording alone and proposed times can be prepared without connecting an account.",
     ...(connections.gmail === undefined
-      ? ["Email to candidates is sent and received only through this account's outreach mailbox; the recruiter has no mailbox to connect here."]
+      ? [connections.sendsFrom === "outreach_mailbox"
+          ? "Candidate mail uses the platform outreach mailbox."
+          : "No outreach mailbox is recorded. The platform manages setup."]
       : [
           ...(!connections.gmail
             ? ["Live Gmail history is unavailable. Stored role messages and confirmed sends establish only activity recorded here: the send receipts establish dispatch, and only that mailbox establishes anything mailbox-wide."]
@@ -218,10 +221,11 @@ function connectionsText(connections: RecruiterConnections) {
           `The recruiter's Gmail: ${state(connections.gmail, "Emails", "Connect Gmail")}.`,
         ]),
     `Google Calendar: ${state(connections.calendar, "Interview", "Connect calendar")}.`,
-    ...(connections.sendsFrom
-      ? [
-          `The default candidate sender is ${connections.sendsFrom === "outreach_mailbox" ? "this account's outreach mailbox" : "the recruiter's own Gmail"}.${connections.gmail === undefined ? "" : " A requested role PDF can go as a real attachment from the recruiter's Gmail, after connecting it if needed and showing its sender on the send approval."}`,
-        ]
+    ...(connections.sendsFrom === "outreach_mailbox"
+      ? [`Account default sender name: ${JSON.stringify(connections.senderName ?? null).replace(/</g, "\\u003c")}. Role binding and delivery readiness are unverified by this account record.`]
+      : connections.sendsFrom === "own_gmail" ? ["The default candidate sender is the recruiter's own Gmail."] : []),
+    ...(connections.sendsFrom && connections.gmail !== undefined
+      ? ["A requested role PDF can go as a real attachment from the recruiter's Gmail, after connecting it if needed and showing its sender on the send approval."]
       : []),
   ];
 }
@@ -655,7 +659,7 @@ async function readConnections(
   prisma: RunFactsDeps["prisma"],
   scope: RunFactsScope,
 ): Promise<RecruiterConnections> {
-  const [servers, sendsFrom, owner] = await Promise.all([
+  const [servers, sender, owner] = await Promise.all([
     prisma.mcpServer.findMany({
       where: { spaceId: scope.spaceId, userId: scope.userId, enabled: true },
       select: { endpoint: true, secretId: true },
@@ -669,7 +673,7 @@ async function readConnections(
     ...(owner?.name?.trim() ? { accountName: owner.name.trim() } : {}),
     ...(userConnectionAt(GMAIL_MCP_ENDPOINT) ? { gmail: connected("gmail") } : {}),
     calendar: connected("google-calendar"),
-    ...(sendsFrom ? { sendsFrom } : {}),
+    ...sender,
   };
 }
 

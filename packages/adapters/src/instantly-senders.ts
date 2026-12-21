@@ -91,27 +91,27 @@ async function hasOutreachMailbox(
   if (assigned.length) return true;
   return (await confirmedSendingMailboxes(prisma, context)).length > 0;
 }
-/**
- * The route this account's emails to candidates go out by, from its records alone: the
- * outreach mailbox once one is assigned or confirmed, else the recruiter's own Gmail, as
- * ensure_sender read's sendsFrom says; undefined where the recruiter may still set up an address.
- */
+/** The recorded account default. A role's bound sender and live readiness are separate facts. */
 export async function accountSendRoute(
-  prisma: Pick<
-    PrismaClient,
-    "recruitingSendingMailbox" | "sendingMailboxAssignment" | "deploymentSettings"
-  >,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox" | "sendingMailboxAssignment" | "deploymentSettings">,
   context: Pick<AdapterContext, "userId" | "spaceId">,
-): Promise<"outreach_mailbox" | "own_gmail" | undefined> {
-  if (!(await ownMailboxSendingAllowed(prisma, context)))
-    return userConnectionAt(GMAIL_MCP_ENDPOINT) || (await hasOutreachMailbox(prisma, context))
-      ? "outreach_mailbox"
-      : undefined;
+): Promise<{ sendsFrom?: "outreach_mailbox" | "own_gmail"; senderName?: string }> {
+  const sender = await defaultSender(prisma, context) ?? (await prisma.sendingMailboxAssignment.findMany({
+    where: { userId: context.userId },
+    orderBy: [{ createdAt: "asc" }, { email: "asc" }],
+    take: 1,
+    select: { displayName: true },
+  }))[0];
+  if (sender) {
+    const senderName = sender.displayName?.trim();
+    return { sendsFrom: "outreach_mailbox", ...(senderName && !senderName.includes("@") ? { senderName } : {}) };
+  }
+  if (!userConnectionAt(GMAIL_MCP_ENDPOINT)) return {};
   const settings = await prisma.deploymentSettings.findUnique({
     where: { id: "default" },
     select: { senderSelfSetup: true },
   });
-  return settings?.senderSelfSetup === true ? undefined : "own_gmail";
+  return settings?.senderSelfSetup === true ? {} : { sendsFrom: "own_gmail" };
 }
 const key = (email: string) => `instantly-sender-mailbox:${email.trim().toLowerCase()}`;
 
@@ -234,17 +234,25 @@ export async function confirmedSendingMailboxes(
   return rows.map(stored);
 }
 
-export async function defaultSendingMailbox(
+async function defaultSender(
   prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
   context: Pick<AdapterContext, "userId" | "spaceId">,
 ) {
   const senders = await confirmedSendingMailboxes(prisma, context);
+  if (senders.length < 2) return senders[0];
   const selected = await prisma.recruitingSendingMailbox.findFirst({
     where: { userId: context.userId, spaceId: context.spaceId, defaultAt: { not: null } },
     orderBy: { defaultAt: "desc" },
     select: { email: true },
   });
-  return senders.find((row) => row.email === selected?.email)?.email ?? senders[0]?.email ?? null;
+  return senders.find((row) => row.email === selected?.email) ?? senders[0];
+}
+
+export async function defaultSendingMailbox(
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+) {
+  return (await defaultSender(prisma, context))?.email ?? null;
 }
 
 /** Provisioning and warmup are distinct: active warmup is ongoing, never a promised ready date. */
@@ -492,23 +500,6 @@ export async function claimPlanPoolMailboxes(
   return taken;
 }
 
-/**
- * The address this account's candidate emails go out from: its chosen sender once a run adopted
- * one, else the first mailbox assigned to it (from the pool or by the deployment owner).
- */
-export async function accountSendingAddress(
-  prisma: Pick<PrismaClient, "recruitingSendingMailbox" | "sendingMailboxAssignment">,
-  context: Pick<AdapterContext, "userId" | "spaceId">,
-) {
-  const confirmed = await defaultSendingMailbox(prisma, context);
-  if (confirmed) return confirmed;
-  const assigned = await prisma.sendingMailboxAssignment.findFirst({
-    where: { userId: context.userId },
-    orderBy: [{ createdAt: "asc" }, { email: "asc" }],
-    select: { email: true },
-  });
-  return assigned?.email ?? null;
-}
 
 /**
  * The mailboxes the deployment owner assigned to this account become its senders on the account's
