@@ -1,4 +1,5 @@
 import { RecruitingRoleToolInputSchema } from "@rakazo/contracts";
+import { validateRecruitingBrief } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { mergeRecruitingRoleUpdate } from "./recruiting.js";
 
@@ -246,5 +247,37 @@ describe("partial recruiting role update", () => {
     ]);
     // A kept fact keeps its saved source, though the requirement that carried it is gone.
     expect(merged.sourceRefs.map((ref) => ref.id)).toEqual(["jd", "go-source"]);
+  });
+  it("keeps a supplied brief citing a source the changed requirement no longer carries", () => {
+    // liveBS 12-21: making a JD requirement a must-have replaced its JD citation with the
+    // recruiter's words, and the new brief's fact still citing the JD line was refused.
+    const said = { ...criterion("go", "hard", "Go or Rust"), sourceRefs: [source("said", "Go")] };
+    const fact = (sourceRefIds: string[], remove: string[]) => ({
+      fields: [
+        { key: "skills_needed", state: "known", value: "Go", origin: "jd", consequential: true, sourceRefIds },
+      ],
+      searchFilters: [],
+      questions: [],
+      rules: [
+        { criterionId: "go", origin: "user_instruction", effect: "reject", sourceRefIds: ["said"] },
+        ...(remove.includes("kafka")
+          ? []
+          : [{ criterionId: "kafka", origin: "jd", effect: "flag", sourceRefIds: ["kafka-source"] }]),
+      ],
+    });
+    const update = (sourceRefIds: string[], remove: string[] = []) =>
+      mergeRecruitingRoleUpdate(current, {
+        operation: "update", roleId: "role", expectedRevision: 3, intent,
+        criteria: { upsert: [said], remove },
+        brief: fact(sourceRefIds, remove) as never,
+      });
+    const merged = update(["go-source"]);
+    expect(merged.sourceRefs.map((ref) => ref.id)).toEqual(["jd", "go-source"]);
+    expect(() => validateRecruitingBrief(merged.brief!, merged)).not.toThrow();
+    // Only what the supplied brief cites is kept; a removed requirement's citation stays gone.
+    expect(update(["jd"]).sourceRefs.map((ref) => ref.id)).toEqual(["jd"]);
+    const revived = update(["kafka-source"], ["kafka"]);
+    expect(revived.sourceRefs.map((ref) => ref.id)).toEqual(["jd"]);
+    expect(() => validateRecruitingBrief(revived.brief!, revived)).toThrow(/kafka-source/);
   });
 });

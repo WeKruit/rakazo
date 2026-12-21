@@ -372,6 +372,7 @@ describe("native human criterion editing", () => {
     await recruiting.editRecruitingCriteria(f.prisma, actor, f.input);
     const text = (f.humanMessages.get("human-confirmation")!.blocks as { text: string }[])[0]!.text;
     expect(text.split("\n").at(-1)).toBe(recruiting.REQUIREMENT_CHANGE_PEOPLE_FACT);
+    expect(text).toContain("Preferences alone never change grades or Best match order");
   });
   it("goes back to the previous requirements as a new version, recorded as the recruiter's", async () => {
     const f = criteriaFixture();

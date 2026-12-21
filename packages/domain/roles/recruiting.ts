@@ -1336,7 +1336,7 @@ async function carryOntoCurrent(
  * for that re-check). Facts only.
  */
 export const REQUIREMENT_CHANGE_PEOPLE_FACT =
-  "People already found for this role keep their grades and their findings for requirements that did not change until a recheck of them under the new requirements saves new ones; a new or reworded requirement has no finding for them until that recheck.";
+  "Existing grades and unchanged findings stay until a recheck replaces them. New or reworded requirements await a check. Preferences alone never change grades or Best match order.";
 
 /** Human-only edit of existing criteria; native authorship and the role CAS commit together. */
 export async function editRecruitingCriteria(
@@ -1774,17 +1774,20 @@ export function mergeRecruitingRoleUpdate(
       ? saved.brief
       : update.brief;
   // A kept fact, filter or answer keeps its saved source when the requirement that carried it
-  // was removed or changed.
+  // was removed or changed. A supplied brief keeps only what it cites from a requirement this
+  // update changed (liveBS 12-21: the must-have upgrade refused the new brief's JD citation).
+  const citing = kept ?? update.brief;
   const stillCited = new Set(
-    kept
+    citing
       ? [
-          ...kept.fields.flatMap((field) => field.sourceRefIds),
-          ...kept.searchFilters.flatMap((filter) => filter.sourceRefIds),
-          ...kept.questions.flatMap((question) => question.answeredBySourceRefId ?? []),
+          ...citing.fields.flatMap((field) => field.sourceRefIds),
+          ...citing.searchFilters.flatMap((filter) => filter.sourceRefIds),
+          ...citing.questions.flatMap((question) => question.answeredBySourceRefId ?? []),
         ]
       : [],
   );
   const carried = saved.criteria
+    .filter((item) => kept || !removed.has(item.id))
     .flatMap((item) => item.sourceRefs)
     .filter((ref, index, all) => all.findIndex((other) => other.id === ref.id) === index)
     .filter((ref) => stillCited.has(ref.id) && !held.has(ref.id));
