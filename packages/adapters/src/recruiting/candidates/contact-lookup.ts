@@ -541,7 +541,7 @@ async function readBulk(
         const response = await request(options, `${FULLENRICH}/${encodeURIComponent(id)}`, {
           headers,
         });
-        if (response.status === 429 || response.status >= 500)
+        if (response.status === 408 || response.status === 429 || response.status >= 500)
           return mark(people, "pending", `HTTP ${response.status}`, id);
         body = await json(response);
       } catch (error) {

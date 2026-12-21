@@ -732,10 +732,10 @@ it("stops the batch on a rate limit and retains the retry delay without replayin
   expect(result.summary.paid_lookups).toBe(0);
 });
 
-it("keeps a paid job across a transient status error and recovers by GET only", async () => {
+it.each([408, 503])("keeps a paid job across HTTP %i and recovers by GET only", async (status) => {
   const { fetch, calls } = provider({
     "https://app.fullenrich.com/api/v1/contact/enrich/bulk/": () =>
-      new Response("", { status: 503 }),
+      new Response("", { status }),
     "https://app.fullenrich.com/": () => ok({ enrichment_id: "paid" }),
   });
   const input = { people: people.slice(0, 1) };
