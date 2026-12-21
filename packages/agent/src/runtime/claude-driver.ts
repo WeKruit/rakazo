@@ -2060,8 +2060,10 @@ async function runClaudeQuery(
         // A background task that settles after the turn ended starts the SDK's own next turn with
         // its result (headless docs: a task notification can follow a result and start another
         // turn); that turn is a run of its own, so its answer reaches the recruiter like any other.
-        if (m.type === "system" && m.subtype === "task_notification" && !run && !closing)
-          await start({ id: randomUUID() });
+        if (m.type === "system" && m.subtype === "task_notification")
+          await admit(async () => {
+            if (!run && !closing) await start({ id: randomUUID() });
+          });
         if (m.type === "system" && m.subtype === "init") {
           turnStarted = true;
           getLogger().info("recruiting.sdk.ready", {

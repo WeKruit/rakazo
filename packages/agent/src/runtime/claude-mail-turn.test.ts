@@ -796,6 +796,32 @@ it("preserves a delegated template in the final final reply across separate resp
   expect(native.dispatch).not.toHaveBeenCalled();
 });
 
+it("keeps the recruiter's run when a background task finishes during admission", async () => {
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const run = {
+    async findUnique({ where }: { where: { id: string } }) {
+      if (where.id === "second") {
+        entered.resolve();
+        await resume.promise;
+      }
+      return null;
+    },
+  };
+  const rows = [human];
+  await worker(rows, async function* (_stop, next) {
+    const first = await next();
+    rows.push({ ...human, id: "second" });
+    yield success(first);
+    await entered.promise;
+    setImmediate(() => resume.resolve());
+    yield { type: "system", subtype: "task_notification", task_id: "background", status: "completed" };
+    yield success(await next());
+  }, new Map([["draftDb", { run }]]));
+  expect(native.opened.mock.calls.map(([id]) => id)).toEqual([human.id, "second"]);
+  expect(native.finish.mock.calls.map(([id]) => id)).toEqual([human.id, "second"]);
+});
+
 it("lets Kruit verify a journaled peer report before the SDK echoes its result", async () => {
   native.title = "kruit";
   const rows: { id: string }[] = [human];
