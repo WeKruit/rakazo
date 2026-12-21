@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
-import type { StandingChoices } from "@rakazo/contracts";
+import { roleDetailPath, type StandingChoices } from "@rakazo/contracts";
 import { Button, Textarea } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
@@ -165,7 +165,7 @@ function PreferencesByScope({
                 variant="ghost"
                 size="sm"
                 className="text-muted-foreground"
-                render={<Link to={`/app?view=roles&detail=${encodeURIComponent(roleId)}`} />}
+                render={<Link to={roleDetailPath(roleId)} />}
               >
                 <Trans>Open role</Trans>
               </Button>

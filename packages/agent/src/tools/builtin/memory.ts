@@ -1,4 +1,4 @@
-import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contracts";
+import { HistoryReadInputSchema, HistorySearchInputSchema, roleDetailPath } from "@rakazo/contracts";
 import { IsolationError, readHistory, searchHistory } from "@rakazo/db"
 import { recordUsage } from "@rakazo/domain/billing"
 import { unitVector } from "@rakazo/domain/conversations";
@@ -38,10 +38,7 @@ export function memoryTools(services: BuiltinServices): ToolDefinition[] {
             ...(thread.activeRecruitingRoleId && thread.groupId
               ? {
                   ...(services.deps.webOrigin ? {
-                    roleMemoryPage: new URL(
-                      `/app?view=roles&detail=${encodeURIComponent(thread.activeRecruitingRoleId)}`,
-                      services.deps.webOrigin,
-                    ).href,
+                    roleMemoryPage: new URL(roleDetailPath(thread.activeRecruitingRoleId), services.deps.webOrigin).href,
                   } : {}),
                   resolveDraftVersion: async (artifactId: string) => {
                     const { prisma, artifacts } = services.deps;

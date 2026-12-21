@@ -1,4 +1,4 @@
-import { MessageBlock, RecruitingCandidateSubsetResultSchema, type RoleReportReferences, roleChatPath } from "@rakazo/contracts";
+import { MessageBlock, RecruitingCandidateSubsetResultSchema, type RoleReportReferences, roleChatPath, roleDetailPath } from "@rakazo/contracts";
 import { BACKGROUND_RUN_TRIGGERS } from "@rakazo/core";
 import type { HistoryScope, PrismaClient } from "@rakazo/db";
 import { Prisma, historyVisibility } from "@rakazo/db";
@@ -29,6 +29,7 @@ export async function roleReportEvidence(
   const report = await readRoleReport(db, scope, roleId, scope);
   return {
     threadId: scope.threadId,
+    roleMemoryPage: roleDetailPath(roleId),
     sources,
     ...(report?.latestPublishedReport ? { latestPublishedReport: report.latestPublishedReport } : {}),
     ...(report?.latestSavedRoleDraft ? { latestSavedRoleDraft: report.latestSavedRoleDraft } : {}),

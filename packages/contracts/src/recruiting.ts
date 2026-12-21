@@ -1457,6 +1457,11 @@ export const RecruitingCandidateSchema = z.strictObject({
   lastDiscoveredAt: IsoDate.nullable(),
 });
 export type RecruitingCandidate = z.infer<typeof RecruitingCandidateSchema>;
+/** The role directory record contains the scoped Role memory section. */
+export function roleDetailPath(roleId: string) {
+  return `/app?view=roles&detail=${encodeURIComponent(roleId)}`;
+}
+
 /** Conversation permalink opened by a native role_link card. */
 export function roleChatPath(groupId: string, messageId?: string) {
   return `/app/g/${encodeURIComponent(groupId)}${messageId ? `?m=${encodeURIComponent(messageId)}` : ""}`;

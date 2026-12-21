@@ -246,6 +246,7 @@ it("relays the role's saved draft reference separately from send receipts and pr
   }]);
   const body = await role.sourceFor("kruit", "The search continues.");
   const evidence = JSON.parse(body.split("\n\n").at(-1)!);
+  expect(evidence.roleMemoryPage).toBe("/app?view=roles&detail=pl");
   expect(evidence.latestSavedRoleDraft).toEqual({
     messageId: "draft", roleId: "pl", roleRevisionId: "rev", savedAt: savedAt.toISOString(), stepCount: 1,
   });
