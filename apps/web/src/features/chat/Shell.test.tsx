@@ -3311,6 +3311,8 @@ it("uses the narrow role column without the desktop metadata gutter and preserve
   });
   const composer = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
   const message = container!.querySelector('[data-message-id="saved-role-reply"]')!;
+  const sidebar = container!.querySelector('[data-testid="bots-sidebar"]')!;
+  expect(sidebar.classList.contains("max-md:invisible")).toBe(true);
   const frame = message.querySelector('[data-testid="message-bubble-frame"]')!;
   const card = container!.querySelector('[data-message-id="pending-main"]');
   await view.openRoleChat();

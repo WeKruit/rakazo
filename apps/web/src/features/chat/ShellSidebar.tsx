@@ -160,8 +160,8 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
       data-collapsed={botsSidebarCollapsed ? "true" : "false"}
       inert={showToolActivity && botsSidebarCollapsed && !mobileSidebarOpen ? true : undefined}
       style={{ "--bots-sidebar-width": `${visibleSidebarWidth}px` } as CSSProperties}
-      className={`absolute inset-y-0 start-0 z-40 flex w-[calc(100%-48px)] max-w-[316px] shrink-0 flex-col border-e border-sidebar-border bg-sidebar transition-[transform,width,opacity] md:relative md:z-auto md:translate-x-0 ${
-        mobileSidebarOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full"
+      className={`absolute inset-y-0 start-0 z-40 flex w-[calc(100%-48px)] max-w-[316px] shrink-0 flex-col border-e border-sidebar-border bg-sidebar transition-[transform,width,opacity,visibility] md:relative md:z-auto md:translate-x-0 ${
+        mobileSidebarOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full max-md:invisible"
       } ${
         botsSidebarCollapsed
           ? showToolActivity
