@@ -8,14 +8,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import type {
-  AdapterContext,
-  AgentRunRequest,
-  AgentRuntimeEvent,
-  AgentThinking,
-  AgentToolExecutionResult,
-  ModelCallObserver,
-} from "@rakazo/adapter-kit";
+import type { AgentRunRequest, AgentThinking } from "@rakazo/adapter-kit";
 import { usableModelId } from "@rakazo/contracts";
 import { readsSkillFile } from "./agent-skills.js";
 import { shortenToolResultText } from "./context-selection.js";
@@ -23,8 +16,6 @@ import { DEFAULT_OPENROUTER_MODEL_ID } from "./deployment-model.js";
 import { PiRuntimeCredentialStore, toOAuthCredential } from "./pi-credentials.js";
 import { connectionIdArgument, credentialArgument } from "./secrets/bot-secrets.js";
 
-// Moved to the runner's tools folder (plan step 5); the old bridge in session-tools.ts and the
-// eval runtime keep reading them from here until the delete PR removes both.
 export {
   jsonField,
   jsonSchemaParameters,
@@ -50,14 +41,6 @@ import {
   type ToolOutputStore,
 } from "./pi-runtime-limits.js";
 import { VERBATIM_TOOL_RESULTS } from "./runtime-context.js";
-import type { FinishedShellCommand } from "./shell-command-stream.js";
-
-interface ToolCallBudget {
-  count: number;
-  exceeded: boolean;
-  limit: number;
-  inFlight: number;
-}
 // Built on first use, not at module load: entry points call loadRootEnv() after
 // their imports, and ESM hoists those imports, so module-level env reads here
 // would run before .env is loaded and miss the local provider entirely.
@@ -417,28 +400,6 @@ function isComputerScreenshotMessage(
   );
 }
 
-export function isAgentToolExecutionResult(result: unknown): result is AgentToolExecutionResult {
-  if (
-    !result ||
-    typeof result !== "object" ||
-    (result as { kind?: unknown }).kind !== "agent_tool_result" ||
-    !("content" in result)
-  ) {
-    return false;
-  }
-  const content = (result as { content?: unknown }).content;
-  return (
-    Array.isArray(content) &&
-    content.every(
-      (item) =>
-        item &&
-        typeof item === "object" &&
-        ((item as { type?: unknown }).type === "text" ||
-          (item as { type?: unknown }).type === "image"),
-    )
-  );
-}
-
 export function serializeToolResult(
   result: unknown,
   _strategy: AgentRunRequest["contextStrategy"],
@@ -479,37 +440,6 @@ export function serializeToolResult(
   }
 }
 
-/** The complete serialized result, before any context clipping. */
-export function toolResultJson(result: unknown): string {
-  try {
-    if (
-      result &&
-      typeof result === "object" &&
-      Object.hasOwn(result, "structuredContent") &&
-      "structuredContent" in result &&
-      "content" in result &&
-      Array.isArray(result.content) &&
-      result.content.length === 1
-    ) {
-      const part = result.content[0];
-      if (
-        part?.type === "text" &&
-        typeof part.text === "string" &&
-        Object.keys(part).length === 2 &&
-        Object.hasOwn(part, "type") &&
-        Object.hasOwn(part, "text") &&
-        part.text === JSON.stringify(result.structuredContent)
-      ) {
-        const { content: _duplicateContent, ...envelope } = result;
-        result = envelope;
-      }
-    }
-    return JSON.stringify(result) || "ok";
-  } catch {
-    return "ok";
-  }
-}
-
 export async function boundAgentToolResult<T>(
   result: AgentToolResult<T>,
   store?: ToolOutputStore,
@@ -519,90 +449,6 @@ export async function boundAgentToolResult<T>(
     ...result,
     content: await clipContentWithFullOutput(result.content, store),
   };
-}
-
-/** Executor-backed storage for clipped results; absent for runs without an artifact store. */
-/** Tools that already read durable stored data; re-saving their pages would only duplicate it. */
-const STORED_DATA_READ_TOOLS: ReadonlySet<string> = new Set([
-  "artifact_read",
-  "read_history",
-  "search_history",
-]);
-
-export function toolOutputStore(
-  host: ToolHost,
-  name: string,
-  executionId: string,
-): ToolOutputStore | undefined {
-  const store = host.request.storeToolOutput;
-  if (!store || STORED_DATA_READ_TOOLS.has(name)) return undefined;
-  return (text) => store({ name, executionId, text });
-}
-
-interface EventQueue {
-  push(event: AgentRuntimeEvent): void;
-  fail(error: Error): void;
-  close(): void;
-  iterate(): AsyncIterable<AgentRuntimeEvent>;
-}
-
-export interface ToolHost {
-  context?: Partial<AdapterContext>;
-  modelCallObserver?: ModelCallObserver;
-  queue: EventQueue;
-  request: AgentRunRequest;
-  activeModel: RuntimeModelTarget;
-  models: Models;
-  model: Model<Api>;
-  apiKey: string | undefined;
-  toolCallBudget: ToolCallBudget;
-  /** Fallback uniqueness when the model omits toolCallId. */
-  toolCallSeq: { value: number };
-  dispatchedToolCalls: Set<string>;
-  abortTurn(): void;
-  signal: AbortSignal;
-  pausePending: boolean;
-  /** The provider said the request exceeds its context: compact before the next request. */
-  forceCompaction?: string;
-  /** Shell commands that returned output and are still running. */
-  pendingShells: Array<Promise<FinishedShellCommand>>;
-}
-
-function maybeAbortToolCallBudget(host: ToolHost) {
-  if (host.toolCallBudget.exceeded && host.toolCallBudget.inFlight === 0) {
-    host.abortTurn();
-  }
-}
-
-export function beginToolCall(host: ToolHost): boolean {
-  const budget = host.toolCallBudget;
-  if (budget.limit <= 0) {
-    budget.count += 1;
-    return true;
-  }
-  if (budget.exceeded) {
-    maybeAbortToolCallBudget(host);
-    return false;
-  }
-  budget.count += 1;
-  if (budget.count <= budget.limit) {
-    budget.inFlight += 1;
-    return true;
-  }
-  if (!budget.exceeded) {
-    budget.exceeded = true;
-    host.queue.push({
-      type: "progress",
-      text: `Stopped: more than ${budget.limit} tool calls in one turn.`,
-    });
-  }
-  maybeAbortToolCallBudget(host);
-  return false;
-}
-
-export function endToolCall(host: ToolHost) {
-  host.toolCallBudget.inFlight = Math.max(0, host.toolCallBudget.inFlight - 1);
-  maybeAbortToolCallBudget(host);
 }
 
 export function modelForCompletion(model: Model<Api>, configuredMaxTokens?: number): Model<Api> {

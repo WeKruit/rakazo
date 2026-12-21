@@ -405,15 +405,6 @@ export interface AgentInputImage {
   data: Uint8Array;
 }
 
-export interface AgentSteeringMessage {
-  id: string;
-  messageId: string;
-  text: string;
-  /** Persisted history text before attachment paths are appended. */
-  historyText?: string;
-  images?: AgentInputImage[];
-}
-
 /** Adapter-supplied cache policy metadata; absent fields mean unknown. */
 export type CacheCapabilities = ConnectionCacheCapabilities;
 
