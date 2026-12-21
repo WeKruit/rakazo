@@ -387,9 +387,12 @@ it("binds the role receipt to the original in the receiving conversation only", 
   };
   await recordSupervisorInput(tx as unknown as Prisma.TransactionClient, "kruit-session", {
     uuid: "prompt",
+    type: "user",
+    promptId: "hook-prompt",
     origin: { kind: "peer", name: "role-A", verifiedPeerPid: 4, verifiedLocal: true, msg_id: "msg-b", body: "Done" },
   }, async () => ({ title: "role-A", threadId: "role-thread", nativeSessionId: "native" }));
   expect(query.mock.calls.at(-1)).toContain("recruiter-input");
+  expect(JSON.stringify(query.mock.calls.at(-1))).toContain("hook-prompt");
   expect(tx.message.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({
     id: "recruiter-input", thread: { conversationSessions: { some: { id: "kruit-session" } } },
   }) }));

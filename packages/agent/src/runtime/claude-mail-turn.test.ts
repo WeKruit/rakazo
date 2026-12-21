@@ -793,6 +793,35 @@ it("preserves a delegated template in the final final reply across separate resp
   expect(native.dispatch).not.toHaveBeenCalled();
 });
 
+it("lets Kruit verify a journaled peer report before the SDK echoes its result", async () => {
+  native.title = "kruit";
+  const rows: { id: string }[] = [human];
+  await worker(rows, async function* (_stop, next) {
+    yield success(await next());
+    const peer = { id: "role-receipt", sender: "role-a", prompt: "entry", promptId: "hook" };
+    const report = {
+      id: "peer-input", kind: "followUp", trigger: "bot_message",
+      payload: { internal: true, text: "Results are ready.", nativePeer: peer },
+    };
+    rows.push(report);
+    const before = native.query.mock.lastCall![0].options.hooks.PreToolUse[0].hooks[0];
+    const active = vi.mocked(createClaudeToolServer).mock.lastCall![3];
+    const call = (prompt_id: string | undefined, session_id = "native") => before({
+      hook_event_name: "PreToolUse", session_id, prompt_id,
+      tool_name: "mcp__recruiting__recruiting_candidates", tool_use_id: "read",
+    });
+    await call("entry");
+    await call(undefined);
+    await call("hook", "another-session");
+    await expect(active()).rejects.toThrow("no authenticated conversation");
+    await Promise.all([call("hook"), call("hook")]);
+    expect((await active()).id).toBe("entry");
+    yield { ...success("entry"), origin: { kind: "peer", msg_id: peer.id } };
+  });
+  expect(native.finish.mock.calls.map(([id]) => id)).toEqual([human.id, "entry"]);
+  expect(native.delivered.mock.calls.map((call) => call[2])).toEqual([human.id, "peer-input"]);
+});
+
 // The CLI journals a peer folded into an active Kruit turn as a queued command and echoes no
 // live user frame. Only the answer whose own parent chain holds that receipt can settle it.
 it.each([

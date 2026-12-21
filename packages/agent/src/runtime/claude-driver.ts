@@ -1076,6 +1076,25 @@ async function runClaudeQuery(
       if (deferred.interruptedBeforeDeferral)
         await submitCardOutcome(first, deferred.id, answer);
     }
+    // Native peer deliveries can reach the verified journal without an SDK user echo.
+    // A hook needs that same turn before the result, even for parallel reads.
+    const journaledPeer = async (field: "promptId" | "id", value: string) => {
+      if (endpoint.title !== "kruit" || (run && field === "promptId")) return;
+      if (admittingPeer) await admittingPeer;
+      if ([...submitted.values()].some((i) => i.payload.nativePeer?.[field] === value)) return;
+      admittingPeer = (async () => {
+        const input = (await pending()).find((i) => i.payload.nativePeer?.[field] === value);
+        if (!input?.payload.nativePeer || closing) return;
+        const { prompt } = input.payload.nativePeer;
+        submitted.set(prompt, input);
+        if (!run) await start({ id: prompt, input });
+      })();
+      try {
+        await admittingPeer;
+      } finally {
+        admittingPeer = undefined;
+      }
+    };
     const effective = async (): Promise<ClaudeToolRun> => {
       // SDK hooks execute concurrently with user/peer stream consumption. A published
       // in-memory turn is not writable until its scoped run transaction commits.
@@ -1728,6 +1747,8 @@ async function runClaudeQuery(
                 async (...args) => {
                   const [event] = args;
                   if (event.hook_event_name !== "PreToolUse") return {};
+                  if (!event.agent_id && event.session_id === endpoint.nativeSessionId && event.prompt_id)
+                    await journaledPeer("promptId", event.prompt_id);
                   // The SDK evaluates matching hooks concurrently. Check the queued human
                   // message before a recruiting tool can publish a card or prepare an effect.
                   if (
@@ -2055,6 +2076,7 @@ async function runClaudeQuery(
         if (m.type === "system" && ["mirror_error", "session_writes_lost"].includes(m.subtype))
           throw new Error("The recruiting session transcript could not be persisted.");
         if (m.type === "user" && m.origin?.kind === "peer" && !m.parent_tool_use_id && m.uuid) {
+          await admittingPeer;
           previewPrompt = undefined;
           await discardPreview();
           const origin = m.origin;
@@ -2168,16 +2190,7 @@ async function runClaudeQuery(
         // Only the exact, verified receipt in this session can own that result.
         const originId =
           m.origin?.kind === "peer" && "msg_id" in m.origin ? m.origin.msg_id : undefined;
-        if (originId && endpoint.title === "kruit" &&
-            ![...submitted.values()].some((i) => i.payload.nativePeer?.id === originId)) {
-          const input = (await pendingSessionInputs(db, key.sessionId)).find((i) =>
-            (i.payload as Input["payload"]).nativePeer?.id === originId) as Input | undefined;
-          if (input?.payload.nativePeer) {
-            const prompt = input.payload.nativePeer.prompt;
-            submitted.set(prompt, input);
-            if (!run) await start({ id: prompt, input });
-          }
-        }
+        if (typeof originId === "string" && originId) await journaledPeer("id", originId);
         if (!run) continue;
         const postedLive = lastAnswer && shownLive.has(lastAnswer.uuid) ? lastAnswer.uuid : undefined;
         shownLive.clear();

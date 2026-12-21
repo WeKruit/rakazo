@@ -3,7 +3,7 @@ import { originalRecruiterMessageId, type Prisma, type PrismaClient } from "@rak
 import { submitSessionInput } from "@rakazo/domain/conversations";
 import { type PeerReturn, sourceCallForReceipt } from "./claude-peer-return.js";
 
-export type NativePeerReceipt = { id: string; sender: string; prompt: string };
+export type NativePeerReceipt = { id: string; sender: string; prompt: string; promptId?: string };
 export const peerBodyHash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 type Origin = {
@@ -16,6 +16,8 @@ type Origin = {
 };
 
 type Frame = {
+  type?: string;
+  promptId?: unknown;
   uuid?: string;
   origin?: Origin;
   attachment?: { type?: string; source_uuid?: string; origin?: Origin };
@@ -138,7 +140,12 @@ export async function recordSupervisorInput(
     payload: {
       internal: true,
       text: origin.body,
-      nativePeer: { id: origin.msg_id, sender: peer.title, prompt, ...binding },
+      nativePeer: {
+        id: origin.msg_id, sender: peer.title, prompt, ...binding,
+        // The SDK hook identifies the prompt, not the entry UUID. A queued attachment
+        // shares its parent turn and cannot start an independent run.
+        ...(frame.type === "user" && typeof frame.promptId === "string" ? { promptId: frame.promptId } : {}),
+      },
     },
   });
   return tx.sessionInput.findUniqueOrThrow({ where: { id: inputId } });
