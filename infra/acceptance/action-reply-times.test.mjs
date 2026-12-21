@@ -215,6 +215,7 @@ test("liveDX: a retry that fails before any reply belongs only to its own messag
   const messages = [
     { role: "user", seq: 4, id: "original", createdAt: at(-20) },
     { role: "user", seq: 5, id: "retry", createdAt: at(0) },
+    { role: "user", seq: 6, id: "empty", createdAt: at(0) },
   ];
   const rpc = async (route) => {
     if (route === "threads/head") return { cursor: 20 };
@@ -222,9 +223,10 @@ test("liveDX: a retry that fails before any reply belongs only to its own messag
     return { messages };
   };
   rpc.stream = async function* (_, { groupId }, signal) {
-    for (const [id, sourceMessageId] of [["retry", "retry"], ["old", "original"]]) {
+    for (const [id, sourceMessageId] of [["retry", "retry"], ["old", "original"], ["empty", "empty"]]) {
       const runId = groupId + "-" + id;
       yield { type: "run.started", runId, createdAt: at(1), payload: { trigger: "user", sourceMessageId } };
+      if (id !== "empty") yield { type: "agent.tool.called", runId, createdAt: at(id === "retry" ? 1.25 : 1.1) };
       yield { type: "run.failed", runId, createdAt: at(2), payload: { error: "Stopped" } };
     }
     await new Promise((resolve) => signal.addEventListener("abort", resolve));
@@ -234,8 +236,12 @@ test("liveDX: a retry that fails before any reply belongs only to its own messag
     await new Promise(setImmediate);
     const retry = [{ groupId: "role", seq: 5 }];
     const failed = [{ runId: "role-retry", seconds: 2, error: "Stopped" }];
+    assert.deepEqual(await actionReplyTimes(rpc, since, [{ groupId: "role", seq: 6 }]), {
+      firstSeconds: null, firstTextSeconds: null, doneSeconds: null,
+      runFailures: [{ runId: "role-empty", seconds: 2, error: "Stopped" }],
+    });
     assert.deepEqual(await actionReplyTimes(rpc, since, retry), {
-      firstSeconds: null, firstTextSeconds: null, doneSeconds: null, runFailures: failed,
+      firstSeconds: null, firstTextSeconds: null, doneSeconds: null, firstStepSeconds: 1.25, runFailures: failed,
     });
     const reply = (s, runId) => ({
       role: "bot", createdAt: at(s), requestMessageIds: ["retry"], runId,
@@ -243,7 +249,7 @@ test("liveDX: a retry that fails before any reply belongs only to its own messag
     });
     messages.push(reply(1.5, "role-retry"), reply(4, "next"));
     assert.deepEqual(await actionReplyTimes(rpc, since, retry), {
-      firstSeconds: 1.5, firstTextSeconds: 1.5, doneSeconds: 4, runFailures: failed,
+      firstSeconds: 1.5, firstTextSeconds: 1.5, doneSeconds: 4, firstStepSeconds: 1.25, runFailures: failed,
     });
   } finally {
     unfollowAll(rpc);

@@ -420,16 +420,16 @@ export async function actionReplyTimes(rpc, since, action) {
   // working before the action (a steer mid-run) is showing earlier work, so only its words count.
   const runs = live.get(rpc)?.runs;
   const runIds = new Set(linked.map((m) => m.runId).filter(Boolean));
+  // A run can fail before writing any message. Only its own chat and exact input identify it.
+  for (const [id, run] of runs ?? []) {
+    if (!run.sourceMessageId || !run.failedAt || !(run.startedAt >= since)) continue;
+    if (action.some((ref) => ref.groupId === run.groupId && ref.messageId === run.sourceMessageId))
+      runIds.add(id);
+  }
   const started = [...runIds].map((runId) => runs?.get(runId)).filter((run) => run?.startedAt >= since);
   // A failed run's progress line did not answer the action: it stays reviewable as
   // firstStepSeconds but does not make the first usable reply earlier (liveCL step 5).
   const steps = started.filter((run) => !run.failedAt).map((run) => run.firstStepAt);
-  // A run can fail before writing any message. Only its own chat and exact input identify it.
-  for (const [id, run] of runs ?? []) {
-    if (!run.sourceMessageId || !run.failedAt || run.startedAt < since) continue;
-    if (action.some((ref) => ref.groupId === run.groupId && ref.messageId === run.sourceMessageId))
-      runIds.add(id);
-  }
   const runFailures = [...runIds]
     .map((runId) => ({ runId, run: runs?.get(runId) }))
     .filter(({ run }) => run?.failedAt >= since)
