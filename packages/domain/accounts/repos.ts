@@ -1,6 +1,6 @@
 import type { Actor, Bot, BotSection, MessageBlock, SpaceBot } from "@rakazo/contracts";
 import { BOT_COLORS, disabledBuiltinToolSet } from "@rakazo/contracts";
-import { BACKGROUND_RUN_TRIGGERS, isBackgroundRunTrigger, userVisibleMessages } from "@rakazo/core";
+import { BACKGROUND_RUN_TRIGGERS, isBackgroundRunTrigger, recruitingLinkedinCompanyUrl, userVisibleMessages } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import type { ComputerMode } from "@rakazo/db";
 import { ensureComputerRecord, parseComputerMode } from "@rakazo/db";
@@ -211,11 +211,23 @@ export async function createBotInTransaction(
   });
 }
 
+/** A web address without scheme, "www." or trailing slash, so one company's links compare equal. */
+export function siteKey(url: string | null) {
+  if (!url) return null;
+  return url
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .replace(/[?#].*$/, "")
+    .replace(/\/+$/, "");
+}
+
 /** Share one scoped filing path between manual moves and atomic role creation. */
 export async function createBotSectionInTransaction(
   tx: Prisma.TransactionClient,
   actor: Pick<Actor, "spaceId" | "userId">,
-  input: { botId?: string; groupId?: string; name: string },
+  input: { botId?: string; groupId?: string; name: string; opening?: { clientUrl?: string } },
 ) {
   const target = input.botId
     ? await tx.bot.findFirst({
@@ -241,19 +253,31 @@ export async function createBotSectionInTransaction(
   const owner = { spaceId: actor.spaceId, userId: actor.userId };
   const matches = await tx.botSection.findMany({
     where: { ...owner, name: { equals: input.name, mode: "insensitive" } },
-    select: { name: true },
-    take: 2,
+    select: {
+      name: true,
+      recruitingClientCompany: input.opening?.clientUrl
+        ? { select: { spaceId: true, userId: true, website: true, linkedinUrl: true } }
+        : false,
+    },
   });
-  // Older accounts can have multiple clients differing only in case.
-  // An exact name is safe; any other spelling needs a manual selection.
-  if (matches.length > 1) {
-    const exact = await tx.botSection.findUnique({
-      where: { spaceId_userId_name: { ...owner, name: input.name } },
-      select: { id: true },
-    });
-    if (!exact) throw new BotSectionNameConflictError();
+  let name = matches[0]?.name ?? input.name;
+  if (input.opening && matches.length) {
+    // Spelling alone cannot disambiguate an automatic filing.
+    const { clientUrl } = input.opening;
+    if (clientUrl) {
+      const key = siteKey(recruitingLinkedinCompanyUrl(clientUrl) ?? clientUrl);
+      const identified = matches.filter(({ recruitingClientCompany: company }) =>
+        company && company.spaceId === owner.spaceId && company.userId === owner.userId &&
+        (siteKey(company.website) === key || siteKey(recruitingLinkedinCompanyUrl(company.linkedinUrl)) === key),
+      );
+      if (identified.length !== 1) throw new BotSectionNameConflictError();
+      name = identified[0]!.name;
+    } else if (matches.length > 1) throw new BotSectionNameConflictError();
+  } else if (matches.length > 1) {
+    // Manual moves can select the exact spelling of a legacy client.
+    if (!matches.some(match => match.name === input.name)) throw new BotSectionNameConflictError();
+    name = input.name;
   }
-  const name = matches.length === 1 ? matches[0]!.name : input.name;
   const aggregate = await tx.botSection.aggregate({
     where: { spaceId: actor.spaceId, userId: actor.userId },
     _max: { position: true },

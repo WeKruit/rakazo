@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { createDb, createThreadMessage, createThreadMessageInTransaction } from "@rakazo/db"
 import { answerRunInput, provisionMessagingIdentity, submitConversationInput } from "@rakazo/domain/conversations";
+import { readRecruitingClientCompany, recruitingRoleClientSection } from "@rakazo/domain/crm";
 import { expect, it } from "vitest";
 import { earlierRoleMaterial } from "@rakazo/agent/runtime/claude-role-opening";
 import { roleArtifactAccess } from "../../artifact-read.js";
@@ -165,6 +166,63 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       expect((await fromLink(original.id)).roleId).toBe((await fromLink()).roleId);
       expect((await fromEarlier(consumed.id)).roleId).not.toBe(old.roleId);
       expect((await fromEarlier(original.id)).roleId).toBe(old.roleId);
+
+      // The recruiter's company link distinguishes clients even when their names differ only by case.
+      const client = (name: string, website: string, linkedinUrl?: string) =>
+        p.botSection.create({
+          data: {
+            ...actor, name,
+            recruitingClientCompany: { create: { ...actor, website, linkedinUrl } },
+          },
+        });
+      const first = await client("Cedar", "https://first.example");
+      const second = await client("CEDAR", "https://second.example", "https://www.linkedin.com/company/second");
+      const companyRequest = await createThreadMessage(p, {
+        threadId: id, role: "user",
+        blocks: [{ kind: "text", text: "Open a designer role at Cedar https://www.second.example/" }],
+      });
+      const fileClient = (askedMessageId: string, clientUrl?: string, materialRef?: string) => openRoleGroup(p, {
+        ...actor, threadId: id, title: "Designer", client: "Cedar", askedMessageId, clientUrl, materialRef,
+        botIds: [`${id}-main`, `${id}-reviewer`],
+      });
+      const designer = await fileClient(companyRequest.id, "https://www.second.example/");
+      const owner = { ...actor, email: "", isDeploymentOwner: false };
+      const section = await recruitingRoleClientSection(p, owner, {
+        threadId: designer.group.thread!.id, roleId: designer.roleId!,
+      });
+      expect((await readRecruitingClientCompany(p, owner, section!)).website).toBe("https://second.example");
+      await p.chatGroup.update({ where: { id: designer.group.id }, data: { sectionId: first.id } });
+      expect((await fileClient(companyRequest.id)).group.sectionId).toBe(first.id);
+
+      const page = "https://uk.linkedin.com/company/second/home/";
+      const both = await createThreadMessage(p, {
+        threadId: id, role: "user",
+        blocks: [{ kind: "text", text: `Cedar https://first.example and ${page}` }],
+      });
+      expect((await fileClient(both.id)).group.sectionId).toBeNull();
+      expect((await fileClient(both.id, page, "https://first.example")).group.sectionId).toBe(second.id);
+      const unknown = await createThreadMessage(p, {
+        threadId: id, role: "user",
+        blocks: [{ kind: "text", text: "Cedar https://third.example" }],
+      });
+      expect((await fileClient(unknown.id, "https://third.example")).group.sectionId).toBeNull();
+      const noLink = await createThreadMessage(p, {
+        threadId: id, role: "user", blocks: [{ kind: "text", text: "Designer at Cedar" }],
+      });
+      expect((await fileClient(noLink.id)).group.sectionId).toBeNull();
+      const reference = await createThreadMessage(p, {
+        threadId: id, role: "user", blocks: [{ kind: "text", text: "Cedar, reference https://first.example" }],
+      });
+      expect((await fileClient(reference.id, undefined, "https://first.example")).group.sectionId).toBeNull();
+      const before = await p.chatGroup.count({ where: actor });
+      await expect(fileClient(reference.id, "https://second.example")).rejects.toThrow("clientUrl");
+      expect(await p.chatGroup.count({ where: actor })).toBe(before);
+      await p.botSection.update({ where: { id: second.id }, data: { name: "Other" } });
+      const job = await createThreadMessage(p, {
+        threadId: id, role: "user", blocks: [{ kind: "text", text: "Cedar https://jobs.example/2 https://linkedin.com/in/person" }],
+      });
+      expect((await fileClient(job.id, undefined, "https://jobs.example/2")).group.sectionId).toBe(first.id);
+      expect((await fileClient(unknown.id, "https://third.example", "https://third.example")).group.sectionId).toBeNull();
     } finally {
       await p.recruitingRole.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
       await p.chatGroup.deleteMany({ where: { spaceId: id } }).catch(() => undefined);

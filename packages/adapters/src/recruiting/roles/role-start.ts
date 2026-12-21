@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { extractLinksFromText, standingClientRequirement } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { createThreadMessageInTransaction, nativeRecruiterDeliveryKey, roleSourceNonce, withTransactionRetry } from "@rakazo/db"
+import { BotSectionNameConflictError, createThreadMessageInTransaction, nativeRecruiterDeliveryKey, roleSourceNonce, withTransactionRetry } from "@rakazo/db"
 import { type ConversationSessionKey, appendEventInTransaction, createGroupInTransaction, lockSpaceForContentCreation } from "@rakazo/domain/conversations"
 import { createBotSectionInTransaction } from "@rakazo/domain/accounts"
 import { recordOpeningRequest } from "@rakazo/domain/search";
@@ -11,7 +11,7 @@ import { recruitingGlobalGroupId, editRecruitingRequirements, openRecruitingRole
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "../../executor.js";
 
-export type RoleSource = { messageId: string; materialMessageId?: string; materialRef?: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean };
+export type RoleSource = { messageId: string; clientUrl?: string; materialMessageId?: string; materialRef?: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean };
 
 /** The parts of a recruiter's own message that a new role conversation starts from. */
 function recruiterBlocks(message: {
@@ -156,6 +156,7 @@ export async function openRoleGroup(
     threadId: string;
     title: string;
     client?: string;
+    clientUrl?: string;
     askedMessageId: string;
     /** The recruiter's input the caller has actually consumed. */
     decisionMessageId?: string;
@@ -174,6 +175,15 @@ export async function openRoleGroup(
       const asked = messages.find(m => m.id === input.askedMessageId);
       if (!asked || messages[0]?.id !== messageId || input.materialMessageId === messageId)
         throw new Error("The request that opened this role is no longer in this conversation.");
+      const { clientUrl } = input;
+      if (clientUrl !== undefined) {
+        const url = URL.parse(clientUrl);
+        if (!input.client || !url || !["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+            !messages.some(({ blocks }) => blocks.some(block =>
+              block.kind === "text" && extractLinksFromText(block.text).includes(clientUrl),
+            )))
+          throw new Error("clientUrl must be an exact recruiter-supplied URL for the named client in this request.");
+      }
       // A bound brief survives a revised title. Without one, a single request can still name several roles.
       const material = input.materialRef === undefined ? undefined : bindMaterial(messages, input.materialRef);
       const prior = input.materialMessageId === asked.id ? undefined : input.materialMessageId;
@@ -230,7 +240,14 @@ export async function openRoleGroup(
             select: { id: true, name: true },
           })
         : input.client && !group.thread?.activeRecruitingRoleId
-          ? await createBotSectionInTransaction(tx, actor, { groupId: group.id, name: input.client })
+          ? await createBotSectionInTransaction(tx, actor, {
+              groupId: group.id,
+              name: input.client,
+              opening: { clientUrl },
+            }).catch(error => {
+              if (error instanceof BotSectionNameConflictError) return null;
+              throw error;
+            })
           : null;
       return {
         roleKey,
@@ -478,6 +495,7 @@ export async function openRoleAssignment(
     threadId,
     title: label,
     client,
+    clientUrl: source.clientUrl,
     askedMessageId: source.originalRequestId ?? source.messageId,
     decisionMessageId: source.messageId,
     materialMessageId: source.materialMessageId,

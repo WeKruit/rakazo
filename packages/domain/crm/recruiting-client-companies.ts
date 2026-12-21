@@ -3,21 +3,9 @@ import { EditRecruitingClientCompanyInput, RecruitingClientCompanySchema } from 
 import { recruitingLinkedinCompanyUrl } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
-import { createBotSectionInTransaction } from "../accounts/repos.js";
+import { createBotSectionInTransaction, siteKey } from "../accounts/repos.js";
 
 type Db = Pick<PrismaClient, "botSection" | "recruitingClientCompany" | "recruitingCompany">;
-
-/** A web address without scheme, "www." or trailing slash, so one company's links compare equal. */
-function siteKey(url: string | null) {
-  if (!url) return null;
-  return url
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/^www\./, "")
-    .replace(/[?#].*$/, "")
-    .replace(/\/+$/, "");
-}
 
 /** The shared company record with the same LinkedIn page or website as the account's context. */
 async function knownCompany(

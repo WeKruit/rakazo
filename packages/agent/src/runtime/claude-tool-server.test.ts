@@ -379,7 +379,7 @@ describe("product tools on the Claude SDK", () => {
 
   it("authorizes one strict new_role call per Kruit tool use and binds the exact material", async () => {
     const name = "new_role";
-    const args = { title: "Engineer", client: null, peopleWanted: 10, materialRef: "JD A.pdf" };
+    const args = { title: "Engineer", client: "Cedar", clientUrl: "https://cedar.example", peopleWanted: 10, materialRef: "JD A.pdf" };
     const input = (tool_input: object) => ({ tool_name: "mcp__recruiting__new_role", tool_input });
     for (const owner of ["role-test", "kruit"]) {
       const f = await fixture(undefined, undefined, owner);
@@ -391,14 +391,14 @@ describe("product tools on the Claude SDK", () => {
           continue;
         }
         expect(tools).toHaveLength(1);
-        for (const extra of [{ materialRef: " " }, { materialRef: 1 }, { messageId: "forged" }, { recruiterMessageId: "other" }])
+        for (const extra of [{ clientUrl: "bad" }, { materialRef: " " }, { materialRef: 1 }, { messageId: "forged" }, { recruiterMessageId: "other" }])
           expect(await f.before("bad", input({ ...args, ...extra }))).toMatchObject({ permissionDecision: "deny" });
         expect(tools[0]!.inputSchema).toMatchObject({ additionalProperties: false, properties: { materialRef: { type: "string" } } });
         expect(await f.before("open", input(args))).toMatchObject({ permissionDecision: "allow" });
         const call = { name, arguments: args, _meta: { "claudecode/toolUseId": "open" } };
         await f.client.callTool(call);
-        expect(f.openRole).toHaveBeenCalledWith("Engineer", { messageId: "human", materialRef: "JD A.pdf" }, f.run.showRole, undefined, { peopleWanted: 10 });
-        expect(f.bindSource).toHaveBeenCalledWith("run", "role-new", { messageId: "human", materialRef: "artifact-a" }, true, "delivery-1");
+        expect(f.openRole).toHaveBeenCalledWith("Engineer", { messageId: "human", materialRef: "JD A.pdf", clientUrl: args.clientUrl }, f.run.showRole, "Cedar", { peopleWanted: 10 });
+        expect(f.bindSource).toHaveBeenCalledWith("run", "role-new", { messageId: "human", materialRef: "artifact-a", clientUrl: args.clientUrl }, true, "delivery-1");
         await expect(f.client.callTool(call)).rejects.toThrow("no matching permitted call");
         expect(f.openRole).toHaveBeenCalledTimes(1);
       } finally {

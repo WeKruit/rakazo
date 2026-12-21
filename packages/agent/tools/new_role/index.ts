@@ -9,6 +9,7 @@ const input = z.strictObject({
   originalTermsUnchanged: z.boolean().describe("Only when the recruiter's message answers your question about opening this role from their earlier brief: true when the answer keeps the brief's spending instructions unchanged, false when it changes, withdraws or leaves them unclear. Omit for a self-contained request.").optional(),
   title: nonblank.describe("Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document."),
   client: z.string().trim().min(1).max(60).nullable().describe("The hiring company named by the recruiter or brief, used to file the role under its client. Use null if unknown or ambiguous."),
+  clientUrl: z.httpUrl().describe("Exact website or LinkedIn company page the recruiter supplied for this hiring client. Omit when absent or uncertain. Job links and reference employers do not identify the client.").optional(),
   recruiterMessageId: nonblank.describe("The recruiter message requesting this role when multiple requests are active.").optional(),
   peopleWanted: z.int().min(1).max(RECRUITING_SEARCH_TARGET_MAX).describe("How many people the recruiter asked to find for this role: their number, or 10 when they named none. Opening the role starts that search."),
   notYetQuote: nonblank.describe("Only when the recruiter said not to search yet: their exact words saying so, copied from their message. Opening or saving a role's requirements is not that.").optional(),
@@ -48,6 +49,7 @@ export const newRole = {
     const request = {
       ...material,
       ...(brief ? { originalRequestId: brief, confirmedOriginalTerms: args.originalTermsUnchanged } : {}),
+      ...(args.clientUrl !== undefined ? { clientUrl: args.clientUrl } : {}),
       ...(args.materialRef !== undefined ? { materialRef: args.materialRef } : {}),
     };
     run.signal.throwIfAborted();

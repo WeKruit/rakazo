@@ -84,7 +84,7 @@ describe("openRoleGroup", () => {
     expect(createBotSectionInTransaction).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({ userId: "u", spaceId: "s" }),
-      { groupId: "group", name: "cedar" },
+      { groupId: "group", name: "cedar", opening: { clientUrl: undefined } },
     );
     expect(result.client).toBe("Cedar");
   });
