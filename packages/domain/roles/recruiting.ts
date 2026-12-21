@@ -1803,6 +1803,12 @@ export function mergeRecruitingRoleUpdate(
   if (merged.operation !== "revise") throw new IsolationError();
   return merged;
 }
+/** Same owner boundary for opening a role and reading its workspace in requireRole. */
+export const RECRUITING_ROLE_ACCESS = {
+  scope: "recruiter_account",
+  visibility: "The WeKruit role belongs to this recruiter's account in this workspace. There is no separate privacy setting.",
+} as const;
+
 export type RecruitingRoleToolResult = {
   status: "current" | "saved" | "needs_clarification";
   workspace: RoleSnapshot | null;

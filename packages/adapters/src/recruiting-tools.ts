@@ -25,7 +25,7 @@ import { matchRoleCandidateIdentities, parseCsv } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db"
 import type { ExaAssessmentEvidence } from "@rakazo/domain/search"
-import type { RecruitingRoleMutationContext, RecruitingRoleToolResult } from "@rakazo/domain/roles";
+import { RECRUITING_ROLE_ACCESS, type RecruitingRoleMutationContext, type RecruitingRoleToolResult } from "@rakazo/domain/roles";
 import { IsolationError, listRoleCampaigns, roleCampaignLeadAddresses, scoped, withTransactionRetry } from "@rakazo/db"
 import { confirmedSendRecipients } from "@rakazo/domain/mail"
 import { countRolePeople, executeRecruitingRoleMutation, getRecruitingWorkspace, listRecruitingCandidates, readRolePeople, recruitingCsvImportReceipt, recruitingPeopleSearchReceipt, saveRecruitingCandidateCsvImport, saveRecruitingCandidatePeopleSearch } from "@rakazo/domain/roles"
@@ -280,7 +280,7 @@ export async function executeRecruitingRoleTool(
   /** Still passed by executor.ts, which this change does not touch; role saves read no files. */
   _material?: unknown,
 ): Promise<
-  RecruitingRoleToolResult & {
+  RecruitingRoleToolResult & Partial<typeof RECRUITING_ROLE_ACCESS> & {
     progress?: Awaited<ReturnType<typeof roleRequestProgress>>;
     needingRecheck?: string[];
     countedLacking?: Record<string, number>;
@@ -348,7 +348,11 @@ export async function executeRecruitingRoleTool(
   const client = section
     ? await readRecruitingClientCompany(prisma, actor, section).catch(() => undefined)
     : undefined;
-  return { status: "current", workspace, source: null, changed: false, ...(client ? { client } : {}) };
+  return {
+    status: "current", workspace, source: null, changed: false,
+    ...(workspace ? RECRUITING_ROLE_ACCESS : {}),
+    ...(client ? { client } : {}),
+  };
 }
 
 /** recruiting_role client: the role agent's change to its own role's client company context. */

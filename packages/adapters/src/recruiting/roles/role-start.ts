@@ -7,7 +7,7 @@ import { BotSectionNameConflictError, createThreadMessageInTransaction, nativeRe
 import { type ConversationSessionKey, appendEventInTransaction, createGroupInTransaction, lockSpaceForContentCreation } from "@rakazo/domain/conversations"
 import { createBotSectionInTransaction } from "@rakazo/domain/accounts"
 import { recordOpeningRequest } from "@rakazo/domain/search";
-import { recruitingGlobalGroupId, editRecruitingRequirements, openRecruitingRoleInTransaction } from "@rakazo/domain/roles";
+import { RECRUITING_ROLE_ACCESS, recruitingGlobalGroupId, editRecruitingRequirements, openRecruitingRoleInTransaction } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "../../executor.js";
 
@@ -542,7 +542,7 @@ export async function openRoleAssignment(
     revision: saved.revision,
     requirements: saved.currentRevision.criteria,
     // The read above is bound to this recruiter and space. Preserve an empty result on the wire.
-    scope: "recruiter_account" as const,
+    ...RECRUITING_ROLE_ACCESS,
     search: saved.searchRequests[0] ?? null,
     groupId: opened.group.id,
     threadId: targetId,

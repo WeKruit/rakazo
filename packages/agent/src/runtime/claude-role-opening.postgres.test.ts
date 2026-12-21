@@ -297,7 +297,11 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       });
       const manual = await peer.openRole("Designer", { messageId: note.id }, undefined, undefined,
         { peopleWanted: 10, notYetQuote: "don't start a search" });
-      expect(JSON.parse(JSON.stringify(manual))).toMatchObject({ scope: "recruiter_account", search: null });
+      expect(JSON.parse(JSON.stringify(manual))).toMatchObject({
+        scope: "recruiter_account",
+        visibility: expect.stringContaining("no separate privacy setting"),
+        search: null,
+      });
       expect(await p.recruitingSearchRequest.count({ where: { roleId: manual.roleId } })).toBe(0);
     } finally {
       await rm(dataDir, { recursive: true, force: true });

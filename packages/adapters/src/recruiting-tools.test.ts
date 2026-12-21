@@ -234,6 +234,8 @@ describe("native recruiting_role", () => {
       ),
     ).toEqual({
       status: "current",
+      scope: "recruiter_account",
+      visibility: expect.stringContaining("no separate privacy setting"),
       workspace,
       source: null,
       changed: false,
@@ -247,6 +249,8 @@ describe("native recruiting_role", () => {
       threadId: "actual-thread",
     });
     expect(executeRecruitingRoleMutation).not.toHaveBeenCalled();
+    vi.mocked(getRecruitingWorkspace).mockResolvedValue(null);
+    expect(await executeRecruitingRoleTool(prisma, context, { operation: "read" })).not.toHaveProperty("scope");
   });
 
   it("does not disclose a workspace through a missing, foreign, or foreign-bot run", async () => {
