@@ -134,14 +134,16 @@ export function roleDirectoryMembershipSql(
       FROM named_outreach n JOIN recruiting_candidates old ON old."roleId"=n."roleId" AND old."candidateKey"=n.key
       WHERE cardinality(n.sources)=1 AND old.revision>0
       GROUP BY n."roleId", n.sources[1] HAVING count(DISTINCT n.key)=1
-    ), directory_people AS (
-      SELECT c."roleId", c."candidateKey", coalesce(old.shortlisted,c.shortlisted) AS shortlisted,
+    ), directory_decisions AS (
+      SELECT old."removedAt", c."roleId", c."candidateKey", coalesce(old.shortlisted,c.shortlisted) AS shortlisted,
         CASE WHEN old."candidateKey" IS NULL THEN c."shortlistedAt" ELSE old."shortlistedAt" END AS "shortlistedAt",
         coalesce(old.revision,c.revision) AS revision, coalesce(old.verdict,c.verdict) AS verdict,
         coalesce(old.consideration,c.consideration) AS consideration, c.grade, c."gradedPageId",
         c."contactName", c."contactEmail", c."sourcingName", c."sourcingFirstSeenAt", c."outreachEmail", c."outreachOnly", coalesce(old."candidateKey",c."candidateKey") AS "decisionKey"
       FROM directory_rows c LEFT JOIN named_decision_owners n ON c.revision=0 AND n."roleId"=c."roleId" AND n.person=c."candidateKey"
       LEFT JOIN recruiting_candidates old ON old."roleId"=n."roleId" AND old."candidateKey"=n.owner
+    ), directory_people AS (
+      SELECT * FROM directory_decisions WHERE "removedAt" IS NULL
     )`;
 }
 
@@ -221,7 +223,7 @@ export async function readPriorMailDecisionKeys(
   if (!contacts.length) return result;
   const owners = await tx.$queryRaw<{ candidateKey: string; decisionKey: string }[]>(Prisma.sql`
     WITH ${roleDirectoryMembershipSql(Prisma.sql`SELECT ${roleId}::text`, contacts)}
-    SELECT "candidateKey", "decisionKey" FROM directory_people
+    SELECT "candidateKey", "decisionKey" FROM directory_decisions
     WHERE "decisionKey"<>"candidateKey" AND "candidateKey" IN (${Prisma.join(keys)})`);
   for (const owner of owners) result.set(owner.candidateKey, owner.decisionKey);
   return result;

@@ -2202,6 +2202,7 @@ export async function prepareNativeRecruitingCandidateDecision(
       operation,
       context.message,
       true,
+      input.removeFromRole,
     );
     const profiles = await candidateProfiles(tx, actor, input.roleId, candidates);
     if (profiles.some((profile) => !profile.name?.trim()) || !context.workspace.role.title.trim())

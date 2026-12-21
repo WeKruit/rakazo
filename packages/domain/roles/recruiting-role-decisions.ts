@@ -81,6 +81,7 @@ export async function readRoleDecisionPeople(
       revision: true,
       consideration: true,
       verdict: true,
+      removedAt: true,
       shortlisted: true,
       shortlistedAt: true,
     },
@@ -103,6 +104,7 @@ export async function readRoleDecisionPeople(
         revision: row?.revision ?? 0,
         consideration: row?.consideration ?? null,
         verdict: row?.verdict ?? null,
+        removedAt: row?.removedAt ?? null,
         shortlisted: row?.shortlisted ?? false,
         shortlistedAt: row?.shortlistedAt ?? null,
         displayName,
@@ -134,6 +136,7 @@ export async function candidateDecisionTarget(
   operation: "hold" | "pass" | "resume",
   human: SourceMessage,
   allowRecorded = false,
+  removeFromRole = false,
 ) {
   if (!isNativeHumanMessage(human)) throw new IsolationError();
   const candidates = await readRoleDecisionPeople(tx, actor, roleId, keys);
@@ -142,35 +145,27 @@ export async function candidateDecisionTarget(
     new Set(candidates.map((person) => person.stateKey)).size !== keys.length
   )
     throw new IsolationError();
-  const existing = new Map(
-    candidates.map((candidate) => [
-      candidate.candidateKey,
-      candidateConsideration(actor, candidate.consideration),
-    ]),
-  );
-  const recorded = candidates.filter((candidate) => {
-    const prior = existing.get(candidate.candidateKey);
-    return prior?.source.messageId === human.id && prior.operation === operation;
-  });
-  if (allowRecorded && recorded.length) {
-    if (recorded.length !== keys.length) throw new RecruitingConflictError();
-    return { candidates, recorded: true };
-  }
+  let recorded = 0;
   for (const candidate of candidates) {
-    const expected = revisions.find((item) => item.candidateKey === candidate.requestedKey)!;
-    const prior = existing.get(candidate.candidateKey);
-    if (
-      candidate.revision !== expected.expectedRevision ||
-      (prior &&
-        (prior.source.messageId === human.id ||
-          compareHumanMessages(human, {
-            ...prior.source,
-            createdAt: new Date(prior.source.createdAt),
-          }) <= 0))
-    )
+    const prior = candidateConsideration(actor, candidate.consideration);
+    if (prior?.source.messageId === human.id) {
+      if (!allowRecorded || prior.operation !== operation) throw new RecruitingConflictError();
+      // A pass from this message may still need to remove the person from the role.
+      if (operation !== "pass" || !removeFromRole || candidate.removedAt) {
+        recorded++;
+        continue;
+      }
+    } else if (prior && compareHumanMessages(human, {
+      ...prior.source,
+      createdAt: new Date(prior.source.createdAt),
+    }) <= 0) {
       throw new RecruitingConflictError();
+    }
+    const expected = revisions.find((item) => item.candidateKey === candidate.requestedKey)!;
+    if (candidate.revision !== expected.expectedRevision) throw new RecruitingConflictError();
   }
-  return { candidates, recorded: false };
+  if (recorded && recorded !== keys.length) throw new RecruitingConflictError();
+  return { candidates, recorded: recorded > 0 };
 }
 
 export async function setCandidateDecisionInTransaction(
@@ -194,6 +189,7 @@ export async function setCandidateDecisionInTransaction(
     operation,
     human,
     allowRecorded,
+    removeFromRole,
   );
   if (recorded) return "already_recorded" as const;
   const consideration = RecruitingCandidateConsiderationSchema.parse({
