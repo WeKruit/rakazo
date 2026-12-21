@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import type { RecruitingCandidate } from "@rakazo/contracts";
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -653,6 +654,48 @@ it("shows a person's filed résumé from every role when opened outside one role
   expect(drawer.textContent).toContain("Second role");
   expect(drawer.querySelector('a[href="https://resume.example.test/ada"]')).not.toBeNull();
   expect(drawer.textContent).not.toContain("No email materials are filed");
+});
+
+it("updates the shortlist action when a linked contact's cached row is revalidated", async () => {
+  let refresh!: (roleId: string) => void;
+  function LinkedContact() {
+    const detail = useRecruitingDetailController("thread-1");
+    const [updatedRole, update] = useState<string>();
+    refresh = update;
+    const candidate: RecruitingCandidate = {
+      ...ada, roleId: updatedRole ?? "role-1", candidateKey: ADA,
+      revision: updatedRole ? 2 : 1, shortlisted: !updatedRole, shortlistedAt: updatedRole ? null : checkedAt,
+      company: null, resumeUrl: null, evidenceUrls: null, issues: [], crm: null,
+      decision: null, decisionReason: null, decisionAt: null, discoveryCount: 1,
+      firstDiscoveredAt: checkedAt, lastDiscoveredAt: checkedAt,
+    };
+    return (
+      <RecruitingChatContextProvider value={{ setSelectedContact, setSelectedEmail: vi.fn() }}>
+        <RecruitingDetailProvider value={detail}>
+          <ContactsTab roleId="role-1" spaceId="space-1" sourced={{
+            items: [candidate], loading: false, failed: false, retry: vi.fn(), total: 1,
+            hasMore: false, loadMore: vi.fn(), includeCrm: false, ready: true,
+            shortlistFailedKey: null, setShortlist: vi.fn(), openEvidence: vi.fn(),
+          }} />
+          <RecruitingDetailPanel controller={detail} />
+        </RecruitingDetailProvider>
+      </RecruitingChatContextProvider>
+    );
+  }
+  const view = await mount(<LinkedContact />, `/role?view=contacts&detail=notes.sourced:${ADA}&note=saved-note`);
+  const drawer = panel(view)!;
+  expect(button(drawer, "Shortlisted")?.getAttribute("aria-pressed")).toBe("true");
+  const note = drawer.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(note, "Draft");
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => refresh("role-2"));
+  expect(button(drawer, "Shortlisted")?.getAttribute("aria-pressed")).toBe("true");
+  await act(async () => refresh("role-1"));
+  expect(panel(view)).toBe(drawer);
+  expect(drawer.querySelector("textarea")?.value).toBe("Draft");
+  expect(button(drawer, "Shortlist")?.getAttribute("aria-pressed")).toBe("false");
 });
 
 it("shows a pending email lookup when reopening a candidate from a link", async () => {

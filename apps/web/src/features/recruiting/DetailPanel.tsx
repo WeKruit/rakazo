@@ -376,6 +376,8 @@ export function RecruitingDetailPanel({
     current.role?.spaceId,
     current.role?.roleId,
     person.candidateId,
+    candidate?.candidateKey,
+    candidate?.revision,
   ]);
   const isShortlisted =
     shortlisted?.key === shortlistKey ? shortlisted.value : shortlist?.shortlisted;

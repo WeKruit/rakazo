@@ -29,7 +29,6 @@ export function ShortlistDirectory({
   model: ReturnType<typeof useRecruitingWorkspace>;
 }) {
   const { t } = useLingui();
-  const detail = useRecruitingDetail();
   const { candidatePage, workspace, candidateFresh, shortlistPending, shortlistView, onAskChat } =
     model;
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -61,6 +60,7 @@ export function ShortlistDirectory({
     : model.botId
       ? { botId: model.botId }
       : undefined;
+  const detail = useRecruitingDetail(rows);
   const findEmails =
     conversation && workspace
       ? emailLookup(conversation, workspace.role.id, () =>

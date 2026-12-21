@@ -81,7 +81,6 @@ export function ContactsTab(
   },
 ) {
   const { t } = useLingui();
-  const detail = useRecruitingDetail();
   const importInput = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false);
   const { sourced } = props;
@@ -121,6 +120,7 @@ export function ContactsTab(
         : list.rows,
     [list.rows, filter, props.roleId],
   );
+  const detail = useRecruitingDetail(rows);
   const loadedCount = rows.length;
   // One page of the list at a time (the same pager as all candidates); a page past the loaded rows
   // asks the list for its next server pages.
@@ -304,6 +304,7 @@ export function ContactsTab(
       const restored = candidate && pendingDetailTarget(candidate, pendingDetail);
       if (restored) return detail.restore(restored);
     }
+    if (profile.fetching) return;
     const person = profile.data;
     if (key && person?.candidateKey === key && person.roleId === props.roleId) {
       const found = target(-1, {
@@ -319,7 +320,7 @@ export function ContactsTab(
       const restored = found && pendingDetailTarget(found, pendingDetail);
       if (restored) detail.restore(restored);
     }
-  }, [pendingDetail, rows, profile.data, props.roleId]);
+  }, [pendingDetail, rows, profile.data, profile.fetching, props.roleId]);
 
   const toolbar = (
     <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground @lg/directory:w-auto @lg/directory:flex-auto">

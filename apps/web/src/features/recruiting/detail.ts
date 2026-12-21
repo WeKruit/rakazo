@@ -140,8 +140,25 @@ const DetailContext = createContext<RecruitingDetailController | null>(null);
 export const RecruitingDetailProvider = DetailContext.Provider;
 
 /** The open-detail API, or null outside a workbench that hosts the detail panel. */
-export function useRecruitingDetail() {
-  return useContext(DetailContext);
+export function useRecruitingDetail(rows?: readonly { sourced?: RecruitingCandidate | null }[]) {
+  const detail = useContext(DetailContext);
+  const current = detail?.current;
+  // A link can restore the cached row before the list revalidates. Keep the open tab and edits.
+  useEffect(() => {
+    const previous = current?.candidate;
+    const shortlist = current?.actions?.shortlist;
+    if (!detail || !previous || !shortlist || current.role?.roleId !== previous.roleId) return;
+    const candidate = rows?.find(({ sourced }) =>
+      sourced?.roleId === previous.roleId && sourced.candidateKey === previous.candidateKey
+    )?.sourced;
+    if (!candidate || candidate.revision <= previous.revision) return;
+    detail.replace({
+      ...current,
+      candidate,
+      actions: { ...current.actions, shortlist: { ...shortlist, shortlisted: candidate.shortlisted } },
+    });
+  }, [detail, current, rows]);
+  return detail;
 }
 
 /**
@@ -279,6 +296,7 @@ export function useRecruitingDetailController(resetKey?: string): RecruitingDeta
       const next = [...current.slice(0, -1), target];
       stackRef.current = next;
       setStack(next);
+      if (detailKey(current.at(-1)!) === detailKey(target)) return;
       setSearchParams(
         (previous) => {
           const params = new URLSearchParams(previous);
