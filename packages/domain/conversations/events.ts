@@ -1,8 +1,8 @@
 import type { RecruitingCandidateSelection } from "@rakazo/contracts";
 import { approvedMailRecipients, candidateMailSinceApproval, CandidateMailReviewPending } from "../mail/candidate-mail-approval.js";
 import { createHash, randomUUID } from "node:crypto";
-import type { JobPublisher, RealtimeFanout } from "@rakazo/adapter-kit";
-import { userMessageFlagJob } from "@rakazo/adapter-kit";
+import type { JobPublisher, RealtimeFanout } from "../ports/index.js";
+import { userMessageFlagJob } from "../jobs/requests.js";
 import type {
   AskAnswer,
   AskFormResponse,

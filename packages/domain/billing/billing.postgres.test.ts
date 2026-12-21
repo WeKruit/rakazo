@@ -1,4 +1,4 @@
-import type { BillingSubscriptionSnapshot } from "@rakazo/adapter-kit";
+import type { BillingSubscriptionSnapshot } from "../ports/index.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   billingAccountForOrganization,

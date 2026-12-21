@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { discoveryWarmJob, type JobPublisher } from "@rakazo/adapter-kit";
+import { discoveryWarmJob } from "../jobs/requests.js";
+import type { JobPublisher } from "../ports/index.js";
 import type { Actor } from "@rakazo/contracts";
 import { BOT_COLORS, GROUP_MEMBER_MAX } from "@rakazo/contracts";
 import {

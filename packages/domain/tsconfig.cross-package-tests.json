@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": [
+    "roles/recruiting.postgres.test.ts",
+    "search/recruiting-calibration.postgres.test.ts",
+    "search/recruiting-exa-evidence.postgres.test.ts"
+  ]
+}

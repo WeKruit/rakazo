@@ -1,4 +1,4 @@
-import type { AdapterContext, MemoryCommitRequest } from "@rakazo/adapter-kit";
+import type { AdapterContext, MemoryCommitRequest } from "../ports/index.js";
 import type { Actor } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../../db/src/client.js";

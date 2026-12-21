@@ -1,4 +1,4 @@
-import { discoveryWarmJob } from "@rakazo/adapter-kit";
+import { discoveryWarmJob } from "../jobs/requests.js";
 import type { Actor } from "@rakazo/contracts";
 import { namesSupplier } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";

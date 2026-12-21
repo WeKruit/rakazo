@@ -1,5 +1,5 @@
-import type { JobPublisher, RealtimeFanout } from "@rakazo/adapter-kit";
-import { sessionDriveJob } from "@rakazo/adapter-kit";
+import type { JobPublisher, RealtimeFanout } from "../ports/index.js";
+import { sessionDriveJob } from "../jobs/requests.js";
 import { getLogger } from "@rakazo/logging";
 import type { Prisma } from "@rakazo/db";
 import type { ConversationSessionKey, SessionInputKind } from "./conversation-session.js";

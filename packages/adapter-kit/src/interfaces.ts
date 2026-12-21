@@ -5,7 +5,6 @@ import type {
   AgentRuntimeCapabilities,
   AgentRuntimeEvent,
   ArtifactPut,
-  BackgroundJob,
   BackgroundJobHandlers,
   BillingCheckoutRequest,
   BillingOneTimeItem,
@@ -248,12 +247,6 @@ export interface ModelProvider {
   listModels(): Promise<Array<{ provider: string; id: string; label: string; billing: string }>>;
 }
 
-export interface JobPublisher {
-  enqueue(job: BackgroundJob): Promise<void>;
-  cancel(key: string): Promise<void>;
-  close(): Promise<void>;
-}
-
 export interface JobWorkerHost {
   start(handlers: BackgroundJobHandlers): Promise<void>;
   stop(): Promise<void>;
@@ -314,13 +307,6 @@ export interface SecretStore {
   redact(value: string): string;
   onChange(listener: SecretChangeListener): () => void;
   start(): Promise<void>;
-  close(): Promise<void>;
-}
-
-export interface RealtimeFanout {
-  describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
-  publish(topic: string, payload: string): Promise<void>;
-  subscribe(topic: string, onMessage: (payload: string) => void): Promise<() => Promise<void>>;
   close(): Promise<void>;
 }
 

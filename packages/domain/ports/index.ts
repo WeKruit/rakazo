@@ -847,6 +847,19 @@ export type BackgroundJobHandlers = {
   ) => Promise<void>;
 };
 
+export interface JobPublisher {
+  enqueue(job: BackgroundJob): Promise<void>;
+  cancel(key: string): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface RealtimeFanout {
+  describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
+  publish(topic: string, payload: string): Promise<void>;
+  subscribe(topic: string, onMessage: (payload: string) => void): Promise<() => Promise<void>>;
+  close(): Promise<void>;
+}
+
 export interface SecretRecord {
   id: string;
   /** Opaque reference; persisted in the existing ciphertext column. */

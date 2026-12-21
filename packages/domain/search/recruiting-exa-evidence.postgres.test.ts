@@ -1852,7 +1852,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       });
       const enqueue = vi.fn(
         async (
-          _job: ReturnType<typeof import("@rakazo/adapter-kit").recruitingAgentRunWaitJob>,
+          _job: import("../ports/index.js").BackgroundJob,
         ) => {},
       );
       const deps = { prisma, jobs: { enqueue }, events: { wakeSessions: vi.fn(async () => {}) } };

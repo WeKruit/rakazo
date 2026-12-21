@@ -1,4 +1,4 @@
-import type { AgentRuntimeEvent, UsageOperationKind } from "@rakazo/adapter-kit";
+import type { AgentRuntimeEvent, UsageOperationKind } from "../ports/index.js";
 import type {
   InternalUsageAmounts,
   InternalUsageCosts,

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import type { MemoryCommitRequest } from "@rakazo/adapter-kit";
+import type { MemoryCommitRequest } from "../ports/index.js";
 import type {
   Actor,
   CreateRecruitingRoleInput,

@@ -1,4 +1,4 @@
-import type { BillingSubscriptionSnapshot } from "@rakazo/adapter-kit";
+import type { BillingSubscriptionSnapshot } from "../ports/index.js";
 import type { BillingAccount, PrismaClient } from "@rakazo/db";
 import { MAILBOXES_PER_PACK } from "../accounts/account-plans.js";
 import { Prisma } from "@rakazo/db";

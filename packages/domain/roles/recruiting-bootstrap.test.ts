@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { discoveryWarmJob } from "@rakazo/adapter-kit";
+import { discoveryWarmJob } from "../jobs/requests.js";
 import type { Actor } from "@rakazo/contracts";
 import { RECRUITING_DEFAULT_BOTS } from "@rakazo/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

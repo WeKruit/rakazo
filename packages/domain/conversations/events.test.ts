@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { RealtimeFanout } from "@rakazo/adapter-kit";
+import type { RealtimeFanout } from "../ports/index.js";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ProductEventSchema, RunCompletedPayloadSchema, RunTimingSchema } from "@rakazo/contracts";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";

@@ -8,6 +8,8 @@ import type {
   BackgroundJobPayloads,
 } from "./types.js";
 
+export { discoveryWarmJob, sessionDriveJob, userMessageFlagJob } from "@rakazo/domain/jobs/requests";
+
 export const RECHECK_JOB_BATCH = 200;
 
 const payloadSchemas = {
@@ -207,16 +209,6 @@ export function recruitingInterviewsRefreshJob(threadId: string): BackgroundJob 
   };
 }
 
-/** List a new bot's tools before its first run, so that run does not wait on them. */
-export function discoveryWarmJob(botId: string): BackgroundJob {
-  return {
-    name: "discovery.warm",
-    payload: { botId },
-    replaceKey: `discovery.warm:${botId}`,
-    keepExisting: true,
-  };
-}
-
 export function routineJobKey(routineId: string): string {
   return `routine:${routineId}`;
 }
@@ -233,15 +225,6 @@ export function computerControlExpireJobKey(computerId: string, leaseId?: string
 
 export function skillTeachingExpireJobKey(skillId: string): string {
   return `skill.teaching-expire:${skillId}`;
-}
-
-/**
- * Every request only makes sure a drive exists, so a queued or failed one keeps its retry state;
- * the session lease, not the queue, keeps one owner.
- */
-export function sessionDriveJob(sessionId: string): BackgroundJob {
-  const key = `session:${sessionId}`;
-  return { name: "session.drive", payload: { sessionId }, replaceKey: key, keepExisting: true };
 }
 
 export function approvalVerificationJob(
@@ -462,21 +445,6 @@ export function outreachSyncJob(
 }
 
 /**
- * One order job per account: it places the orders the account paid for and adopts the delivered
- * mailboxes. A payment runs it now, replacing a later delivery check; a delivery check leaves a
- * job that is already waiting alone.
- */
-/** One judge reading per message a person wrote; a repeat enqueue for the same message is kept once. */
-export function userMessageFlagJob(messageId: string): BackgroundJob {
-  return {
-    name: "user_message.flag",
-    payload: { messageId },
-    replaceKey: `user_message.flag:${messageId}`,
-    keepExisting: true,
-  };
-}
-
-/**
  * The team's flag for company facts a role's emails need and nobody found, raised by the worker
  * (admin_flags is server-only); one per role and set of missing items.
  */
@@ -492,6 +460,11 @@ export function missingCompanyInfoJob(
   };
 }
 
+/**
+ * One order job per account: it places the orders the account paid for and adopts the delivered
+ * mailboxes. A payment runs it now, replacing a later delivery check; a delivery check leaves a
+ * job that is already waiting alone.
+ */
 export function mailboxOrderJob(userId: string, availableAt?: Date): BackgroundJob {
   return {
     name: "mailbox.order",

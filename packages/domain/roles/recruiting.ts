@@ -39,7 +39,7 @@ export {
 };
 
 import { createHash, randomUUID } from "node:crypto";
-import type { AdapterContext, MemoryCommitRequest } from "@rakazo/adapter-kit";
+import type { AdapterContext, MemoryCommitRequest } from "../ports/index.js";
 import type {
   Actor,
   ListRecruitingCandidateSourcesInput as CandidateSourcesInput,
