@@ -603,7 +603,7 @@ export async function loadRunFacts(
     scope.recruiting && (roleMail || recruiterMailHistory)
       ? await senderNames(deps.prisma, scope).catch(() => undefined)
       : undefined;
-  const named = <T,>(value: T): T => (names && value ? JSON.parse(names.shown(JSON.stringify(value))) : value);
+  const named = <T,>(value: T): T => (names && value ? JSON.parse(names.shown(JSON.stringify(value), true)) : value);
   const timeZone =
     personBlocks.flatMap((block) => (block.timeZone ? [block.timeZone] : [])).at(-1) ??
     (await recruiterTimeZone(deps.prisma, scope).catch(() => undefined));

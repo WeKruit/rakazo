@@ -1329,14 +1329,30 @@ describe("account sending identity in Claude results", () => {
       const name = "mail__ensure_sender", args = { operation: "read" };
       const details = { structuredContent: { result: {
         senders: [{ email, displayName, usable: true }], defaultMailbox: email, sendsFrom: "outreach_mailbox",
+        pending: [{ email: "pending@outreach.example.test", displayName: "New Sender", state: "setup_pending" }],
       } } };
       f.execute.mockResolvedValueOnce({ content: [{ type: "text", text: JSON.stringify(details) }], details } as never);
       await f.before(f.id, { tool_name: "mcp__recruiting__" + name, tool_input: args });
       const out = await f.client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": f.id } });
       expect(JSON.parse((out.content as { text: string }[])[0]!.text).structuredContent.result).toEqual({
         senders: [{ displayName, usable: true }], defaultSenderName: displayName, sendsFrom: "outreach_mailbox",
+        pending: [{ displayName: "New Sender", state: "setup_pending" }],
       });
       expect(details.structuredContent.result.defaultMailbox).toBe(email);
+    } finally { await f.client.close(); }
+  });
+
+  it("shows a selected sender by name without a misleading email field", async () => {
+    const f = await fixture(undefined, undefined, "role-test", { recruitingSendingMailbox });
+    try {
+      const name = "mail__ensure_sender", args = { operation: "select" };
+      const details = { structuredContent: { result: { email, displayName, default: true } } };
+      f.execute.mockResolvedValueOnce({ content: [{ type: "text", text: JSON.stringify(details) }], details } as never);
+      await f.before(f.id, { tool_name: "mcp__recruiting__" + name, tool_input: args });
+      const out = await f.client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": f.id } });
+      expect(JSON.parse((out.content as { text: string }[])[0]!.text).structuredContent.result).toEqual({
+        displayName, default: true,
+      });
     } finally { await f.client.close(); }
   });
 
@@ -1347,11 +1363,13 @@ describe("account sending identity in Claude results", () => {
     }, undefined, "role-test", { recruitingSendingMailbox });
     try {
       const receipt = JSON.stringify(result);
-      f.runApproved.mockResolvedValueOnce({ content: [{ type: "text", text: receipt }], isError: false });
+      const indexed = `{"${email}":12345678901234567891}`;
+      f.runApproved.mockResolvedValueOnce({ content: [{ type: "text", text: receipt }, { type: "text", text: indexed }], isError: false });
       await f.before(f.id);
       const out = await f.send(f.id);
-      const [decision, answer] = out.content as { text: string }[];
+      const [decision, answer, extra] = out.content as { text: string }[];
       expect(decision!.text).toContain("Use the same sender.");
+      expect(extra!.text).toBe(`{${JSON.stringify(displayName)}:12345678901234567891}`);
       expect(JSON.parse(answer!.text).structuredContent.result).toEqual({ from: displayName, to, sent });
       expect(f.run.ended.mock.calls[0]![2].content[1].text).toBe(receipt);
     } finally { await f.client.close(); }

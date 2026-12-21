@@ -22,14 +22,14 @@ export async function senderNames(
   const nameOf = (address: string | null | undefined) =>
     senders.find((sender) => sender.email.toLowerCase() === address?.trim().toLowerCase())
       ?.displayName;
-  const shown = (text: string) =>
+  const shown = (text: string, json = false) =>
     senders.reduce((out, sender) => {
       // Addresses are case-insensitive: replace every casing of this one.
       const address = sender.email.toLowerCase();
       let next = "";
       let from = 0;
       for (let at = out.toLowerCase().indexOf(address); at >= 0; at = out.toLowerCase().indexOf(address, from)) {
-        next += out.slice(from, at) + sender.displayName;
+        next += out.slice(from, at) + (json ? JSON.stringify(sender.displayName).slice(1, -1) : sender.displayName);
         from = at + address.length;
       }
       return next + out.slice(from);
