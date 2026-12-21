@@ -227,6 +227,7 @@ test("liveCL step 5: a run that failed after only a tool step is a structured fa
     event(54, "run.started", "second", 8),
     event(55, "run.failed", "second", 9.5, { error: "The reply stopped. Try again." }),
     event(56, "run.started", "retry", 30),
+    event(57, "agent.tool.called", "retry", 32, { startedAt: at(32) }),
   ];
   const rpc = async (route) => {
     if (route === "threads/head") return { cursor: 50 };
@@ -256,6 +257,10 @@ test("liveCL step 5: a run that failed after only a tool step is a structured fa
     messages = [...messages, { role: "bot", createdAt: at(40), requestMessageIds: ["ask"], runId: "retry", blocks: [{ kind: "text", text: "找到 3 位" }] }];
     const retried = await actionReplyTimes(rpc, since, [{ groupId: role, seq: 50 }]);
     assert.equal(retried.firstTextSeconds, 40);
+    // The failed runs' progress stays reviewable but does not speed up the move; the accepted
+    // retry's own progress line still counts as its first reply (S4).
+    assert.equal(retried.firstStepSeconds, 3.509);
+    assert.equal(retried.firstSeconds, 32);
     assert.deepEqual(retried.runFailures, failed);
   } finally {
     unfollowAll(rpc);

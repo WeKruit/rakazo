@@ -414,10 +414,10 @@ export async function actionReplyTimes(rpc, since, action) {
   // working before the action (a steer mid-run) is showing earlier work, so only its words count.
   const runs = live.get(rpc)?.runs;
   const runIds = [...new Set(linked.map((m) => m.runId).filter(Boolean))];
-  const steps = runIds
-    .map((runId) => runs?.get(runId))
-    .filter((run) => run?.startedAt >= since)
-    .map((run) => run.firstStepAt);
+  const started = runIds.map((runId) => runs?.get(runId)).filter((run) => run?.startedAt >= since);
+  // A failed run's progress line did not answer the action: it stays reviewable as
+  // firstStepSeconds but does not make the first usable reply earlier (liveCL step 5).
+  const steps = started.filter((run) => !run.failedAt).map((run) => run.firstStepAt);
   // Every linked run that failed after the action, the steered run included: the recruiter saw
   // its error under the composer, whatever progress line came before it.
   const runFailures = runIds
@@ -427,8 +427,8 @@ export async function actionReplyTimes(rpc, since, action) {
     .map(({ runId, run }) => ({ runId, seconds: (run.failedAt - since) / 1000, error: run.error ?? null }));
   const times = replyTimes(linked, since, steps);
   if (!runFailures.length) return times;
-  // A progress line by itself on a failed run is not a successful reply.
-  return { ...times, firstSeconds: times.doneSeconds === null ? null : times.firstSeconds, runFailures };
+  const { firstStepSeconds } = replyTimes([], since, started.map((run) => run.firstStepAt));
+  return { ...times, ...(firstStepSeconds === undefined ? {} : { firstStepSeconds }), runFailures };
 }
 // The chat list's flag, as the sidebar shows it: the server's one read of what is running for the
 // conversation (teammates' turns and provider jobs included). Branch play 11-29,
