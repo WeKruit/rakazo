@@ -1,5 +1,4 @@
 import { withNeutralVendorNames } from "@rakazo/core";
-import { isOutOfCredits } from "./provider-credits.js";
 
 // A platform service's remote tools as the model sees them (plan step 14e/14f): our own
 // description of the operation, the service’s parameter guidance without branding, and a
@@ -83,7 +82,7 @@ export function providerAnswer(raw: unknown): string {
 export function platformToolFailure(group: string, raw: string): string {
   const service = SERVICE[group] ?? "The service";
   const answer = providerAnswer(raw);
-  return `${service} returned an error${isOutOfCredits(raw) ? " (out of credits; the call did nothing)" : ""}. ${
+  return `${service} returned an error. ${
     answer ? `Its answer: ${answer}` : "Its answer was empty."
   }`;
 }

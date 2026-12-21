@@ -36,7 +36,6 @@ import { describeArgumentError } from "./connector-safety.js";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import { type McpOAuthBroker, StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import { platformToolFailure } from "./platform-tool-text.js";
-import { isOutOfCredits } from "./provider-credits.js";
 import { InMemoryRealtimeFanout } from "./realtime.js";
 import { schedulingPlanHash } from "./recruiting-scheduling.js";
 import { rememberResolvedContactEmails } from "./recruiting-tools.js";
@@ -219,9 +218,9 @@ describe("local native Instantly thread history", () => {
   });
   it("states a platform service's failure without the supplier's words", () => {
     expect(namesSupplier(platformToolFailure("mail", "Instantly API error 500"))).toBe(false);
-    expect(isOutOfCredits(platformToolFailure("people_search", "Exa: 402 Payment Required"))).toBe(
-      true,
-    );
+    const report = platformToolFailure("people_search", "Exa: HTTP 402 Payment Required");
+    expect(report).toContain("402 Payment Required");
+    expect(report).not.toMatch(/out of credits|call did nothing/);
   });
   it("offers one reply route: the local reply and email read, never Instantly's own beside them", async () => {
     const f = fixture();

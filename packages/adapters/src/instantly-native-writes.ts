@@ -426,13 +426,6 @@ const pauseCampaign = tool(
   "Pauses a campaign; stops further sends. With email and scope=role, stop that person only for the current role, including queued follow-ups. Use scope=account for account-wide opt-out. Report the returned outcome before claiming they are paused. allow_again lifts that stop.",
 );
 
-/** A local opt-out still takes effect if the provider has run out of credits. */
-export function isInstantlyContactStop(toolName: string, args: unknown) {
-  if (toolName !== pauseCampaign.toolName) return false;
-  const parsed = PauseCampaignInput.safeParse(args);
-  return parsed.success && !!parsed.data.email && !parsed.data.allow_again && !parsed.data.follow_ups_only;
-}
-
 export const nativeInstantlyWrites = [
   tool(
     "ensure_sender",

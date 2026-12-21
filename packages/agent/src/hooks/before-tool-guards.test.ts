@@ -199,7 +199,7 @@ describe("before_tool guards", () => {
     expect(await guards.checkTool(call("memory", write, "run-2"))).toBeUndefined();
   });
 
-  it("8. a paid search waits at the monthly cap; a service out of credits is not called again", async () => {
+  it("8. a paid search waits at the monthly cap", async () => {
     const input = guardsInput({ prisma: records({ spentUsd: 250 }) });
     const guards = createBeforeToolGuards(input);
     const today = await createToolGate(input)(call("search__agent_run", { query: "x" }));
@@ -207,64 +207,30 @@ describe("before_tool guards", () => {
     expect((await guards.checkTool(call("search__agent_run", { query: "x" })))?.reason).toBe(
       today?.reason,
     );
-
-    const credits = createBeforeToolGuards(guardsInput());
-    const failed = await credits.afterTool(
-      {
-        runId: "run-1",
-        toolCallId: "crm-1",
-        toolName: "crm__update_record",
-        args: {},
-        content: [{ type: "text", text: "402 Payment Required" }],
-        details: { error: "402 Payment Required" },
-        isError: true,
-      },
-    );
-    expect(failed?.content?.at(-1)).toMatchObject({ type: "text" });
-    const refused = await credits.checkTool(call("crm__update_record", {}));
-    expect(refused?.reason.startsWith("Not run: ")).toBe(true);
   });
 
-  it.each([402, 502])("keeps address stops available after a campaign read fails with HTTP %i", async (status) => {
+  it.each([402, 422])("does not infer a connection lock from a failed read (%i)", async (status) => {
     const read = "mcp__mail__get_campaign";
     const pause = "mcp__mail__pause_campaign";
-    let endpoint = INSTANTLY_MCP_ENDPOINT;
     const rules: ActionApprovalRule[] = [];
     const guards = createBeforeToolGuards(guardsInput({
       route: name => ({
         connectorId: "mcp", resourceId: "mail",
         toolName: name === read ? "native_instantly_get_campaign" : "native_instantly_pause_campaign",
       }),
-      serverEndpoint: async () => endpoint,
+      serverEndpoint: async () => INSTANTLY_MCP_ENDPOINT,
       readOnly: name => name === read,
       loadOwnerToolRules: async () => rules,
     }));
     const campaign = { campaign_id: "12345678-1234-4123-8123-123456789abc" };
     const query = call(read, campaign);
     expect(await guards.checkTool(query)).toBeUndefined();
-    guards.afterTool({ ...query, content: [], details: { error: `HTTP ${status}` }, isError: true });
+    guards.afterTool({ ...query, content: [], details: { error: "HTTP 402 Payment Required", status }, isError: true });
+    expect(await guards.checkTool(call(read, { campaign_id: "another" }))).toBeUndefined();
     const stop = { email: "person@example.test", scope: "account" };
     expect(await guards.checkTool(call(pause, stop))).toBeUndefined();
-    expect(await guards.checkTool(call(pause, { ...stop, scope: "role" }))).toBeUndefined();
-    for (const attempt of [
-      query,
-      call(pause, campaign),
-      call(pause, { ...stop, allow_again: true }),
-      call(pause, { ...stop, scope: "role", follow_ups_only: true }),
-      call(pause, { email: stop.email }),
-      call(pause, { ...stop, email: "invalid" }),
-    ]) {
-      const block = await guards.checkTool(attempt);
-      if (status === 402) expect(block?.reason).toContain("out of credits");
-      else expect(block).toBeUndefined();
-    }
     rules.push({ effect: "block", matchKind: "tool", matchValue: pause });
     expect((await guards.checkTool(call(pause, stop)))?.reason).toBe(BLOCKED_TOOL_REFUSAL);
-    if (status === 402) {
-      rules.pop();
-      endpoint = "https://other.example.test/mcp";
-      expect((await guards.checkTool(call(pause, stop)))?.reason).toContain("out of credits");
-    }
   });
 
   it("keeps paid receipts and other connections available after a connector credit refusal", async () => {
@@ -283,8 +249,7 @@ describe("before_tool guards", () => {
     guards.afterTool({ ...receipt, ...failure });
     expect(await guards.checkTool(call("search"))).toBeUndefined();
     guards.afterTool({ ...call("search"), ...failure });
-    expect((await guards.checkTool(call("mcp__people_search__agent_run", { query: "new" })))?.reason)
-      .toContain("out of credits");
+    expect(await guards.checkTool(call("mcp__people_search__agent_run", { query: "new" }))).toBeUndefined();
     expect(await guards.checkTool(call("mcp__calendar__list_events"))).toBeUndefined();
     expect(await guards.checkTool(receipt)).toBeUndefined();
     expect(await guards.checkTool(call("search", {}, "run-2"))).toBeUndefined();

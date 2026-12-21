@@ -231,24 +231,69 @@ async function execute(
     }
     if (event.type === "error") {
       for (const logId of event.logIds ?? []) await deps.recordLog?.(call, tool.name, logId);
-      if (event.outcome === "uncertain")
-        return {
-          unknown: {
-            error: event.message,
-            ...(event.code ? { code: event.code, nextStep: event.nextStep } : {}),
-          },
-        };
-      result = {
+      // The provider's HTTP status is kept as its own field, never read back from the message.
+      const failed = {
         error: event.message,
+        ...(event.status !== undefined ? { status: event.status } : {}),
         ...(event.code ? { code: event.code, nextStep: event.nextStep } : {}),
       };
+      if (event.outcome === "uncertain") return { unknown: { ...failed, uncertain: true } };
+      result = failed;
     }
   }
   return { result };
 }
 
-function failure(deps: ConnectorCatalogDeps, error: unknown): Error {
-  return new Error(sanitizeConnectorError(error, [...(deps.secrets ?? [])]));
+/** The fields of a failed connector call the model may read; each one checked and redacted. */
+export type ConnectorFailureDetails = {
+  error: string;
+  /** The provider's HTTP status, from the connector's own field, never from the message. */
+  status?: number;
+  code?: string;
+  nextStep?: string;
+  /** The call may have landed; it is not a definite failure. */
+  uncertain?: true;
+};
+
+function failureDetails(error: unknown, given: unknown, secrets: string[]): ConnectorFailureDetails {
+  const { status, code, nextStep, uncertain } = (
+    given && typeof given === "object" ? given : {}
+  ) as Record<string, unknown>;
+  return {
+    error: sanitizeConnectorError(error, secrets),
+    ...(Number.isInteger(status) && (status as number) >= 100 && (status as number) <= 599
+      ? { status: status as number }
+      : {}),
+    ...(typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code)
+      ? {
+          code,
+          ...(typeof nextStep === "string" ? { nextStep: sanitizeConnectorError(nextStep, secrets) } : {}),
+        }
+      : {}),
+    ...(uncertain === true ? { uncertain: true as const } : {}),
+  };
+}
+
+/**
+ * A failed connector call. It stays thrown, so the ledger, a held call and Pi keep a failure;
+ * the Claude tool server reads its fields through `connectorFailureDetails` only.
+ */
+export class ConnectorFailure extends Error {
+  constructor(readonly details: ConnectorFailureDetails) {
+    super(details.error);
+    this.name = "ConnectorFailure";
+  }
+}
+
+/** The model's view of a thrown connector failure, checked again; undefined for any other error. */
+export function connectorFailureDetails(error: unknown, secrets: string[]) {
+  return error instanceof ConnectorFailure
+    ? failureDetails(error.details.error, error.details, secrets)
+    : undefined;
+}
+
+function failure(deps: ConnectorCatalogDeps, error: unknown, result?: unknown): Error {
+  return new ConnectorFailure(failureDetails(error, result, [...(deps.secrets ?? [])]));
 }
 
 export function readDefinition(
@@ -305,7 +350,7 @@ export function readDefinition(
           });
           if (previous?.status === "completed") return after(previous.result);
           const refused = previous?.status === "failed" ? failureText(previous.result) : undefined;
-          if (refused !== undefined) throw failure(deps, refused);
+          if (refused !== undefined) throw failure(deps, refused, previous?.result);
           throw new Error(
             "The original search was already dispatched. Check its receipt before starting another.",
           );
@@ -329,7 +374,7 @@ export function readDefinition(
       const error = failureText(result);
       if (error !== undefined) {
         await fail(result as JsonValue);
-        throw failure(deps, error);
+        throw failure(deps, error, result);
       }
       await deps.effects.complete(claimed.effectId, "succeeded", result as JsonValue);
       return after(result);
@@ -686,8 +731,9 @@ async function dispatchOnce(
     throw new Error(`The ${tool.name} send is ${current.status}; it was not dispatched again.`);
   }
   if ("unknown" in executed) {
-    const cause = (executed.unknown as { error?: unknown }).error;
+    const { error: cause, ...facts } = executed.unknown as Record<string, JsonValue>;
     const result = {
+      ...facts,
       error: `The ${tool.name} outcome is unknown (${sanitizeConnectorError(cause, [...(deps.secrets ?? [])])}); it may have landed, and it is not sent again.`,
       uncertain: true,
     };
@@ -709,7 +755,7 @@ async function dispatchOnce(
     ) {
       await publishMailReplyCard(deps.prisma, call.scope, effectId).catch(() => undefined);
     }
-    throw failure(deps, error);
+    throw failure(deps, error, executed.result);
   }
   await deps.effects.complete(effectId, "succeeded", executed.result as JsonValue);
   return { status: "sent", result: executed.result as JsonValue };

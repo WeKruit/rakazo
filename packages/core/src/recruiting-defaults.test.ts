@@ -138,6 +138,9 @@ describe("maintained recruiting defaults", () => {
     expect(text).toContain("The role card already acknowledges creation");
     expect(RECRUITING_DEFAULT_BOTS.find(bot => bot.key === "main")?.instructions)
       .toContain("A missing sibling role in your view says nothing about its status");
+    // 12-20 liveAM: a first delegated note was filed as a brief field instead of role memory.
+    expect(RECRUITING_DEFAULT_BOTS.find(bot => bot.key === "main")?.instructions)
+      .not.toContain("first assignment in an empty role");
     expect(text).not.toContain("Briefly acknowledge successful routing");
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("A preview is read-only");
     expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("Keep supplied body text intact");

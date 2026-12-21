@@ -86,7 +86,7 @@ const ownMailboxSend: ToolCheck = async (call) => {
 const PAID_SERVICES = new Set(["people-search", "fullenrich"]);
 /** Calls on those services that read work already paid for. */
 const READS_PAID_WORK = new Set(["get_enrichment_results", "get_credits"]);
-export function readsPaidWork(route: ConnectorRoute, args: ToolCheckCall["args"]) {
+function readsPaidWork(route: ConnectorRoute, args: ToolCheckCall["args"]) {
   return route.connectorId === "mcp" &&
     (READS_PAID_WORK.has(route.toolName) || (route.toolName === "agent_run" && args.runId !== undefined));
 }

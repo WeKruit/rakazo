@@ -19,6 +19,7 @@ import {
 import type { NativeRecruitingConfig } from "./session-load.js";
 import { parametersFor } from "../../tools/_kit/parameters.js";
 import { recruitingToolText } from "../tools/recruiting/definition.js";
+import { ConnectorFailure } from "../tools/connector/catalog.js";
 
 async function fixture(
   answer?: ClaudeCardAnswer,
@@ -265,6 +266,43 @@ it.each(["union_input", "request_connection"])("ends a failed %s once and return
   } finally { await f.client.close(); }
 });
 
+it("gives the model only the checked, redacted fields of a connector failure", async () => {
+  const f = await fixture();
+  try {
+    const invoke = async (id: string) => {
+      expect(await f.before(id, { tool_name: "mcp__recruiting__request_connection", tool_input: {} }))
+        .toMatchObject({ permissionDecision: "allow" });
+      return f.client.callTool({ name: "request_connection", arguments: {}, _meta: { "claudecode/toolUseId": id } });
+    };
+    const failure = new ConnectorFailure({
+      error: "Invalid query: HTTP 402 nested. Bearer fixture-value",
+      status: 422,
+      code: "unconfirmed",
+      nextStep: "Check the receipt. Bearer fixture-value",
+      uncertain: true,
+    });
+    Object.assign(failure.details, { status: 422.5, raw: { token: "fixture-value" } });
+    f.execute.mockRejectedValueOnce(failure);
+    const structured = await invoke("structured");
+    expect(structured.isError).toBe(true);
+    const shown = JSON.parse((structured.content as { text: string }[])[0]!.text);
+    expect(shown).toEqual({
+      error: "Invalid query: HTTP 402 nested. Bearer [redacted]",
+      code: "unconfirmed",
+      nextStep: "Check the receipt. Bearer [redacted]",
+      uncertain: true,
+    });
+    expect(f.config.afterTool).toHaveBeenCalledWith(
+      expect.objectContaining({ toolCallId: "structured", isError: true, details: shown }),
+    );
+    // Any other thrown error's own fields are not trusted: the model reads only its message.
+    f.execute.mockRejectedValueOnce(Object.assign(new Error("Plain failure"), { details: { status: 402 } }));
+    expect(JSON.parse(((await invoke("plain")).content as { text: string }[])[0]!.text)).toEqual({
+      error: "Plain failure",
+    });
+  } finally { await f.client.close(); }
+});
+
 it("returns the existing OAuth card normally instead of deferring a second SDK tool call", async () => {
   const f = await fixture();
   try {
@@ -457,34 +495,41 @@ describe("product tools on the Claude SDK", () => {
     }
   });
 
-  it("returns the empty role receipt without assigning a second turn, but delivers other work on search hold", async () => {
+  it("delivers each held role that has work once with no search, and finishes a role-only opening at its receipt", async () => {
     const f = await fixture(undefined, undefined, "kruit");
     try {
+      const role = (await f.client.listTools()).tools.find((tool) => tool.name === "new_role")!;
+      expect(Object.keys(role.inputSchema.properties ?? {})).not.toContain("emptyRoleQuote");
+      expect(Object.keys(role.inputSchema.properties ?? {})).not.toContain("notYetQuote");
       const call = async (id: string, args: Record<string, unknown>) => {
         const name = "new_role";
         expect(await f.before(id, { tool_name: "mcp__recruiting__new_role", tool_input: args }))
           .toMatchObject({ permissionDecision: "allow" });
         return f.client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": id } });
       };
-      const onHold = { title: "Designer", client: null, peopleWanted: 10 };
-      const justOpen = { ...onHold, emptyRoleQuote: "just the role for now" };
       const saved = { title: "Designer", groupId: "new", address: "role-new", search: null };
       f.openRole.mockResolvedValue(saved);
-      const result = await call("empty", justOpen);
-      expect(f.openRole).toHaveBeenCalledWith("Designer", { messageId: "human" }, f.run.showRole, undefined,
-        { peopleWanted: 10, notYetQuote: justOpen.emptyRoleQuote });
+      // 12-20 liveAM: two roles opened to keep an internal note, no search; neither got its note.
+      const note = { quote: "don't search", roleOnly: false };
+      for (const id of ["first", "second"]) {
+        const result = await call(id, { title: "Designer", client: null, peopleWanted: 10, notYet: note });
+        expect(result.content).toMatchObject([{ text: expect.stringContaining('"assignmentDispatched":true') }]);
+      }
+      expect(f.openRole).toHaveBeenLastCalledWith("Designer", { messageId: "human" }, f.run.showRole, undefined,
+        { peopleWanted: 10, notYetQuote: "don't search" });
+      expect(f.deliverOpening).toHaveBeenCalledTimes(2);
+      expect(f.bindSource).toHaveBeenCalledTimes(2);
+      const only = { title: "Designer", client: null, peopleWanted: 10, notYet: { quote: "just the role for now", roleOnly: true } };
+      const result = await call("empty", only);
+      expect(f.openRole).toHaveBeenLastCalledWith("Designer", { messageId: "human" }, f.run.showRole, undefined,
+        { peopleWanted: 10, notYetQuote: "just the role for now" });
       expect(result.content).toEqual([{ type: "text", text: JSON.stringify(saved) }]);
-      expect(f.deliverOpening).not.toHaveBeenCalled();
-      expect(f.bindSource).not.toHaveBeenCalled();
-      expect(f.prepareSend).not.toHaveBeenCalled();
-      await call("file", { ...onHold, materialRef: "role.pdf", notYetQuote: "no people for now" });
-      expect(f.deliverOpening).toHaveBeenCalledOnce();
-      expect(f.bindSource).toHaveBeenCalledOnce();
+      expect(f.deliverOpening).toHaveBeenCalledTimes(2);
       // A pending search in the durable receipt still belongs to its role.
       const searching = { ...saved, search: { target: 10, stoppedAt: null } };
       f.openRole.mockResolvedValue(searching);
-      await call("pending", justOpen);
-      expect(f.deliverOpening).toHaveBeenCalledTimes(2);
+      await call("pending", only);
+      expect(f.deliverOpening).toHaveBeenCalledTimes(3);
     } finally {
       await f.client.close();
     }
@@ -520,10 +565,11 @@ describe("product tools on the Claude SDK", () => {
       }
       expect(f.openRole).not.toHaveBeenCalled();
 
-      expect(await f.before("bad-quote", input({ title: "Seattle", client: null, peopleWanted: 10, notYetQuote: " " }))).toMatchObject({
-        permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("notYetQuote"),
-      });
-      const notYet = { title: "Seattle", client: null, peopleWanted: 10, notYetQuote: "don't search yet" };
+      for (const bad of [{ quote: " ", roleOnly: false }, { quote: "don't search yet" }])
+        expect(await f.before("bad-quote", input({ title: "Seattle", client: null, peopleWanted: 10, notYet: bad }))).toMatchObject({
+          permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("notYet"),
+        });
+      const notYet = { title: "Seattle", client: null, peopleWanted: 10, notYet: { quote: "don't search yet", roleOnly: false } };
       expect(await f.before("unknown", input(notYet))).toMatchObject({ permissionDecision: "allow" });
       await f.client.callTool({ name: "new_role", arguments: notYet, _meta: { "claudecode/toolUseId": "unknown" } });
       expect(f.openRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" }, f.run.showRole, undefined, { peopleWanted: 10, notYetQuote: "don't search yet" });

@@ -19,7 +19,9 @@ import type { AdapterContextDeps } from "../adapter-context.js";
 import { adapterContextFor } from "../adapter-context.js";
 import { loadAssignedTools } from "../catalog.js";
 import { createReplySteps } from "../connector-reply.js";
+import { toHarnessTool } from "../../runtime/pi-tool-set.js";
 import {
+  ConnectorFailure,
   connectorCatalog,
   connectorDefinitions,
   connectorToolEffect,
@@ -171,6 +173,72 @@ describe("connectorToolEffect", () => {
         nextStep: "Check the original lookup receipt before another lookup.",
       }),
     );
+  });
+  it.each([
+    { event: { status: 402, message: "Payment Required" }, details: { status: 402 } },
+    {
+      event: { status: 422, message: 'Invalid query: {"detail":"HTTP 402 in a nested profile"}' },
+      details: { status: 422 },
+    },
+    { event: { message: "Request was not sent." }, details: {} },
+    {
+      event: { status: 504, message: "Gateway timeout", outcome: "uncertain" as const },
+      details: { status: 504, uncertain: true },
+    },
+  ])("gives the model the provider's own status for $event.message", async ({ event, details }) => {
+    const complete = vi.fn();
+    const definition = readDefinition(
+      {
+        prisma: {} as never,
+        connector: {
+          describe: () => ({}) as never,
+          discoverTools: async () => [],
+          execute: async function* () {
+            yield { type: "error" as const, ...event };
+          },
+        },
+        effects: {
+          claim: async () => ({ effectId: "effect-1" }),
+          complete,
+          begin: async () => true,
+          outcome: async () => ({ status: "failed", result: null }),
+        },
+        context: async () => ({ signal: new AbortController().signal }) as never,
+      },
+      tool("web_search", { route: { connectorId: "mcp", toolName: "web_search", resourceId: "server" } }),
+      "web_search",
+      undefined,
+    );
+    const thrown = await definition
+      .run({}, {
+        scope: { spaceId: "space", userId: "user", botId: "bot", threadId: "thread", sessionId: "session" },
+        invocationId: "inv-1",
+        operationId: "run-1",
+        signal: new AbortController().signal,
+        progress: () => undefined,
+        memo: { getMemo: async () => undefined, setMemo: async () => undefined },
+        services: {} as never,
+      } as never)
+      .catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(ConnectorFailure);
+    expect((thrown as ConnectorFailure).details).toEqual({ error: event.message, ...details });
+    // The stored outcome and its status are unchanged: one failed row, no second call.
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(complete).toHaveBeenCalledWith("effect-1", "failed", expect.objectContaining(details));
+    // Pi keeps a thrown failure: the same fact, still thrown.
+    const pi = toHarnessTool(definition, { services: {} as never });
+    const piThrown = await pi
+      .execute(
+        "pi-call",
+        {},
+        () => undefined,
+        { spaceId: "space", userId: "user", botId: "bot", threadId: "thread", sessionId: "session" } as never,
+        { invocationId: "inv-2", operationId: "run-1", getMemo: async () => undefined, setMemo: async () => undefined } as never,
+        { abortSignal: new AbortController().signal } as never,
+      )
+      .catch((error: unknown) => error);
+    expect(piThrown).toBeInstanceOf(ConnectorFailure);
+    expect((piThrown as ConnectorFailure).details).toEqual((thrown as ConnectorFailure).details);
   });
 });
 

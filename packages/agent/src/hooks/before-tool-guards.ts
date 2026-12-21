@@ -1,6 +1,5 @@
 import { ORDINARY_CRM_WRITES, NATIVE_CRM_WRITES } from "@rakazo/adapters/modules/crm-write-operations";
-import { isInstantlyContactStop } from "@rakazo/adapters/modules/instantly-native-writes";
-import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { ToolResult } from "@rakazo/contracts";
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
@@ -8,13 +7,11 @@ import {
   containsSecret,
   EXTERNAL_TEXT_TRIGGER_REFUSAL,
   externalTextTriggerToolRefusal,
-  INSTANTLY_MCP_ENDPOINT,
   internalMcpWriteEndpoint,
   oneTimeMcpWriteEndpoint,
   RateWindow,
   RUN_EGRESS_PER_MINUTE,
   RUN_EGRESS_RATE_LIMITED,
-  redactSecrets,
   resolveActionApprovalDetail,
   toolReadsExternalText,
   toolRequiresExplicitApproval,
@@ -23,19 +20,16 @@ import {
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { builtinAgentTools } from "../../tools/registry.js";
-import { createCreditGuard } from "@rakazo/adapters/modules/provider-credits";
 import { takeCardConfirmation } from "@rakazo/adapters/modules/send-confirmation";
 import type { ToolBlock, ToolCallFacts } from "../runtime/guardrails.js";
-import { toolResultError } from "../runtime/run-projection.js";
 import type { ToolGateInput } from "../runtime/tool-gate.js";
 import { createToolGate, runHasReadExternalText } from "../runtime/tool-gate.js";
-import { readsPaidWork } from "../runtime/tool-checks.js";
 import type { ToolEffect } from "../../tools/_kit/contract.js";
 
 // Plan step 6: the per-call checks before a call runs, as Pi hooks for the runner (Pi 0.87.1
 // `before_tool` may only block, with the reason as the call's error result; `after_tool` sees
 // each result that ran; Claude Code PreToolUse / PostToolUse hooks). `createToolGate` runs
-// first, then the egress, secret, credit and approval checks. A check that would show a card
+// first, then the egress, secret and approval checks. A check that would show a card
 // cannot pause the call here: a send tool shows its card in its own `execute`
 // (tools/confirmation.ts), and so does a call an owner's require-approval rule holds
 // (`heldByRule`). Auto review and a built-in's one-time decision (create_space) apply to sends
@@ -91,12 +85,12 @@ export type CardRequirement =
 export interface BeforeToolGuards {
   /** `GuardrailDeps.checkTool` (guardrails.ts), replacing `createToolGate`. */
   checkTool(call: ToolCallFacts): Promise<ToolBlock | undefined>;
-  /** Records outside text and reports exhausted connector credits. */
+  /** Records whether the run read external text. */
   afterTool(event: ToolCallFacts & {
-    content: AgentToolResult<unknown>["content"];
+    content: ToolResult<unknown>["content"];
     details?: unknown;
     isError: boolean;
-  }): { content: AgentToolResult<unknown>["content"] } | undefined;
+  }): undefined;
   /** Whether this run read outside text in this process. */
   readExternalText(runId: string): boolean;
   /**
@@ -110,7 +104,6 @@ export interface BeforeToolGuards {
 interface RunState {
   runId: string;
   readExternalText: boolean;
-  credits: ReturnType<typeof createCreditGuard>;
   /** Calls an owner's rule holds for a card, until their `execute` reads it. */
   held: Set<string>;
 }
@@ -121,7 +114,7 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
   let state: RunState | undefined;
   const stateFor = (runId: string): RunState => {
     if (state?.runId !== runId)
-      state = { runId, readExternalText: false, credits: createCreditGuard(), held: new Set() };
+      state = { runId, readExternalText: false, held: new Set() };
     return state;
   };
   const readExternalText = (runId: string) =>
@@ -130,27 +123,13 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
   const trigger = (runId: string) => input.trigger?.(runId) ?? "user";
   const stored = input.storedToolName ?? ((name: string) => name);
 
-  // Receipt and balance reads never spend credits or disable a connection.
-  const creditScope = (name: string, args: ToolCallFacts["args"]) => {
-    const route = input.route(name);
-    if (!route?.resourceId || readsPaidWork(route, args)) return;
-    return JSON.stringify([route.connectorId, route.resourceId]);
-  };
-
   const checkTool = async (exposed: ToolCallFacts): Promise<ToolBlock | undefined> => {
     const call = { ...exposed, toolName: stored(exposed.toolName) };
     const name = call.toolName;
     const run = stateFor(call.runId);
     const blocked = await gate(call);
     if (blocked) return blocked;
-    const outOfCredits = run.credits.refusal(creditScope(name, call.args));
     const { args } = takeCardConfirmation(call.args);
-    if (outOfCredits) {
-      const route = input.route(name);
-      const stopsContact = route?.connectorId === "mcp" && isInstantlyContactStop(route.toolName, args) &&
-        sameEndpoint(await input.serverEndpoint?.(route), INSTANTLY_MCP_ENDPOINT);
-      if (!stopsContact) return { reason: outOfCredits.error };
-    }
     const outbound = !BUILTIN_AGENT_TOOL_NAMES.has(name) || EGRESS_BUILTIN_TOOLS.has(name);
     if (outbound && !egress.take(call.runId)) {
       getLogger().warn("rate_limit.egress", { runId: call.runId, tool: name });
@@ -192,18 +171,6 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
       const name = stored(event.toolName);
       if (toolReadsExternalText(name, !BUILTIN_AGENT_TOOL_NAMES.has(name)))
         run.readExternalText = true;
-      const failure =
-        toolResultError({ details: event.details }) ??
-        (event.isError ? toolResultError({ isError: true, content: event.content }) : undefined);
-      if (failure === undefined) return undefined;
-      const errorText = redactSecrets(
-        typeof failure === "string" ? failure : JSON.stringify(failure),
-        [...(input.secrets?.() ?? [])],
-      );
-      const note = run.credits.failed(creditScope(name, event.args), errorText);
-      if (!note) return undefined;
-      getLogger().warn("connector.out_of_credits", { runId: event.runId, tool: name });
-      return { content: [...event.content, { type: "text", text: note }] };
     },
   };
 }

@@ -12,14 +12,16 @@ const input = z.strictObject({
   clientUrl: z.httpUrl().describe("Exact website or LinkedIn company page the recruiter supplied for this hiring client. Omit when absent or uncertain. Job links and reference employers do not identify the client.").optional(),
   recruiterMessageId: nonblank.describe("The recruiter message requesting this role when multiple requests are active.").optional(),
   peopleWanted: z.int().min(1).max(RECRUITING_SEARCH_TARGET_MAX).describe("Requested headcount, or 10 if unspecified. Opening starts that search unless the recruiter's words hold it back."),
-  emptyRoleQuote: nonblank.describe("Exact words asking only for an empty role. The saved role is the whole result. Omit if the role has any other work, including saving a brief or referral.").optional(),
-  notYetQuote: nonblank.describe("Exact words holding back search while the role has other work. Use emptyRoleQuote instead when creation alone completes the request.").optional(),
+  notYet: z.strictObject({
+    quote: nonblank.describe("The recruiter's exact words holding back the search, copied from their message. Opening or saving the role's requirements is not that."),
+    roleOnly: z.boolean().describe("true when the opened role is the whole request: the role gets no assignment. false when the role has anything else to save, note or do: it gets the request, without a search."),
+  }).describe("Only when the recruiter's words hold back the search.").optional(),
 });
 
 export const newRole = {
   definition: {
     name: "new_role",
-    description: "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Read the hiring company from the same brief or attachment as the position. Pass it as client even for a new client, a confidential search or a recruiter-chosen title without a company. Use null only for an unknown or ambiguous employer. Check the returned client before reporting the filing. Identify the position from the file and use its existing role when it has one; recruiting_candidates operation roles with query (the job link, or the title) finds it. For an ambiguous role, use the most likely existing one and say which; an attached job description with no other instruction is a request to open its role. With work to do, this delivers the original request. Use SendMessage only if assignmentDispatched is explicitly false.",
+    description: "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Read the hiring company from the same brief or attachment as the position. Pass it as client even for a new client, a confidential search or a recruiter-chosen title without a company. Use null only for an unknown or ambiguous employer. Check the returned client before reporting the filing. Identify the position from the file and use its existing role when it has one; recruiting_candidates operation roles with query (the job link, or the title) finds it. For an ambiguous role, use the most likely existing one and say which; an attached job description with no other instruction is a request to open its role. Unless notYet.roleOnly is true, this delivers the original request to the role. Use SendMessage only if assignmentDispatched is explicitly false.",
     inputSchema: { ...z.toJSONSchema(input, { io: "input" }), type: "object" as const },
   },
 
@@ -53,18 +55,17 @@ export const newRole = {
       ...(args.clientUrl !== undefined ? { clientUrl: args.clientUrl } : {}),
       ...(args.materialRef !== undefined ? { materialRef: args.materialRef } : {}),
     };
-    const notYetQuote = args.emptyRoleQuote ?? args.notYetQuote;
     run.signal.throwIfAborted();
     return {
       args,
       run,
-      needsAssignment: (role: { search: unknown }) => !args.emptyRoleQuote || role.search !== null,
+      needsAssignment: (role: { search: unknown }) => !args.notYet?.roleOnly || role.search !== null,
       invoke(open: (title: string, source: typeof request, client: string | undefined,
-        search: Pick<typeof args, "peopleWanted" | "notYetQuote">) => Promise<unknown>) {
+        search: { peopleWanted: number; notYetQuote?: string }) => Promise<unknown>) {
         run.signal.throwIfAborted();
         return open(args.title, request, args.client ?? undefined, {
           peopleWanted: args.peopleWanted,
-          ...(notYetQuote !== undefined ? { notYetQuote } : {}),
+          ...(args.notYet ? { notYetQuote: args.notYet.quote } : {}),
         });
       },
     };

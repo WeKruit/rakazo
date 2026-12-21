@@ -34,6 +34,7 @@ import type { openClaudePeer } from "./claude-peers.js";
 import type { ApprovedCallOutcome } from "./session-host.js";
 import type { NativeRecruitingConfig } from "./session-load.js";
 import { senderNames } from "../tools/card-sender-names.js";
+import { connectorFailureDetails } from "../tools/connector/catalog.js";
 import { CARD_TOOL_NAMES } from "./session-tools.js";
 import { toolResultError } from "./tool-result-error.js";
 import { toolCatalogDigest } from "./claude-tool-refresh.js";
@@ -399,11 +400,13 @@ export function createClaudeToolServer(
     ))).catch((error: unknown) => {
       // An admitted tool can fail without invalidating the SDK request or ending the conversation.
       if (run.signal.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
-      return toToolResult({ error: sanitizeConnectorError(error, secrets) });
+      return toToolResult(
+        connectorFailureDetails(error, secrets) ?? { error: sanitizeConnectorError(error, secrets) },
+      );
     });
     const isError = toolResultError(result) !== undefined;
     const afterAt = Date.now();
-    const patch = config.afterTool({
+    config.afterTool({
       runId: run.id,
       toolName: name,
       toolCallId: toolId,
@@ -412,7 +415,6 @@ export function createClaudeToolServer(
       details: result.details,
       isError,
     });
-    if (patch?.content) result.content = patch.content;
     const endedAt = Date.now();
     await run.ended(name, toolId, result, isError, args);
     // Each phase of a tool call that took a second or more, by name, to find where the time goes.

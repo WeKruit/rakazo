@@ -1703,6 +1703,7 @@ export class McpConnector implements ConnectorProvider {
             }));
           yield {
             type: "error",
+            status,
             message: persisted ?? new RecruitingSearchProviderRefusal(reason).message,
           };
           return;
