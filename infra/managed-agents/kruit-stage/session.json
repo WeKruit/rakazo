@@ -1,4 +1,5 @@
 {
   "environment_id": "env_011UxfGfufXkj4Gjr6ewKBvE",
-  "vault_ids": ["vlt_011CiF5MZbvXPbKggyWLXxnR"]
+  "vault_ids": ["vlt_011CiF5MZbvXPbKggyWLXxnR"],
+  "memory_store_name": "kruit"
 }

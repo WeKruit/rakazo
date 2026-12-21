@@ -43,6 +43,8 @@ export interface ManagedKruitConfig {
   agentId: string;
   environmentId: string;
   vaultIds: string[];
+  /** Name of each recruiter's own memory store; the agent finds it mounted at /mnt/memory/<name>/. */
+  memoryStoreName?: string;
 }
 
 /** Set on a deployment that runs Kruit as a managed agent (infra/modal/app.py); unset elsewhere. */
@@ -55,10 +57,16 @@ export function managedKruitConfig(): ManagedKruitConfig | undefined {
   const session = JSON.parse(readFileSync(join(dir, "session.json"), "utf8")) as {
     environment_id: string;
     vault_ids?: string[];
+    memory_store_name?: string;
   };
   const agent = Object.values(lock.resources).find((resource) => resource.kind === "agent");
   if (!agent) throw new Error(`No agent in ${dir}/claude-lock.json`);
-  return { agentId: agent.id, environmentId: session.environment_id, vaultIds: session.vault_ids ?? [] };
+  return {
+    agentId: agent.id,
+    environmentId: session.environment_id,
+    vaultIds: session.vault_ids ?? [],
+    ...(session.memory_store_name ? { memoryStoreName: session.memory_store_name } : {}),
+  };
 }
 
 const STATE = "managed-agent";
@@ -187,17 +195,52 @@ export async function driveManagedKruitSession(
 
   // ---- the managed session ----
   let managedId = (await getValue("session")) as string | undefined;
+  /**
+   * Each recruiter has one memory store of their own, shared by all their chats and no one
+   * else's (data isolation). Its id is kept beside the chat's session; one per recruiter.
+   */
+  const recruiterMemoryStore = async (name: string) =>
+    db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`managed-memory:${key.userId}`}))`;
+        const known = await tx.sessionValue.findFirst({
+          where: { namespace: STATE, key: "memory_store", session: { userId: key.userId } },
+          select: { value: true },
+        });
+        const id =
+          typeof known?.value === "string"
+            ? known.value
+            : (
+                await api.createMemoryStore({
+                  name,
+                  description: "This recruiter's own notes: preferences, decisions and working memory across chats.",
+                  metadata: { spaceId: key.spaceId, userId: key.userId },
+                })
+              ).id;
+        await tx.sessionValue.upsert({
+          where: { sessionId_namespace_key: valueKey("memory_store") },
+          create: { ...valueKey("memory_store"), value: id, seq: 0 },
+          update: { value: id },
+        });
+        return id;
+      },
+      { timeout: 30_000 },
+    );
   const ensureSession = async () => {
     if (managedId) return { id: managedId, created: false };
     const [thread, user] = await Promise.all([
       db.thread.findUnique({ where: { id: key.threadId }, select: { activeRecruitingRoleId: true, group: { select: { name: true } } } }),
       db.user.findUnique({ where: { id: key.userId }, select: { email: true } }),
     ]);
+    const memoryStoreId = config.memoryStoreName ? await recruiterMemoryStore(config.memoryStoreName) : undefined;
     const created = await api.createSession(
       {
         agent: config.agentId,
         environment_id: config.environmentId,
         vault_ids: config.vaultIds,
+        ...(memoryStoreId
+          ? { resources: [{ type: "memory_store", memory_store_id: memoryStoreId, access: "read_write" }] }
+          : {}),
         title: thread?.group?.name ?? undefined,
         metadata: { spaceId: key.spaceId, userId: key.userId, threadId: key.threadId },
       },

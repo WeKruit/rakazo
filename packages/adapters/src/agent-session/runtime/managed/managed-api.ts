@@ -4,6 +4,7 @@
 
 const API = "https://api.anthropic.com";
 const BETA = "managed-agents-2026-04-01";
+const MEMORY_BETA = "agent-memory-2026-07-22";
 
 /** One session event as the API returns it. Fields are read by name; unknown ones pass through. */
 export interface ManagedEvent {
@@ -38,19 +39,19 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 export class ManagedApi {
   constructor(private readonly key: string) {}
 
-  private headers(json = false): Record<string, string> {
+  private headers(json = false, beta = BETA): Record<string, string> {
     return {
       "x-api-key": this.key,
       "anthropic-version": "2023-06-01",
-      "anthropic-beta": BETA,
+      "anthropic-beta": beta,
       ...(json ? { "content-type": "application/json" } : {}),
     };
   }
 
-  async request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  async request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, beta = BETA): Promise<T> {
     const response = await fetch(`${API}${path}`, {
       method,
-      headers: this.headers(body !== undefined),
+      headers: this.headers(body !== undefined, beta),
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       ...(signal ? { signal } : {}),
     });
@@ -61,6 +62,11 @@ export class ManagedApi {
 
   createSession(params: Record<string, unknown>, signal?: AbortSignal) {
     return this.request<{ id: string; status: string }>("POST", "/v1/sessions", params, signal);
+  }
+
+  /** Memory store endpoints take their own beta header, never together with the sessions one. */
+  createMemoryStore(params: { name: string; description: string; metadata?: Record<string, string> }) {
+    return this.request<{ id: string }>("POST", "/v1/memory_stores", params, undefined, MEMORY_BETA);
   }
 
   retrieveSession(sessionId: string, signal?: AbortSignal) {
