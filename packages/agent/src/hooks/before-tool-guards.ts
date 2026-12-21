@@ -1,5 +1,5 @@
 import { ORDINARY_CRM_WRITES, NATIVE_CRM_WRITES } from "@rakazo/adapters/modules/crm-write-operations";
-import type { HookHandler } from "@earendil-works/pi-agent-core";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
@@ -88,10 +88,12 @@ export type CardRequirement =
 export interface BeforeToolGuards {
   /** `GuardrailDeps.checkTool` (guardrails.ts), replacing `createToolGate`. */
   checkTool(call: ToolCallFacts): Promise<ToolBlock | undefined>;
-  /** The same checks as a Pi `before_tool` handler. */
-  beforeTool: HookHandler<"before_tool">;
-  /** Records that a run read outside text and the credit fact of a failed call. */
-  afterTool: HookHandler<"after_tool">;
+  /** Records outside text and reports exhausted connector credits. */
+  afterTool(event: ToolCallFacts & {
+    content: AgentToolResult<unknown>["content"];
+    details?: unknown;
+    isError: boolean;
+  }): { content: AgentToolResult<unknown>["content"] } | undefined;
   /** Whether this run read outside text in this process. */
   readExternalText(runId: string): boolean;
   /**
@@ -170,15 +172,6 @@ export function createBeforeToolGuards(input: BeforeToolGuardsInput): BeforeTool
     readExternalText,
     hasHeldRule: (toolCallId) => state?.held.has(toolCallId) === true,
     heldByRule: (toolCallId) => state?.held.delete(toolCallId) === true,
-    beforeTool: async (event) => {
-      const block = await checkTool({
-        runId: event.runId,
-        toolCallId: event.toolCallId,
-        toolName: event.toolName,
-        args: event.args,
-      });
-      return block ? { block: { reason: block.reason } } : undefined;
-    },
     afterTool: (event) => {
       const run = stateFor(event.runId);
       const name = stored(event.toolName);

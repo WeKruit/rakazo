@@ -12,7 +12,6 @@ import { z } from "zod";
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import { getLogger, runWithLogContext } from "@rakazo/logging";
 import type { AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
-import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import {
@@ -413,7 +412,6 @@ export function createClaudeToolServer(
   ) {
     const t = toolMap.get(name)!;
     const scope: ToolScope = await config.toolContext();
-    const context = { ...BACKGROUND_CONTEXT, abortSignal: run.signal };
     const invocationId = JSON.stringify([scope.sessionId, toolId]);
     const memoKey = (key: string) => ({
       sessionId: scope.sessionId,
@@ -424,38 +422,39 @@ export function createClaudeToolServer(
     // The tool's database work is named by its tool in db.tx.held.
     const operation = typeof args.operation === "string" ? `:${args.operation}` : "";
     const result = await runWithLogContext({ "tool.name": `${name}${operation}` }, () => namedNotFound(name, args, () => t.execute(
-      toolId,
       t.prepareArguments ? t.prepareArguments(args) : args,
-      () => {},
-      system ? { ...scope, system: true } : scope,
       {
+        toolCallId: toolId,
+        scope: system ? { ...scope, system: true } : scope,
+        signal: run.signal,
+        progress: () => {},
         invocationId,
         operationId: run.id,
-        turnId: run.id,
-        async getMemo(key) {
-          return (
-            await db.sessionValue.findUnique({
-              where: { sessionId_namespace_key: memoKey(key) },
-            })
-          )?.value as JsonValue | undefined;
-        },
-        async setMemo(key, value) {
-          await db.$transaction(async (tx) => {
-            const { firstSeq: seq } = await reserveSessionSeqs(tx, scope.sessionId, fence, 1);
-            if (value === undefined)
-              return void (await tx.sessionValue.deleteMany({
-                where: memoKey(key),
-              }));
-            const json = JSON.parse(JSON.stringify(value));
-            await tx.sessionValue.upsert({
-              where: { sessionId_namespace_key: memoKey(key) },
-              create: { ...memoKey(key), value: json, seq },
-              update: { value: json, seq },
+        memo: {
+          async getMemo(key) {
+            return (
+              await db.sessionValue.findUnique({
+                where: { sessionId_namespace_key: memoKey(key) },
+              })
+            )?.value as JsonValue | undefined;
+          },
+          async setMemo(key, value) {
+            await db.$transaction(async (tx) => {
+              const { firstSeq: seq } = await reserveSessionSeqs(tx, scope.sessionId, fence, 1);
+              if (value === undefined)
+                return void (await tx.sessionValue.deleteMany({
+                  where: memoKey(key),
+                }));
+              const json = JSON.parse(JSON.stringify(value));
+              await tx.sessionValue.upsert({
+                where: { sessionId_namespace_key: memoKey(key) },
+                create: { ...memoKey(key), value: json, seq },
+                update: { value: json, seq },
+              });
             });
-          });
+          },
         },
       },
-      context,
     )));
     const isError = toolResultError(result) !== undefined;
     // A call the system makes under the turn is no step of the model's: nothing is shown for it.
@@ -464,19 +463,15 @@ export function createClaudeToolServer(
       return result;
     }
     const afterAt = Date.now();
-    const patch = await config.afterTool(
-      {
-        lane: "main",
-        runId: run.id,
-        toolName: name,
-        toolCallId: toolId,
-        args: args as Record<string, JsonValue>,
-        content: result.content,
-        details: result.details as JsonValue | undefined,
-        isError,
-      },
-      context,
-    );
+    const patch = config.afterTool({
+      runId: run.id,
+      toolName: name,
+      toolCallId: toolId,
+      args: args as Record<string, JsonValue>,
+      content: result.content,
+      details: result.details,
+      isError,
+    });
     if (patch?.content) result.content = patch.content;
     const endedAt = Date.now();
     await run.ended(name, toolId, result, isError);

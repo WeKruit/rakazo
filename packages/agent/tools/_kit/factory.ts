@@ -14,11 +14,6 @@ import type {
 } from "./contract.js";
 import { effectKey, unknownOutcome } from "./effects.js";
 
-// The one factory from our tool definitions to Pi tools (plan step 5). Pi runs the call: hooks
-// (`before_tool` guardrails, `after_tool` isError, guardrails.ts), abort, replay and the result
-// entry; this file only binds a definition to the call. Pi references: `AgentHarnessTool.execute`
-// (harness/types.d.ts), `replay` and "throw on failure" (dist/types.d.ts AgentTool).
-
 /** A tool's result as Pi stores it: our own result shape, or the output as JSON text. */
 export function toToolResult(output: ToolOutput): AgentToolResult<unknown> {
   if (
@@ -189,41 +184,26 @@ async function runApprovedAction(
   }
 }
 
-/** Builds the Pi tool of one definition. */
-export function toHarnessTool(
-  definition: ToolDefinition,
-  options: ToolFactoryOptions,
-): AgentHarnessTool<ToolScope> {
-  const send = definition.effect === "send" ? definition : undefined;
+/** One operation for native MCP calls and Pi invocations. */
+function bindOperation(definition: ToolDefinition, options: ToolFactoryOptions) {
   return {
+    definition,
     name: definition.exposedName ?? definition.name,
-    label: definition.name,
     description: definition.description,
-    parameters: send
-      ? sendParameters(send, options.services.confirmation.parameter)
+    parameters: definition.effect === "send"
+      ? sendParameters(definition, options.services.confirmation.parameter)
       : definition.parameters,
     ...(definition.prepareArguments ? { prepareArguments: definition.prepareArguments } : {}),
-    ...(definition.executionMode ? { executionMode: definition.executionMode } : {}),
-    // Only a read may run again after a crash; anything else comes back as Pi's interruption.
-    replay: definition.effect === "read" ? "safe" : "never",
-    async execute(toolCallId, params, onUpdate, scope, invocation, context) {
-      const signal = context.abortSignal ?? AbortSignal.abort(new Error("No operation signal"));
-      signal.throwIfAborted();
-      const call: ToolCall = {
-        scope,
-        toolCallId,
-        invocationId: invocation.invocationId,
-        operationId: invocation.operationId,
-        signal,
-        progress: (partial, update) => onUpdate(partial, update),
-        memo: { getMemo: invocation.getMemo, setMemo: invocation.setMemo },
-        services: options.services,
-      };
-      const args = (params ?? {}) as Record<string, unknown>;
+    async execute(
+      args: Record<string, unknown>,
+      input: Omit<ToolCall, "services"> & { toolCallId: string },
+    ) {
+      input.signal.throwIfAborted();
+      const call: ToolCall = { ...input, services: options.services };
       const output =
         definition.effect === "send"
           ? await runSend(definition, args, call)
-          : options.heldByRule?.(toolCallId)
+          : options.heldByRule?.(input.toolCallId)
             ? await runHeld(definition, args, call)
             : await definition.run(args, call);
       const result = toToolResult(output);
@@ -232,30 +212,53 @@ export function toHarnessTool(
   };
 }
 
-/** A session's tools as Pi takes them, and its definitions by stored name. */
-export interface SessionToolSet {
-  tools: AgentHarnessTool<ToolScope>[];
-  /** Offered from the start; deferred ones are found with the tool search. */
-  activeTools: string[];
-  byName: ReadonlyMap<string, ToolDefinition>;
-}
-
-export function buildToolSet(
-  definitions: readonly ToolDefinition[],
-  options: ToolFactoryOptions,
-): SessionToolSet {
+export function buildOperations(definitions: readonly ToolDefinition[], options: ToolFactoryOptions) {
   const byName = new Map<string, ToolDefinition>();
   for (const definition of definitions) {
     if (byName.has(definition.name)) throw new Error(`Tool ${definition.name} is defined twice`);
     byName.set(definition.name, definition);
   }
+  return { tools: definitions.map((definition) => bindOperation(definition, options)), byName };
+}
+
+export interface SessionToolSet {
+  tools: AgentHarnessTool<ToolScope>[];
+  activeTools: string[];
+  byName: ReadonlyMap<string, ToolDefinition>;
+}
+
+/** Adapt scheduling, replay and context at the Pi boundary. */
+export function piToolSet({ tools, byName }: ReturnType<typeof buildOperations>): SessionToolSet {
   return {
-    tools: definitions.map((definition) => toHarnessTool(definition, options)),
-    activeTools: definitions
-      .filter((definition) => !definition.deferred)
-      .map((definition) => definition.exposedName ?? definition.name),
     byName,
+    activeTools: tools.filter(({ definition }) => !definition.deferred).map(({ name }) => name),
+    tools: tools.map(({ definition, execute, ...schema }): AgentHarnessTool<ToolScope> => ({
+      ...schema,
+      label: definition.name,
+      ...(definition.executionMode ? { executionMode: definition.executionMode } : {}),
+      replay: definition.effect === "read" ? "safe" : "never",
+      async execute(toolCallId, params, onUpdate, scope, invocation, context) {
+        if (!context.abortSignal) throw new Error("No operation signal");
+        return execute((params ?? {}) as Record<string, unknown>, {
+          scope,
+          toolCallId,
+          invocationId: invocation.invocationId,
+          operationId: invocation.operationId,
+          signal: context.abortSignal,
+          progress: (partial, update) => onUpdate(partial, update),
+          memo: { getMemo: invocation.getMemo, setMemo: invocation.setMemo },
+        });
+      },
+    })),
   };
+}
+
+export function buildToolSet(definitions: readonly ToolDefinition[], options: ToolFactoryOptions) {
+  return piToolSet(buildOperations(definitions, options));
+}
+
+export function toHarnessTool(definition: ToolDefinition, options: ToolFactoryOptions) {
+  return buildToolSet([definition], options).tools[0]!;
 }
 
 /**
@@ -265,7 +268,7 @@ export function buildToolSet(
  * (`openRunTurn` approved effects).
  */
 export async function dispatchApproved(
-  set: SessionToolSet,
+  set: Pick<SessionToolSet, "byName">,
   effect: { id: string; kind: string; request: JsonValue; result?: JsonValue | null },
   call: ToolCall,
 ): Promise<AgentToolResult<unknown>> {

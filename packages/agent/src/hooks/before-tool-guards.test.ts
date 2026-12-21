@@ -182,7 +182,6 @@ describe("before_tool guards", () => {
     expect(await guards.checkTool(call("memory", write))).toBeUndefined();
     await guards.afterTool(
       {
-        lane: "main",
         runId: "run-1",
         toolCallId: "fetch-1",
         toolName: "web_fetch",
@@ -190,7 +189,6 @@ describe("before_tool guards", () => {
         content: [{ type: "text", text: "page" }],
         isError: false,
       },
-      {} as never,
     );
     expect(guards.readExternalText("run-1")).toBe(true);
     expect((await guards.checkTool(call("memory", write)))?.reason).toBe(
@@ -212,7 +210,6 @@ describe("before_tool guards", () => {
     const credits = createBeforeToolGuards(guardsInput());
     const failed = await credits.afterTool(
       {
-        lane: "main",
         runId: "run-1",
         toolCallId: "crm-1",
         toolName: "crm__update_record",
@@ -221,25 +218,10 @@ describe("before_tool guards", () => {
         details: { error: "402 Payment Required" },
         isError: true,
       },
-      {} as never,
     );
     expect(failed?.content?.at(-1)).toMatchObject({ type: "text" });
     const refused = await credits.checkTool(call("crm__update_record", {}));
     expect(refused?.reason.startsWith("Not run: ")).toBe(true);
-  });
-
-  it("is a Pi before_tool handler: a refusal is a block, an allowed call is undefined", async () => {
-    const guards = createBeforeToolGuards(guardsInput({ trigger: () => "messaging" }));
-    const event = { lane: "main", runId: "run-1", toolCallId: "c", args: { name: "T" } };
-    expect(await guards.beforeTool({ ...event, toolName: "create_space" }, {} as never)).toEqual({
-      block: { reason: EXTERNAL_TEXT_TRIGGER_REFUSAL },
-    });
-    expect(
-      await guards.beforeTool(
-        { ...event, toolName: "memory", args: { command: "view" } },
-        {} as never,
-      ),
-    ).toBeUndefined();
   });
 
   // The model calls a platform service's tool by its neutral name (plan step 14f); every check

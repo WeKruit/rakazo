@@ -36,7 +36,7 @@ A play that supplies context evidence and then records no run, or fails to read 
 | --- | --- | --- |
 | `infra/updater` | restored | `infra/compose/docker-compose.prod.yml` builds `infra/updater/Dockerfile` and the API calls `http://updater:7092` |
 | `apps/sdk-proto` | the prototype is gone; the two acceptance journeys import `infra/acceptance/local-emulators.ts` | `product-card-restart.mjs`, `product-candidate-correspondence.mjs` |
-| Pi | kept | `apps/worker/src/index.ts` constructs `PiCompletionRuntime` unless `AGENT_RUNTIME=scripted`. `packages/agent/src/runtime/claude-tool-server.ts` still imports `BACKGROUND_CONTEXT` from Pi. Production `AGENT_RUNTIME` has not been read from this environment |
+| Pi | retained at the session boundary | A read-only check of the production recruiting container on 2026-12-20 returned `AGENT_RUNTIME=pi`. The worker constructs `PiCompletionRuntime`. In `session-driver.ts`, real recruiting sessions go to Claude. Claude MCP invokes the shared tool operations directly. Only the Pi path wraps them for scheduling and replay. The environment setting does not measure how many sessions use Pi. |
 | `adapter-kit` | kept | Port types live in `packages/domain/ports` and the kit re-exports them. `packages/db/src/board-live.ts` and `message-thinking.ts`, plus domain operations, still import its job and notification types. Removing the package while those callers remain would not compile |
 | Computer, voice, connectors, board, cloud agents, teaching, owner-only UI | not deleted in this change | callers were still wired. Delete only after those callers compile and the tests that cover them pass |
 

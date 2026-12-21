@@ -11,7 +11,7 @@ import type {
   ToolServices,
 } from "./contract.js";
 import { effectKey } from "./effects.js";
-import { buildToolSet, dispatchApproved } from "./factory.js";
+import { buildOperations, buildToolSet, dispatchApproved } from "./factory.js";
 
 const scope: ToolScope = {
   spaceId: "space",
@@ -70,6 +70,31 @@ const readTool: ToolDefinition = {
 };
 
 const context: Context = withAbortSignal(new AbortController().signal, BACKGROUND_CONTEXT);
+
+it("runs native calls with their own signal and memo and stops before an aborted retry", async () => {
+  const controller = new AbortController();
+  const input = {
+    scope,
+    toolCallId: "call",
+    invocationId: invocation.invocationId,
+    operationId: invocation.operationId,
+    signal: controller.signal,
+    progress: vi.fn(),
+    memo: { getMemo: vi.fn(), setMemo: vi.fn() },
+  };
+  const run = vi.fn(readTool.run);
+  const { tools } = buildOperations([{ ...readTool, run }], {
+    services: services({ kind: "settled", result: {} }),
+  });
+  const tool = tools[0]!;
+  await tool.execute({}, input);
+  const call = run.mock.calls[0]![1];
+  expect(call.signal).toBe(input.signal);
+  expect(call.memo).toBe(input.memo);
+  controller.abort(new Error("Stopped"));
+  await expect(tool.execute({}, input)).rejects.toThrow("Stopped");
+  expect(run).toHaveBeenCalledOnce();
+});
 
 describe("buildToolSet", () => {
   it("runs a read with the turn's scope and lets Pi replay it", async () => {

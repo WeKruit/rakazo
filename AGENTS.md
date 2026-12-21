@@ -52,7 +52,7 @@ Keep `@rakazo/*` package names, the `rakazo_actor` database role, and `RAKAZO_*`
 
 ## Keep until a production check says otherwise
 
-- Pi, until production `AGENT_RUNTIME` is read.
+- Production uses `AGENT_RUNTIME=pi` (verified 2026-12-20). Recruiting runs through Claude. Keep the Pi launcher for the other sessions while it is in use.
 - Prisma tables and migrations, until a production row count says a table is empty.
 - `expo-push` for mobile, `infra/updater` for Compose, `packages/testkit`, and `infra/acceptance`.
 - `tools.snapshot.json` stays byte-identical unless the tool contract itself changes.

@@ -62,9 +62,9 @@ import {
   workspaceInstructionFor,
 } from "../prompts/system-prompt.js";
 import { loadAssignedTools } from "../tools/catalog.js";
-import type { ToolCatalog, ToolScope, ToolServices } from "../../tools/_kit/contract.js";
+import type { ToolCatalog, ToolDefinition, ToolScope, ToolServices } from "../../tools/_kit/contract.js";
 import type { ToolFactoryOptions } from "../../tools/_kit/factory.js";
-import { buildToolSet } from "../../tools/_kit/factory.js";
+import { buildOperations, piToolSet } from "../../tools/_kit/factory.js";
 import type { RunOperations } from "../../tools/_kit/operation.js";
 import { parametersFor } from "../../tools/_kit/parameters.js";
 
@@ -213,9 +213,9 @@ export async function recruitingClaudeEffort(
 export interface ClaudeRecruitingConfig {
   requiresStageLease: boolean;
   systemPrompt: string;
-  toolSet: NonNullable<SessionConfig["toolSet"]>;
+  toolSet: ReturnType<typeof buildOperations>;
   toolContext(): Promise<ToolScope>;
-  checkTool: NonNullable<SessionConfig["checkTool"]>;
+  checkTool: ReturnType<typeof createBeforeToolGuards>["checkTool"];
   afterTool: ReturnType<typeof createBeforeToolGuards>["afterTool"];
   runFacts: ReturnType<typeof withForcedSkill>;
   storedToolName(name: string): string;
@@ -430,7 +430,6 @@ export async function loadSessionConfig(
     (toolCallId) => (guards ? guards.heldByRule(toolCallId) : false),
   );
 
-  const { exposed } = runnerTools;
   const toolGateInput = {
     readAccountSpend: deps.readAccountSpend,
     prisma: deps.prisma,
@@ -450,7 +449,7 @@ export async function loadSessionConfig(
   // passed, since it reviews outside sends only and a send shows its own card.
   // The model calls a tool by its exposed name; the checks, events and stored effects use the
   // stored one (a stored name, as an approved call replays it, maps to itself).
-  const storedName = new Map([...exposed].map(([name, as]) => [as, name]));
+  const storedName = new Map(runnerTools.set.tools.map(({ name, definition }) => [name, definition.name]));
   const storedToolName = (name: string) => storedName.get(name) ?? name;
   const assignmentContext = {
     operationId: `session:${key.threadId}:${key.botId}`,
@@ -519,10 +518,7 @@ export async function loadSessionConfig(
     // A recruiting agent's role, added once per session and again for a new revision.
     hideVendors ? roleContextFor(deps.prisma, { ...botScope, threadId: key.threadId }) : undefined,
   );
-  const afterTool = (
-    event: Parameters<typeof created.afterTool>[0],
-    context: Parameters<typeof created.afterTool>[1],
-  ) => {
+  const afterTool: typeof created.afterTool = (event) => {
     // A sender read tells support when this account has no mailbox (sender-missing-notice.ts);
     // the recruiter is never the one who has to ask. A low pool is an operator alert.
     if (!event.isError && isSenderRead(storedToolName(event.toolName), event.args)) {
@@ -530,7 +526,7 @@ export async function loadSessionConfig(
       if (needsSenderNotice({ details: event.details, content: event.content }))
         void notifyMissingSender(deps, run);
     }
-    return created.afterTool(event, context);
+    return created.afterTool(event);
   };
   if (runtime === "claude") {
     if (key.sessionId)
@@ -584,7 +580,7 @@ export async function loadSessionConfig(
       }
       return added ? { model: added, ...(thinkingLevel ? { thinkingLevel } : {}) } : undefined;
     },
-    toolSet: runnerTools.set,
+    toolSet: piToolSet(runnerTools.set),
     // Resolved for each tool batch, so a role opened mid-run is the scope of the next call.
     toolContext,
     runFacts,
@@ -593,7 +589,7 @@ export async function loadSessionConfig(
     tools: [],
     deferred: tools
       .filter((tool) => (tool as ConnectorTool).deferred === true)
-      .map((tool) => withExposedName(tool, exposed, runnerTools.groups)),
+      .map((tool) => withExposedName(tool, runnerTools.set.byName.get(tool.name))),
     maxImagesPerPrompt: model.model.maxImagesPerPrompt,
     afterTool,
     guardrails: {
@@ -634,32 +630,20 @@ async function loadRunnerTools(
       ? { ...definition, parameters: parametersFor(delegate) }
       : definition,
   );
-  const set = buildToolSet(scoped, {
+  const set = buildOperations(scoped, {
     services: runner.services,
     heldByRule,
     ...(runner.bound ? { bound: runner.bound } : {}),
   });
-  const exposed = new Map(
-    definitions.map((definition) => [definition.name, definition.exposedName ?? definition.name]),
-  );
-  const groups = new Map(
-    definitions.flatMap((definition) =>
-      definition.exposedGroup ? [[definition.name, definition.exposedGroup] as const] : [],
-    ),
-  );
-  return { scope, set, exposed, groups };
+  return { scope, set };
 }
 
 /** A deferred tool as the tool search lists it: its exposed name, under its exposed group. */
-function withExposedName(
-  tool: ConnectorTool,
-  exposed: ReadonlyMap<string, string>,
-  groups: ReadonlyMap<string, string> | undefined,
-): ConnectorTool {
-  const group = groups?.get(tool.name);
+function withExposedName(tool: ConnectorTool, definition?: ToolDefinition): ConnectorTool {
+  const group = definition?.exposedGroup;
   return {
     ...tool,
-    name: exposed.get(tool.name) ?? tool.name,
+    name: definition?.exposedName ?? tool.name,
     ...(group && tool.route ? { route: { ...tool.route, catalogGroup: group } } : {}),
   };
 }

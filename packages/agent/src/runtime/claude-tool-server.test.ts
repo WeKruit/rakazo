@@ -642,6 +642,17 @@ describe("product tools on the Claude SDK", () => {
       });
       await expect(f.send(f.id)).rejects.toThrow("no matching permitted call");
       expect(f.execute).toHaveBeenCalledTimes(1);
+      expect(f.execute).toHaveBeenCalledWith(
+        { body: "draft" },
+        expect.objectContaining({
+          toolCallId: f.id,
+          operationId: f.run.id,
+          invocationId: JSON.stringify(["rk:role", f.id]),
+          scope: { sessionId: "rk:role" },
+          signal: f.run.signal,
+          memo: { getMemo: expect.any(Function), setMemo: expect.any(Function) },
+        }),
+      );
       expect(f.pauseApproval).toHaveBeenCalledExactlyOnceWith("stored-effect");
       expect(f.runApproved).not.toHaveBeenCalled();
     } finally {

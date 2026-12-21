@@ -83,7 +83,7 @@ export interface SessionConfig {
   /** Pi resolves it for each tool batch (`drive/tools.js` `resolveToolContext`). */
   toolContext?: NonNullable<AgentHarnessOptions<RakazoToolContext>["toolContext"]>;
   /** The runner's tools by stored name, for a card answered with a press (`dispatchApproved`). */
-  toolSet?: SessionToolSet;
+  toolSet?: Pick<SessionToolSet, "byName">;
   compaction: CompactionSettings;
   retry: RetryPolicy;
   streamOptions: AgentHarnessStreamOptions;
