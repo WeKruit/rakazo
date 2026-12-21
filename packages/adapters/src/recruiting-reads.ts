@@ -4117,7 +4117,7 @@ export type RoleCandidatesSources = {
         rows: RoleCandidatesCrmRow[];
         total?: number;
       }
-    | { status: "unavailable" }
+    | { status: "unavailable"; code?: RecruitingRoleCandidatesOutput["crmErrorCode"] }
   >;
 };
 
@@ -4347,6 +4347,7 @@ export async function mergeRoleCandidates(
       replied: outreach.replied ?? 0,
     },
     crmStatus: crm.status,
+    ...(crm.status === "unavailable" && crm.code && { crmErrorCode: crm.code }),
     crmCountsComplete: crmComplete,
   };
 }
@@ -4506,7 +4507,10 @@ export async function getRecruitingRoleCandidates(
     } catch (error) {
       // Never substitute stored data when current source authorization cannot be verified.
       if (!(error instanceof ORPCError) && !(error instanceof IsolationError)) throw error;
-      return { status: "unavailable" };
+      const code = error instanceof IsolationError ? "NOT_FOUND" : error.code;
+      return code === "NOT_FOUND" || code === "UNAUTHORIZED" || code === "FORBIDDEN"
+        ? { status: "unavailable", code }
+        : { status: "unavailable" };
     }
     return { status: "ok", rows, ...(total !== undefined ? { total } : {}) };
   }

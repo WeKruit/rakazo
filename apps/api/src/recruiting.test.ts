@@ -4179,12 +4179,14 @@ describe("live CRM browser reads", () => {
           ? Promise.resolve([])
           : f.mockPrisma.$queryRaw(strings, ...values),
     } as unknown as PrismaClient;
-    const page = await api.getRecruitingRoleCandidates(
-      { ...f.deps, prisma: database, artifacts: {} as ArtifactStore },
-      actor,
-      target,
-      { threadId: target.threadId },
-    );
+    const read = () =>
+      api.getRecruitingRoleCandidates(
+        { ...f.deps, prisma: database, artifacts: {} as ArtifactStore },
+        actor,
+        target,
+        { threadId: target.threadId, rankingGroup: "unscored" },
+      );
+    const page = await read();
     expect(page.crmStatus).toBe("ok");
     expect(candidatesOperations.listRecruitingRoleCandidateIdentities).toHaveBeenCalledWith(
       database,
@@ -4202,6 +4204,16 @@ describe("live CRM browser reads", () => {
       },
     ]);
     expect(accountHistory).toHaveBeenCalledTimes(1);
+    f.results.list_crm_candidates = null;
+    const partial = await read();
+    expect(partial.crmStatus).toBe("unavailable");
+    expect(partial.crmErrorCode).toBeUndefined();
+    f.assignment.allowedTools = f.assignment.allowedTools.filter((t) => t !== "list_crm_candidates");
+    expect(await read()).toMatchObject({
+      crmStatus: "unavailable",
+      crmErrorCode: "NOT_FOUND",
+      items: [{ key: "sourced:source", crm: null }],
+    });
   });
   it("reports no optional CRM sources when the product role has no CRM configured", async () => {
     const f = browserFixture();

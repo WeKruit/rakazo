@@ -1,12 +1,14 @@
 import "../../shared/query.test-support";
 // @vitest-environment jsdom
 import { ORPCError } from "@orpc/client";
+import { InfiniteQueryObserver } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+const roleCandidates = vi.hoisted(() => vi.fn());
 const listCandidates = vi.hoisted(() => vi.fn());
 const crmData = vi.hoisted(() => vi.fn());
 const correspondence = vi.hoisted(() => vi.fn());
@@ -22,7 +24,7 @@ vi.mock("../../shared/read-retry", async (importOriginal) => {
   };
 });
 vi.mock("../../shared/rpc", () => ({
-  rpc: { recruiting: { listCandidates, crmData, correspondence, roleCampaign } },
+  rpc: { recruiting: { listCandidates, roleCandidates, crmData, correspondence, roleCampaign } },
 }));
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
@@ -33,6 +35,10 @@ vi.mock("@lingui/react/macro", () => ({
   }),
 }));
 
+import {
+  clearRecruitingReads,
+  createRecruitingReadCache,
+} from "../../shared/recruiting-read-cache";
 import { RecruitingChatContextProvider } from "../chat/recruiting-chat-context";
 import { ContactsTab } from "./ContactsTab";
 import type { RecruitingDetailController } from "./detail";
@@ -41,7 +47,7 @@ import { InboxWithReply, replyStatus } from "./InboxTab";
 import { InterviewTab } from "./InterviewTab";
 import { InboxTab, SequenceTab } from "./index";
 import { RoleCampaignCard } from "./SequenceTab";
-import { OpenConnectionsContext } from "./shared";
+import { LoadMore, OpenConnectionsContext, useKeyedPages } from "./shared";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const ROLE = "00000000-0000-4000-8000-000000000002";
@@ -229,6 +235,7 @@ it("lists the role's CRM contacts with stage and saved email status", async () =
       organizationId: ORG,
       crmRoleId: ROLE,
     }),
+    { signal: expect.any(AbortSignal) },
   );
   const ada = [...view.querySelectorAll("tbody tr")].find((row) =>
     row.textContent?.includes("Ada"),
@@ -470,6 +477,7 @@ it("shows every candidate's stored mail for the role by default in one read", as
   await settle();
   expect(crmData).toHaveBeenCalledWith(
     expect.objectContaining({ operation: "roleMail", crmRoleId: ROLE, organizationId: ORG }),
+    { signal: expect.any(AbortSignal) },
   );
   expect(crmData.mock.calls.some(([input]) => input.operation === "mail")).toBe(false);
   expect(view.querySelectorAll('ul[aria-label="Candidates"] > li')).toHaveLength(2);
@@ -1035,6 +1043,7 @@ it("reads the role's Interview stage from the CRM", async () => {
   await settle();
   expect(crmData).toHaveBeenCalledWith(
     expect.objectContaining({ operation: "candidates", crmRoleId: ROLE, stage: "Interview" }),
+    { signal: expect.any(AbortSignal) },
   );
   expect(crmData.mock.calls.some(([input]) => input.operation === "important")).toBe(false);
   expect(view.textContent).toContain("Ada");
@@ -1294,6 +1303,370 @@ it("skips the CRM binding read for a sourced-only filter", async () => {
   expect(view.querySelector("tbody")?.textContent).toContain("Ada");
   expect(listCandidates).not.toHaveBeenCalled();
   expect(crmData).not.toHaveBeenCalled();
+});
+
+function cachedContacts() {
+  return {
+    ...props,
+    crmTarget: target,
+    readCache: createRecruitingReadCache(),
+    readCacheScope: "current",
+  };
+}
+
+it.each(["FORBIDDEN", "UNAUTHORIZED", "NOT_FOUND", "SERVICE_UNAVAILABLE", "CONFLICT"])(
+  "handles %s on a CRM refresh without dropping independent search results",
+  async (code) => {
+    const cached = cachedContacts();
+    const tab = (refreshSignal: number) => (
+      <ContactsTab
+        {...cached}
+        refreshSignal={refreshSignal}
+        sourced={sourcedRead({ items: [sourcedAda], total: 1 })}
+      />
+    );
+    crmData.mockResolvedValueOnce(candidatesPage).mockRejectedValue(new ORPCError(code));
+    const view = await mount(tab(0));
+    expect(view.textContent).toContain("Ben");
+    await view.rerender(tab(1));
+    expect(view.textContent).toContain("Could not load candidate records");
+    expect(view.textContent).toContain("Ada");
+    const retained = code === "SERVICE_UNAVAILABLE" || code === "CONFLICT";
+    expect(view.textContent?.includes("Ben")).toBe(retained);
+    expect(JSON.stringify(cached.readCache.client.getQueriesData({})).includes("Ben")).toBe(
+      retained,
+    );
+    crmData.mockResolvedValue(candidatesPage);
+    await act(async () => view.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
+    await settle();
+    expect(view.textContent).toContain("Ben");
+    expect(view.querySelector('[role="alert"]')).toBeNull();
+  },
+);
+
+it.each(["FORBIDDEN", "SERVICE_UNAVAILABLE"])("handles %s on CRM append", async (code) => {
+  crmData
+    .mockResolvedValueOnce({ ...candidatesPage, nextOffset: 2, total: 3 })
+    .mockRejectedValueOnce(new ORPCError(code))
+    .mockResolvedValue(candidatesPage);
+  const view = await mount(<ContactsTab {...props} crmTarget={target} />);
+  await settle();
+  const denied = code === "FORBIDDEN";
+  expect(view.textContent?.includes("Ben")).toBe(!denied);
+  await act(async () => view.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
+  await settle();
+  expect(crmData.mock.calls[2]?.[0].offset).toBe(denied ? undefined : 2);
+  expect(view.textContent).toContain("Ben");
+});
+
+const fullPage = Array.from({ length: 50 }, (_, i) => person(String(i), `Person${i}`));
+
+it("retries a failed CRM append from a restored page beyond the first 50 rows", async () => {
+  crmData
+    .mockResolvedValueOnce({ ...candidatesPage, items: fullPage, nextOffset: 50, total: 51 })
+    .mockRejectedValueOnce(new ORPCError("SERVICE_UNAVAILABLE"))
+    .mockResolvedValueOnce({
+      ...candidatesPage,
+      items: [person(BEN, "Ben")],
+      offset: 50,
+      total: 51,
+    });
+  const view = await mount(
+    <ContactsTab
+      {...props}
+      crmTarget={target}
+      directory={{ page: 1, onPage: vi.fn(), layout: undefined }}
+    />,
+  );
+  await settle();
+  expect(view.textContent).toContain("Person0");
+  expect(view.textContent).toContain("Could not load candidate records");
+  await act(async () => view.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
+  await settle();
+  expect(crmData.mock.calls[2]?.[0].offset).toBe(50);
+  expect(view.textContent).toContain("Ben");
+});
+
+it.each([0, 1, 2])(
+  "rejects an old sibling page arriving %i microtasks after denial",
+  async (gap) => {
+    const { client } = createRecruitingReadCache();
+    const filters = ["Ada", "Ben"].map((filter) => {
+      const queryKey = ["recruiting", "binding", filter, "pages"];
+      let resolve!: (value: string) => void;
+      let reject!: (error: Error) => void;
+      const pending = new Promise<string>((ok, fail) => {
+        resolve = ok;
+        reject = fail;
+      });
+      const read = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(filter);
+      const observer = new InfiniteQueryObserver(client, {
+        queryKey,
+        meta: { candidateScope: "binding" },
+        queryFn: read,
+        initialPageParam: 0,
+        getNextPageParam: () => undefined,
+      });
+      const stop = observer.subscribe(() => {});
+      return { queryKey, observer, resolve, reject, read, stop };
+    });
+    filters[0]!.reject(new ORPCError("NOT_FOUND"));
+    for (let i = 0; i < gap; i++) await Promise.resolve();
+    filters[1]!.resolve("old");
+    await settle();
+    for (const { queryKey, observer, read } of filters) {
+      expect(client.getQueryData(queryKey)).toMatchObject({ pages: [] });
+      expect(observer.getCurrentResult().data?.pages).toEqual([]);
+      expect(read).toHaveBeenCalledTimes(1);
+    }
+    for (const { queryKey, observer, stop } of filters) {
+      await observer.refetch();
+      expect(client.getQueryData(queryKey)).toMatchObject({ pages: [queryKey[2]] });
+      stop();
+    }
+  },
+);
+
+it("ignores a settled denial from an already cleared query instance", async () => {
+  const cache = createRecruitingReadCache();
+  const queryKey = ["recruiting", "binding", "Ada", "pages"];
+  const read = cache.client.fetchQuery({
+    queryKey,
+    meta: { candidateScope: "binding" },
+    queryFn: () => Promise.reject(new ORPCError("NOT_FOUND")),
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  clearRecruitingReads(cache);
+  const fresh = { pages: ["fresh"], pageParams: [0] };
+  cache.client.setQueryData(queryKey, fresh);
+  await expect(read).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(cache.client.getQueryData(queryKey)).toEqual(fresh);
+});
+
+it("evicts the ordinary filter after an unscored denial without a shell cache", async () => {
+  const tab = (unscoredThreadId?: string) => (
+    <ContactsTab
+      {...props}
+      crmTarget={target}
+      sourced={sourcedRead({ unscoredThreadId, total: 0 })}
+    />
+  );
+  crmData.mockResolvedValueOnce(candidatesPage).mockReturnValue(new Promise(() => {}));
+  roleCandidates.mockResolvedValue({ crmStatus: "unavailable", crmErrorCode: "NOT_FOUND" });
+  const view = await mount(tab());
+  expect(view.textContent).toContain("Ben");
+  await view.rerender(tab("thread"));
+  expect(view.textContent).toContain("Could not load candidate records");
+  await view.rerender(tab());
+  expect(view.textContent).not.toContain("Ben");
+});
+
+it("clears all filters of the denied binding only, including unscored results", async () => {
+  const binding = cachedContacts();
+  const tab = (scope: string, query?: string, unscoredThreadId?: string) => (
+    <ContactsTab
+      {...binding}
+      readCacheScope={scope}
+      sourced={sourcedRead({ query, unscoredThreadId, total: 0 })}
+    />
+  );
+  crmData
+    .mockResolvedValueOnce({ ...candidatesPage, items: [person(ADA, "Other")] })
+    .mockResolvedValueOnce(candidatesPage);
+  roleCandidates
+    .mockResolvedValueOnce({
+      items: [{ key: "crm:ben", name: "Ben", crm: person(BEN, "Ben"), sourced: null }],
+      crmStatus: "ok",
+      nextCursor: null,
+      total: 1,
+    })
+    .mockRejectedValueOnce(new ORPCError("NOT_FOUND"));
+  const view = await mount(tab("other"));
+  await view.rerender(tab("current"));
+  await view.rerender(tab("current", "Ben", "thread"));
+  expect(view.textContent).toContain("Ben");
+  await view.rerender(tab("current", "B", "thread"));
+  expect(view.textContent).toContain("Could not load candidate records");
+  const cached = JSON.stringify(
+    binding.readCache.client.getQueriesData({}).map(([, data]) => data),
+  );
+  expect(cached).not.toContain("Ben");
+  expect(cached).toContain("Other");
+});
+
+it("shows the last available page on CRM failure without overwriting the restored page", async () => {
+  crmData.mockRejectedValue(new ORPCError("CONFLICT"));
+  const onPage = vi.fn();
+  const view = await mount(
+    <ContactsTab
+      {...props}
+      crmTarget={target}
+      directory={{ page: 1, onPage, layout: undefined }}
+      sourced={sourcedRead({ items: [sourcedAda], total: 1 })}
+    />,
+  );
+  expect(view.textContent).toContain("1 loaded");
+  expect(view.textContent).toContain("Ada");
+  expect(onPage).not.toHaveBeenCalled();
+});
+
+it.each(["denial", "cursor"])("shares a refresh across observers on %s", async (scenario) => {
+  const cached = cachedContacts();
+  const pair = (refreshSignal: number) => {
+    const directory =
+      scenario === "cursor"
+        ? { page: refreshSignal, onPage: vi.fn(), layout: undefined }
+        : undefined;
+    const tab = <ContactsTab {...cached} refreshSignal={refreshSignal} directory={directory} />;
+    return (
+      <>
+        {tab}
+        {tab}
+      </>
+    );
+  };
+  let finish!: () => void;
+  const first = { ...candidatesPage, items: fullPage, nextOffset: 50, total: 52 };
+  if (scenario === "cursor") {
+    crmData
+      .mockResolvedValueOnce(first)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = () => resolve({ ...first, nextOffset: 51 });
+        }),
+      )
+      .mockResolvedValue(candidatesPage);
+  } else
+    crmData.mockResolvedValueOnce(candidatesPage).mockRejectedValue(new ORPCError("FORBIDDEN"));
+  const view = await mount(pair(0));
+  await view.rerender(pair(1));
+  expect(crmData).toHaveBeenCalledTimes(2);
+  if (scenario === "cursor") {
+    await act(async () => finish());
+    await settle();
+    expect(crmData.mock.calls.map(([input]) => input.offset)).toEqual([undefined, undefined, 51]);
+  } else {
+    await view.rerender(pair(1));
+    expect(view.textContent).not.toContain("Ben");
+    expect(view.querySelectorAll('[role="alert"]')).toHaveLength(2);
+    expect(crmData).toHaveBeenCalledTimes(2);
+  }
+});
+
+it.each(["clear", "unmount"])("does not restart a queued CRM read after %s", async (end) => {
+  const cached = cachedContacts();
+  let reject!: (error: unknown) => void;
+  crmData
+    .mockReturnValueOnce(
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+    )
+    .mockResolvedValue(candidatesPage);
+  const tab = (refreshSignal: number) => (
+    <ContactsTab key="old" {...cached} refreshSignal={refreshSignal} />
+  );
+  const view = await mount(tab(0));
+  await view.rerender(tab(1));
+  if (end === "clear") await act(async () => clearRecruitingReads(cached.readCache, "current"));
+  else await view.rerender(null);
+  expect(crmData.mock.calls[0]?.[1]?.signal.aborted).toBe(true);
+  expect(crmData).toHaveBeenCalledTimes(1);
+  await view.rerender(
+    <>
+      <ContactsTab {...cached} />
+      <ContactsTab {...cached} />
+    </>,
+  );
+  expect(view.textContent?.match(/Ben/g)).toHaveLength(2);
+  await act(async () => reject(new ORPCError("NOT_FOUND")));
+  expect(view.textContent?.match(/Ben/g)).toHaveLength(2);
+});
+
+it("evicts an earlier filter before a denied first read starts its queued refresh", async () => {
+  const cached = cachedContacts();
+  const tab = (query: string, refreshSignal = 0) => (
+    <ContactsTab
+      {...cached}
+      refreshSignal={refreshSignal}
+      sourced={sourcedRead({ query, total: 0 })}
+    />
+  );
+  let reject!: (error: unknown) => void;
+  crmData
+    .mockResolvedValueOnce(candidatesPage)
+    .mockReturnValueOnce(
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+    )
+    .mockReturnValue(new Promise(() => {}));
+  const view = await mount(tab("Ben"));
+  expect(view.textContent).toContain("Ben");
+  await view.rerender(tab("Ada"));
+  await view.rerender(tab("Ada", 1));
+  await act(async () => reject(new ORPCError("NOT_FOUND")));
+  await view.rerender(tab("Ben", 1));
+  expect(view.textContent).not.toContain("Ben");
+});
+
+it("disables Load more while another list is refreshing", async () => {
+  const load = vi
+    .fn()
+    .mockResolvedValueOnce({ next: 1 })
+    .mockReturnValue(new Promise(() => {}));
+  function List({ refresh }: { refresh: number }) {
+    const pages = useKeyedPages("list", load, (page: { next: number }) => page.next, {}, refresh);
+    return <LoadMore pages={pages} />;
+  }
+  const view = await mount(<List refresh={0} />);
+  expect(view.querySelector("button")?.disabled).toBe(false);
+  await view.rerender(<List refresh={1} />);
+  expect(view.querySelector("button")?.disabled).toBe(true);
+});
+
+it("retries the unscored cursor, keeps pages on refresh failure and clears them on denial", async () => {
+  const [first, second] = candidatesPage.items.map((crm, index) => ({
+    items: [{ key: `crm:${crm.candidateId}`, name: crm.name, crm, sourced: null }],
+    crmStatus: "ok",
+    nextCursor: index ? null : "second",
+    total: null,
+  }));
+  const unavailable = { items: [], crmStatus: "unavailable", nextCursor: null, total: null };
+  let resume!: () => void;
+  roleCandidates
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(unavailable)
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        resume = () => resolve(second);
+      }),
+    )
+    .mockResolvedValueOnce(unavailable)
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ ...unavailable, crmErrorCode: "NOT_FOUND" });
+  const sourced = sourcedRead({ total: 0, unscoredThreadId: "thread" });
+  const tab = (refreshSignal: number) => (
+    <ContactsTab {...props} crmTarget={target} refreshSignal={refreshSignal} sourced={sourced} />
+  );
+  const view = await mount(tab(0));
+  await settle();
+  expect(view.textContent).toContain("Could not load candidate records");
+  await act(async () => view.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
+  expect(view.textContent).toContain("Ada");
+  await act(async () => resume());
+  await settle();
+  expect(roleCandidates.mock.calls[2]?.[0].cursor).toBe("second");
+  expect(view.querySelector('[role="alert"]')).toBeNull();
+  expect(view.textContent).toContain("Ben");
+  await view.rerender(tab(1));
+  expect(view.textContent).toContain("Ben");
+  expect(view.textContent).toContain("Ada");
+  await view.rerender(tab(2));
+  expect(view.textContent).not.toContain("Ben");
+  expect(view.textContent).not.toContain("Ada");
+  expect(view.textContent).toContain("Could not load candidate records");
 });
 
 it("shows a failed source as a compact Retry that re-reads only that source", async () => {

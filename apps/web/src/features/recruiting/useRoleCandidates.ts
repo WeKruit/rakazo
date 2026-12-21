@@ -1,15 +1,21 @@
+import { ORPCError } from "@orpc/client";
 import type {
   RecruitingCandidate,
   RecruitingCrmDataOutput,
   RecruitingRoleCandidate,
 } from "@rakazo/contracts";
-import { useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { rpc } from "../../shared/rpc";
 import type { RoleCandidateRow } from "./roleCandidates";
 import { isRecordId, mergeRoleCandidates } from "./roleCandidates";
 import type { RecruitingTabProps } from "./shared";
-import { useCrmPages, useRecruitingQueryCache, useRefreshRevalidation, useRoleCrm } from "./shared";
+import {
+  candidatePageSlot,
+  useCrmPages,
+  useKeyedPages,
+  useRecruitingQueryCache,
+  useRoleCrm,
+} from "./shared";
 
 export type CrmCandidate = Extract<
   RecruitingCrmDataOutput,
@@ -60,49 +66,33 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
     sourced?.includeCrm === false ? { ...props, crmTarget: null } : props,
     bindingReload,
   );
+  const scope = { ...props, readCache: useRecruitingQueryCache(props.readCache), reload };
   const query = sourced?.query?.trim();
   const unscoredThread =
     sourced?.includeCrm && crm.status === "ready" ? sourced.unscoredThreadId : undefined;
-  const cache = useRecruitingQueryCache(props.readCache);
-  const unscoredKey = [
-    "recruiting",
-    `${props.readCacheScope ?? ""}:unscored-contacts`,
-    props.spaceId,
-    props.roleId,
-    unscoredThread,
-    props.crmTarget,
-    query,
-    reload,
-  ];
-  const unscored = useInfiniteQuery(
-    {
-      queryKey: unscoredKey,
-      enabled: !!unscoredThread && !!props.conversation,
-      initialPageParam: undefined as string | undefined,
-      queryFn: ({ pageParam, signal }) =>
-        rpc.recruiting.roleCandidates(
-          {
-            ...props.conversation!,
-            threadId: unscoredThread!,
-            rankingGroup: "unscored",
-            limit: 100,
-            query,
-            cursor: pageParam,
-          },
-          { signal },
-        ),
-      getNextPageParam: (page) => page.nextCursor ?? undefined,
+  const unscored = useKeyedPages(
+    unscoredThread && props.conversation
+      ? JSON.stringify(["unscored", props.roleId, unscoredThread, query])
+      : null,
+    async (cursor: string | undefined, signal) => {
+      const page = await rpc.recruiting.roleCandidates(
+        {
+          ...props.conversation!,
+          threadId: unscoredThread!,
+          rankingGroup: "unscored",
+          limit: 100,
+          query,
+          cursor,
+        },
+        { signal },
+      );
+      if (page.crmStatus === "unavailable")
+        throw new ORPCError(page.crmErrorCode ?? "SERVICE_UNAVAILABLE");
+      return page;
     },
-    cache.client,
-  );
-  // A live update revalidates the loaded pages in place instead of starting a new list.
-  useRefreshRevalidation(
-    cache,
-    unscoredKey,
-    unscoredThread ? JSON.stringify(unscoredKey) : null,
-    props.refreshSignal,
-    unscored.refetch,
-    !!unscoredThread,
+    (page) => page.nextCursor,
+    unscoredThread ? candidatePageSlot(crm, scope) : { cache: scope.readCache },
+    [props.refreshSignal, reload],
   );
   const crmPages = useCrmPages(
     crm,
@@ -110,7 +100,7 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
     crm.status === "ready" && !unscoredThread && (sourced?.includeCrm ?? true)
       ? { crmRoleId: crm.target.crmRoleId, ...(query ? { query } : {}) }
       : null,
-    { ...props, reload },
+    scope,
   );
   const crmData = unscoredThread ? undefined : crmPages.data;
   const sourcedItems = sourced?.items;
@@ -177,9 +167,7 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
   const rows = useMemo((): RoleCandidate[] => {
     if (!unscoredThread) return localRows;
     const joined = new Map(
-      unscored.data?.pages.flatMap((page) =>
-        page.items.map((person) => [person.key, person] as const),
-      ),
+      unscored.pages?.flatMap((page) => page.items.map((person) => [person.key, person] as const)),
     );
     const rows: RoleCandidate[] = localRows.map((row) => {
       const person = joined.get(row.key);
@@ -208,20 +196,9 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
       });
     }
     return rows;
-  }, [localRows, unscoredThread, unscored.data, sourced?.hasMore]);
+  }, [localRows, unscoredThread, unscored.pages, sourced?.hasMore]);
   const crmTotal = crmData?.total ?? null;
-  const contactsRead = unscoredThread
-    ? {
-        loading: unscored.isPending,
-        failed:
-          unscored.isError ||
-          Boolean(unscored.data?.pages.some((page) => page.crmStatus === "unavailable")),
-        hasMore: unscored.hasNextPage,
-        loadMore: () => void unscored.fetchNextPage(),
-        loadingMore: unscored.isFetchingNextPage,
-        moreFailed: unscored.isFetchNextPageError,
-      }
-    : crmPages;
+  const contactsRead = unscoredThread ? unscored : crmPages;
   const crmRead = {
     loading: crm.status === "loading" || contactsRead.loading,
     failed: crm.status === "failed" || contactsRead.failed,
@@ -239,7 +216,7 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
   // only after both included sources have been exhausted.
   const total = unscoredThread
     ? sourcedReady && !crmRead.failed
-      ? (unscored.data?.pages[0]?.total ?? null)
+      ? (unscored.pages?.[0]?.total ?? null)
       : null
     : !sourcedReady || !crmReady
       ? null

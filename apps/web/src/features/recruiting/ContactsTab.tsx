@@ -142,12 +142,18 @@ export function ContactsTab(
     !list.sourced?.loading &&
     !list.sourced?.failed &&
     (!sourced || sourced.total !== null);
-  const page = complete
-    ? Math.min(requested, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1))
-    : requested;
+  // Show the last available page without changing the page to restore after retry.
+  const partial =
+    list.more.moreFailed ||
+    list.more.loadingMore ||
+    ((list.crmRead.failed || list.sourced?.failed) && !list.more.hasMore);
+  const page =
+    complete || partial
+      ? Math.min(requested, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1))
+      : requested;
   useEffect(() => {
-    if (page !== requested) setPage(page);
-  }, [page, requested, setPage]);
+    if (complete && page !== requested) setPage(page);
+  }, [complete, page, requested, setPage]);
   const offset = page * PAGE_SIZE;
   const pageRows = useMemo(() => rows.slice(offset, offset + PAGE_SIZE), [rows, offset]);
   useEffect(() => {
@@ -178,8 +184,11 @@ export function ContactsTab(
         <Trans>Could not load search results</Trans>
       </RetryNotice>
     ) : null,
-    list.crmRead.failed ? (
-      <RetryNotice key="crm" onRetry={list.crmRead.retry}>
+    list.crmRead.failed || list.more.moreFailed ? (
+      <RetryNotice
+        key="crm"
+        onRetry={list.more.moreFailed ? list.more.loadMore : list.crmRead.retry}
+      >
         <Trans>Could not load candidate records</Trans>
       </RetryNotice>
     ) : null,
@@ -468,7 +477,7 @@ export function ContactsTab(
                   disabled={list.more.loadingMore}
                 />
               </div>
-            ) : (
+            ) : list.more.moreFailed ? null : (
               <LoadMore pages={list.more} />
             )
           }
@@ -580,7 +589,7 @@ export function ContactsTab(
           )}
         </TabNotice>
       ) : null}
-      {!loading && !rows.length ? <LoadMore pages={list.more} /> : null}
+      {!loading && !rows.length && !list.more.moreFailed ? <LoadMore pages={list.more} /> : null}
       {unmatched.length ? (
         <section className="mt-6" aria-label={t`Saved contact lookups`}>
           <h3 className="mb-2 text-sm font-semibold">

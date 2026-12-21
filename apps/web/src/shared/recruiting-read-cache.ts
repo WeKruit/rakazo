@@ -1,6 +1,7 @@
+import { ORPCError } from "@orpc/client";
 import type { RecruitingSequenceOutput } from "@rakazo/contracts";
 import type { DehydratedState } from "@tanstack/react-query";
-import { dehydrate, hydrate, QueryClient } from "@tanstack/react-query";
+import { dehydrate, hydrate, QueryCache, QueryClient } from "@tanstack/react-query";
 import type { SavedStore } from "./saved-threads";
 import { indexedDbStore, SAVED_THREAD_IDLE_MS } from "./saved-threads";
 
@@ -8,14 +9,43 @@ import { indexedDbStore, SAVED_THREAD_IDLE_MS } from "./saved-threads";
 export type RecruitingReadCache = { client: QueryClient; epoch: number };
 
 export function createRecruitingReadCache(): RecruitingReadCache {
-  return {
-    client: new QueryClient({
-      defaultOptions: {
-        queries: { staleTime: 0, gcTime: 5 * 60_000, retry: false, refetchOnWindowFocus: false },
+  const client = new QueryClient({
+    queryCache: new QueryCache({
+      // Revoke before a queued refresh can replace the error or an observer can unmount.
+      onError(error, query) {
+        const binding = query.meta?.candidateScope;
+        if (
+          typeof binding !== "string" ||
+          !(error instanceof ORPCError) ||
+          !["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(error.code)
+        )
+          return;
+        const queries = client.getQueryCache();
+        if (queries.get(query.queryHash) !== query) return;
+        const scope = { queryKey: ["recruiting", binding] };
+        void client.cancelQueries(scope);
+        client.removeQueries({ ...scope, type: "inactive" });
+        // A successful list, even an empty one, always has a first page.
+        const empty = { pages: [], pageParams: [] };
+        client.setQueriesData(scope, empty);
+        // A settled retryer can no longer be cancelled but may still publish its old page.
+        for (const old of queries.findAll({ ...scope, fetchStatus: "fetching" })) {
+          queries.remove(old);
+          client.setQueryData(old.queryKey, empty);
+          for (const observer of [...old.observers]) {
+            // Rebind without starting a new read until the user retries.
+            const options = observer.options;
+            observer.setOptions({ ...options, staleTime: Infinity });
+            observer.setOptions(options);
+          }
+        }
       },
     }),
-    epoch: 0,
-  };
+    defaultOptions: {
+      queries: { staleTime: 0, gcTime: 5 * 60_000, retry: false, refetchOnWindowFocus: false },
+    },
+  });
+  return { client, epoch: 0 };
 }
 
 export function savedRecruitingRead(cache: RecruitingReadCache | undefined, key: string) {

@@ -6,7 +6,7 @@ import type {
   RecruitingCrmTarget,
 } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { isCancelledError, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Shimmer } from "../../shared/components/ai/primitives";
@@ -199,15 +199,16 @@ export function useKeyedPages<P, C>(
   key: string | null,
   loadPage: (cursor: C | undefined, signal?: AbortSignal) => Promise<P>,
   nextCursor: (page: P) => C | null | undefined,
-  slot: CacheSlot = {},
+  slot: CacheSlot & { candidateScope?: string } = {},
   refresh?: unknown,
 ) {
   const cache = useRecruitingQueryCache(slot.cache);
-  const queryKey = ["recruiting", slot.key ?? key, key, "pages"];
+  const queryKey = ["recruiting", slot.candidateScope ?? slot.key ?? key, key, "pages"];
   const read = useInfiniteQuery(
     {
       queryKey,
       enabled: key !== null,
+      meta: slot.candidateScope ? { candidateScope: slot.candidateScope } : undefined,
       initialPageParam: undefined as C | undefined,
       queryFn: (context) => {
         const signal = loadPage.length > 1 ? context.signal : undefined;
@@ -225,13 +226,15 @@ export function useKeyedPages<P, C>(
   const base = {
     pages,
     loading: key !== null && read.isPending,
-    failed: read.isError && !read.isFetchNextPageError,
+    failed:
+      (!!slot.candidateScope && pages?.length === 0) ||
+      (read.isError && (!read.isFetchNextPageError || !pages)),
     hasMore: key !== null && read.hasNextPage,
     loadMore: () => {
-      if (read.hasNextPage && !read.isFetchingNextPage) void read.fetchNextPage();
+      if (read.hasNextPage && !read.isFetching) void read.fetchNextPage({ cancelRefetch: false });
     },
-    loadingMore: read.isFetchingNextPage,
-    moreFailed: read.isFetchNextPageError,
+    loadingMore: !!pages && read.isFetching,
+    moreFailed: read.isFetchNextPageError && !!pages,
   };
   const result = base as typeof base & { fetching: boolean; error: unknown };
   // Read on demand, as in useKeyedRead: only a caller that reads them re-renders on fetch changes.
@@ -264,7 +267,6 @@ export function useRefreshRevalidation(
   liveEnabled.current = enabled;
   const refreshKey = JSON.stringify([key, refresh ?? null]);
   const seenRefresh = useRef(refreshKey);
-  const trailing = useRef(false);
   const seenRecoveries = useRef(recruitingOutageRecoveries());
   useEffect(() => {
     const previous = seenRefresh.current;
@@ -289,16 +291,16 @@ export function useRefreshRevalidation(
       if (query) startedThisFlush.add(query);
       return revalidate();
     }
-    if (trailing.current) return;
-    // Read the query's state, not the hook's: a render that reads `isFetching` re-renders on every
-    // fetch change, which would re-create a query a cleared read cache has just removed.
-    trailing.current = true;
-    void inFlight
-      .catch(() => undefined)
-      .then(() => {
-        trailing.current = false;
-        if (JSON.parse(seenRefresh.current)[0] === key) revalidate();
-      });
+    let active = true;
+    const afterRead = () => {
+      if (active) revalidate();
+    };
+    void inFlight.then(afterRead, (error) => {
+      if (!isCancelledError(error)) afterRead();
+    });
+    return () => {
+      active = false;
+    };
   }, [refreshKey]);
 }
 
@@ -345,6 +347,23 @@ type CrmScope = Pick<RecruitingTabProps, "spaceId" | "readCache" | "readCacheSco
   reload?: number;
 };
 
+export function candidatePageSlot(crm: RoleCrm, scope: CrmScope) {
+  if (crm.status !== "ready") return {};
+  const { mcpServerId, serverRevision, organizationId, crmRoleId } = crm.target;
+  const binding = [
+    scope.spaceId,
+    crm.conversation,
+    mcpServerId,
+    serverRevision,
+    organizationId,
+    crmRoleId,
+  ];
+  return {
+    cache: scope.readCache,
+    candidateScope: `${scope.readCacheScope ?? ""}:candidates:${JSON.stringify(binding)}`,
+  };
+}
+
 function crmRequest<O extends CrmOperation>(
   crm: RoleCrm,
   operation: O,
@@ -362,9 +381,9 @@ function crmRequest<O extends CrmOperation>(
     : null;
 }
 
-async function readCrm<O extends CrmOperation>(pinned: CrmRequest<O>) {
+async function readCrm<O extends CrmOperation>(pinned: CrmRequest<O>, signal?: AbortSignal) {
   const request = pinned as CrmRequest<CrmOperation>;
-  const value = await rpc.recruiting.crmData(request);
+  const value = await rpc.recruiting.crmData(request, { signal });
   if (
     value.operation !== request.operation ||
     ("source" in value &&
@@ -431,10 +450,16 @@ export function useCrmPages<O extends PagedOperation>(
   const request = crmRequest(crm, operation, pageInput);
   const read = useKeyedPages<PagedPage, Exclude<NextPage, null>>(
     request ? JSON.stringify([scope.spaceId, request]) : null,
-    async (next) =>
-      (await readCrm({ ...request!, ...next } as CrmRequest<O>)) as unknown as PagedPage,
+    async (next, signal) =>
+      (await readCrm({ ...request!, ...next } as CrmRequest<O>, signal)) as unknown as PagedPage,
     nextPage,
-    request ? tabCacheSlot(scope, ["crm-pages", scope.spaceId, request]) : {},
+    operation === "candidates"
+      ? request
+        ? candidatePageSlot(crm, scope)
+        : { cache: scope.readCache }
+      : request
+        ? tabCacheSlot(scope, ["crm-pages", scope.spaceId, request])
+        : {},
     [scope.refreshSignal, scope.reload],
   );
   const pages = read.pages ?? [];

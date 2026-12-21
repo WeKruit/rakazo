@@ -7,16 +7,13 @@ const reads = vi.hoisted(() => ({
   crm: { status: "ready", target: { crmRoleId: "role" } } as Record<string, unknown>,
   pages: {} as Record<string, unknown>,
 }));
-vi.mock("./shared", async () => {
-  const { createRecruitingReadCache } = await import("../../shared/recruiting-read-cache");
-  const cache = createRecruitingReadCache();
-  return {
-    useRecruitingQueryCache: () => cache,
-    useRoleCrm: () => reads.crm,
-    useCrmPages: () => reads.pages,
-    useRefreshRevalidation: () => {},
-  };
-});
+vi.mock("./shared", () => ({
+  candidatePageSlot: () => ({}),
+  useRecruitingQueryCache: vi.fn(),
+  useKeyedPages: () => ({}),
+  useRoleCrm: () => reads.crm,
+  useCrmPages: () => reads.pages,
+}));
 
 import { type SourcedCandidatesRead, useRoleCandidates } from "./useRoleCandidates";
 
