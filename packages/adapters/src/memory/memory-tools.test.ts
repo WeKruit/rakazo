@@ -121,6 +121,8 @@ describe("memory paths", () => {
 
 describe("runMemoryCommand", () => {
   it("saves each folder to its own store, addressed by this run's bot and group", async () => {
+    expect(MEMORY_TOOL.description).toContain("Role directory");
+    expect(MEMORY_TOOL.description).toContain("Role memory");
     const s = store();
     for (const path of [
       "/memories/agent/MEMORY.md",

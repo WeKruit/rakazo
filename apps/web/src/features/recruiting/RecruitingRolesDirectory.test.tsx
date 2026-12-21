@@ -254,7 +254,10 @@ it("shows each role's pipeline and next step, and opens its record with requirem
   const record = container.querySelector("article")!;
   expect(record.textContent).toContain("Approve the first email?");
   expect(record.textContent).toContain("Requirements of thread-1");
+  expect(record.textContent).toContain("Role memory");
   expect(record.textContent).toContain("MEMORY.md");
+  expect(record.textContent).toContain("Visa sponsorship: yes.");
+  expect([...record.querySelectorAll("button")].some((b) => b.textContent === "Edit")).toBe(true);
   const open = [...record.querySelectorAll("a")].find((a) => a.textContent === "Open role")!;
   expect(open.getAttribute("href")).toBe("/app/g/group-1?view=conversation");
   act(() => open.click());
