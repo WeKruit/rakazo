@@ -2207,6 +2207,14 @@ async function runClaudeQuery(
           if (consumed.includes(uuid) || peer.id === originId) incoming.push(i);
           else pending.push(i);
         }
+        // The CLI journals a peer folded into an active turn as a queued command without a
+        // live user frame. The mirror recorded its receipt; the answer's own parent chain binds it.
+        if (endpoint.title === "kruit" && lastAnswer && m.subtype === "success" && !error && !held)
+          for (const row of await pendingSessionInputs(db, key.sessionId)) {
+            const i = row as unknown as Input;
+            if (i.payload.nativePeer && ![...incoming, ...pending].some((known) => known.id === i.id))
+              pending.push(i);
+          }
         if (pending.length && lastAnswer && m.subtype === "success" && !error && !held) {
           const folded = await foldedSupervisorPrompts(
             db,

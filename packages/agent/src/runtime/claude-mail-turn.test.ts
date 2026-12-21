@@ -24,6 +24,12 @@ const native = vi.hoisted(() => ({
   openRequest: vi.fn(async (): Promise<string | null> => null),
   judgeYes: vi.fn(async (): Promise<number | undefined> => undefined),
   runFacts: vi.fn(async (): Promise<unknown> => []),
+  folded: vi.fn(async (..._args: unknown[]): Promise<string[]> => []),
+  bind: vi.fn(async (_args: unknown) => ({ count: 1 })),
+}));
+vi.mock("./claude-peer-inbox.js", async (load) => ({
+  ...(await load<typeof import("./claude-peer-inbox.js")>()),
+  foldedSupervisorPrompts: native.folded,
 }));
 vi.mock("@rakazo/adapters/modules/recruiting/search/open-request-at-stop", () => ({ openRequestAtStop: native.openRequest }));
 vi.mock("@rakazo/adapters/modules/recruiting/candidates/recheck-shown", () => ({ recheckShownPeople: vi.fn() }));
@@ -152,7 +158,7 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
               : null,
       findMany: async () => state.get("transcriptInputs") ?? [],
     },
-    sessionInput: { findFirst: async () => null },
+    sessionInput: { findFirst: async () => null, updateMany: native.bind },
     run: {
       count: async () => 0,
       findFirst: async () => null,
@@ -569,6 +575,43 @@ it("preserves a delegated template in the final final reply across separate resp
   expect(posted.filter((text) => text === template)).toHaveLength(1);
   expect(posted.join("\n")).not.toContain("outreach");
   expect(native.dispatch).not.toHaveBeenCalled();
+});
+
+// The CLI journals a peer folded into an active Kruit turn as a queued command and echoes no
+// live user frame. Only the answer whose own parent chain holds that receipt can settle it.
+it.each([
+  ["binds", ["queued"]],
+  ["leaves unconsumed", []],
+] as const)("%s a journaled peer receipt by the Kruit answer's parent chain", async (_case, folded) => {
+  native.title = "kruit";
+  native.folded.mockResolvedValueOnce([...folded]);
+  const rows: { id: string }[] = [{ ...human, messageId: "typed" } as typeof human];
+  const peer = {
+    id: "peer-input", kind: "followUp", trigger: "bot_message",
+    payload: { internal: true, text: "Private role result", nativePeer: { id: "msg", sender: "role-a", prompt: "queued" } },
+  };
+  await worker(rows, async function* (_stop, next) {
+    const id = await next();
+    rows.push(peer);
+    yield { type: "assistant", uuid: "answer", message: { content: [{ type: "text", text: "Parent received." }] } };
+    yield { ...success(id), result: "Parent received." };
+  });
+  expect(native.folded).toHaveBeenCalledWith(expect.anything(), "session", "answer", [human.id], ["queued"]);
+  const delivered = native.delivered.mock.calls.map((call) => call[2]);
+  if (folded.length) {
+    expect(native.bind).toHaveBeenCalledExactlyOnceWith({
+      where: { sessionId: "session", id: { in: [peer.id] }, deliveredAt: null },
+      data: { piEntryId: "answer", operationId: human.id },
+    });
+    expect(delivered).toContain(peer.id);
+  } else {
+    expect(native.bind).not.toHaveBeenCalled();
+    expect(delivered).not.toContain(peer.id);
+  }
+  expect(new Set(native.post.mock.calls.map((call) => JSON.stringify(call)))).toEqual(
+    new Set([JSON.stringify([human.id, "Parent received.", "answer"])]),
+  );
+  expect(JSON.stringify(native.post.mock.calls)).not.toContain("Private role result");
 });
 
 it("reuses the streamed template identity when the final answer repeats it", async () => {
