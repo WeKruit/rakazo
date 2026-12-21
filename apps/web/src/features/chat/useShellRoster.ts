@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/client";
 import type {
   Bot,
   BotSection,
@@ -32,23 +33,14 @@ import { sidebarGroupsForSpaces } from "./space-sidebar";
 
 export const ARCHIVED_GROUPS_PER_PAGE = 20;
 
-/** One page of archived roles and their total; a routed archived role is added so its link opens. */
-async function readArchivedGroups(page: number, routedId: string | null, rolesOnly: boolean) {
+async function readArchivedGroups(page: number, rolesOnly: boolean) {
   const read = await rpc.groups.page({
     archived: true,
     ...(rolesOnly ? { rolesOnly } : {}),
     offset: page * ARCHIVED_GROUPS_PER_PAGE,
     limit: ARCHIVED_GROUPS_PER_PAGE,
   });
-  let groups = read.items;
-  if (routedId && !groups.some((group) => group.id === routedId)) {
-    const routed = await rpc.groups.get({ groupId: routedId }).catch(() => null);
-    if (routed?.archivedAt) {
-      const { messages: _messages, ...group } = routed;
-      groups = [...groups, group];
-    }
-  }
-  return { groups, total: read.total ?? read.items.length, page, rolesOnly };
+  return { groups: read.items, total: read.total ?? read.items.length, page, rolesOnly };
 }
 
 function collapsedSidebarSectionsStorageKey(userId: string | null | undefined): string | null {
@@ -150,8 +142,6 @@ export function useShellRoster({
   onBootstrapThread: (bootstrap: Awaited<ReturnType<typeof takeInitialBootstrap>>) => void;
 }) {
   const [groups, setGroups] = useState<Group[]>([]);
-  const groupsRef = useRef(groups);
-  groupsRef.current = groups;
 
   const [bots, setBots] = useState<Bot[]>([]);
   const botsRef = useRef(bots);
@@ -235,12 +225,36 @@ export function useShellRoster({
     (isAccountRecruitingView(searchParamsRef.current.get("view")) ||
       ["analytics", "todo", "roles", "company"].includes(searchParamsRef.current.get("view") ?? ""));
 
+  // A newly opened role may be readable before it appears in the navigation list.
+  async function resolveRoutedGroup(id: string, archived: Group[], landing: string) {
+    if (pendingGroupCreations.current.has(id) || archived.some((group) => group.id === id)) return;
+    const user = botsRefreshUser.current;
+    const applied = botsRefreshApplied.current;
+    const current = () =>
+      user === botsRefreshUser.current &&
+      applied === botsRefreshApplied.current &&
+      routeGroupId.current === id;
+    try {
+      const { messages: _messages, ...group } = await rpc.groups.get({ groupId: id });
+      if (!current()) return;
+      const update = group.archivedAt ? setArchivedGroups : setGroups;
+      update((rows) => (rows.some((row) => row.id === id) ? rows : [...rows, group]));
+    } catch (error) {
+      if (
+        current() &&
+        error instanceof ORPCError &&
+        ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(error.code)
+      )
+        landOn(navigate, searchParamsRef.current, landing);
+    }
+  }
+
   const archivedPageRequest = useRef(0);
   const openArchivedGroupPage = useCallback(
     (page: number) => {
       const request = ++archivedPageRequest.current;
       const user = botsRefreshUser.current;
-      return readArchivedGroups(page, null, showToolActivityRef.current === false).then((read) => {
+      return readArchivedGroups(page, showToolActivityRef.current === false).then((read) => {
         if (request === archivedPageRequest.current && user === botsRefreshUser.current)
           applyArchivedGroups(read);
       });
@@ -287,14 +301,7 @@ export function useShellRoster({
               rpc.spaces.list(),
               includeArchived ? rpc.bots.listArchived() : Promise.resolve(null),
               includeArchived
-                ? readArchivedGroups(
-                    archivedGroupPageRef.current,
-                    routeGroupId.current &&
-                      !groupsRef.current.some((group) => group.id === routeGroupId.current)
-                      ? routeGroupId.current
-                      : null,
-                    showToolActivityRef.current === false,
-                  )
+                ? readArchivedGroups(archivedGroupPageRef.current, showToolActivityRef.current === false)
                 : Promise.resolve(null),
             ] as const;
             try {
@@ -354,19 +361,12 @@ export function useShellRoster({
               if (developerView === null) continue;
               const currentGroupId = routeGroupId.current;
               if (currentGroupId) {
-                if (
-                  !pendingGroupCreations.current.has(currentGroupId) &&
-                  !groupList.some((group) => group.id === currentGroupId) &&
-                  !(archivedGroupList ?? archivedGroupsRef.current).some(
-                    (group) => group.id === currentGroupId,
-                  )
-                ) {
-                  landOn(
-                    navigate,
-                    searchParamsRef.current,
+                if (!groupList.some((group) => group.id === currentGroupId))
+                  await resolveRoutedGroup(
+                    currentGroupId,
+                    archivedGroupList ?? archivedGroupsRef.current,
                     firstThreadRoute(list, groupList, !developerView),
                   );
-                }
                 continue;
               }
               const currentBotId = routeBotId.current;
@@ -592,11 +592,9 @@ export function useShellRoster({
           }).catch(() => undefined);
         }
         // The archived lists were left out of the first read and fill in behind it.
-        const routedArchived =
-          groupId && !groupList.some((group) => group.id === groupId) ? groupId : null;
         const archived = Promise.all([
           rpc.bots.listArchived(),
-          readArchivedGroups(0, routedArchived, recruiting),
+          readArchivedGroups(0, recruiting),
         ]).then(([archivedBotList, archivedGroupRead]) => {
           if (cancelled || botsRefreshUser.current !== user) return null;
           if (
@@ -627,16 +625,15 @@ export function useShellRoster({
             void archived.catch(() => undefined);
             return;
           }
-          // An archived role's link shows that role as archived, never a different role.
           return archived.then((archivedGroupList) => {
             if (
               archivedGroupList &&
               routeGroupId.current === routed &&
-              !archivedGroupList.some((group) => group.id === routed)
+              appliedAtStart === botsRefreshApplied.current
             )
-              landOn(
-                navigate,
-                searchParamsRef.current,
+              return resolveRoutedGroup(
+                routed,
+                archivedGroupList,
                 firstThreadRoute(bootstrap.bots, groupList, recruiting),
               );
           });
@@ -817,7 +814,6 @@ export function useShellRoster({
   return {
     groups,
     setGroups,
-    groupsRef,
     bots,
     setBots,
     botsRef,

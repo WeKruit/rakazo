@@ -640,6 +640,7 @@ export async function createApp(
     deploymentModelKey: env.deploymentModelKey,
     deploymentModelConfigured: env.deploymentModelConfigured,
     messaging,
+    notifications,
     cloudAgent,
     connector: stack.connector,
     artifacts,
@@ -667,6 +668,8 @@ export async function createApp(
         jobs,
         events,
         notifications,
+        email,
+        webOrigin: env.webOrigin,
         reconcileCloudAgents: () => reconcileCloudAgents({ prisma, jobs, cloudAgent }),
         reconcileComputerUpdates: () => reconcileComputerUpdates({ prisma, jobs }),
       })

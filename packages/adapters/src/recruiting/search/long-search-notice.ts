@@ -102,55 +102,48 @@ export async function reconcileLongSearchEmails(deps: {
   batchSize: number;
 }) {
   if (!deps.email) return;
-  const ended = await deps.prisma.externalEffect.findMany({
-    where: {
-      kind: WORK_ESTIMATE_KIND,
-      status: "done",
-      updatedAt: { gte: new Date(deps.now.getTime() - EMAIL_WINDOW_MS) },
-      idempotencyKey: { startsWith: `${WORK_ESTIMATE_KIND}:agent_run_` },
-    },
-    orderBy: { updatedAt: "desc" },
-    take: deps.batchSize,
-    select: {
-      id: true,
-      spaceId: true,
-      runId: true,
-      request: true,
-      createdAt: true,
-      updatedAt: true,
-      run: { select: { threadId: true, userId: true } },
-    },
-  });
+  // Limit only ready notices. Newer searches that need no email must not crowd out older ones.
+  const ended = await deps.prisma.$queryRaw<{
+    id: string;
+    spaceId: string;
+    runId: string;
+    threadId: string;
+    userId: string;
+    noticeId: string | null;
+    request: { roleId?: unknown; saved?: unknown };
+  }[]>`
+    SELECT e.id, e."spaceId", e."runId", e.request, r."threadId", r."userId", n.id AS "noticeId"
+    FROM external_effects e
+    JOIN runs r ON r.id = e."runId"
+    LEFT JOIN external_effects n ON n."idempotencyKey" = ${key("")} || e.id
+    LEFT JOIN notification_preferences p ON p."spaceId" = e."spaceId" AND p."userId" = r."userId"
+    WHERE e.kind = ${WORK_ESTIMATE_KIND} AND e.status = 'done'
+      AND starts_with(e."idempotencyKey", ${`${WORK_ESTIMATE_KIND}:agent_run_`})
+      AND e.request->>'kind' = 'search'
+      AND e."updatedAt" >= ${new Date(deps.now.getTime() - EMAIL_WINDOW_MS)}
+      AND (n.status = 'intended' OR (n.id IS NULL AND p."longSearch" = 'email'
+        AND e."updatedAt" - e."createdAt" >= ${LONG_SEARCH_ASK_AFTER_MS} * interval '1 millisecond'))
+      AND (e."updatedAt" <= ${new Date(deps.now.getTime() - REPORT_GRACE_MS)} OR EXISTS (
+        SELECT 1 FROM messages m WHERE m."threadId" = r."threadId"
+          AND m.role = 'bot' AND m."createdAt" > e."updatedAt"
+      ))
+    ORDER BY e."updatedAt", e.id
+    LIMIT ${deps.batchSize}
+  `;
   for (const row of ended) {
     try {
-      const request = row.request as { kind?: unknown; roleId?: unknown; saved?: unknown } | null;
-      if (request?.kind !== "search") continue;
-      const owner = { spaceId: row.spaceId, userId: row.run.userId };
-      const notice = await deps.prisma.externalEffect.findUnique({
-        where: { idempotencyKey: key(row.id) },
-        select: { id: true, status: true },
-      });
-      if (notice && notice.status !== "intended") continue;
-      if (!notice) {
-        const ran = row.updatedAt.getTime() - row.createdAt.getTime();
-        if (ran < LONG_SEARCH_ASK_AFTER_MS) continue;
-        if ((await standingChoice(deps.prisma, owner)) !== "email") continue;
-      }
-      const reported = await deps.prisma.message.findFirst({
-        where: { threadId: row.run.threadId, role: "bot", createdAt: { gt: row.updatedAt } },
-        select: { id: true },
-      });
-      if (!reported && deps.now.getTime() - row.updatedAt.getTime() < REPORT_GRACE_MS) continue;
+      const { request, noticeId } = row;
+      const owner = { spaceId: row.spaceId, userId: row.userId };
       // Claim the email once: the row moves to completed before sending.
       const claimedAt = deps.now.toISOString();
-      const claimedId = notice
+      const claimedId = noticeId
         ? (
             await deps.prisma.externalEffect.updateMany({
-              where: { id: notice.id, status: "intended" },
+              where: { id: noticeId, status: "intended" },
               data: { status: "completed", result: { claimedAt } },
             })
           ).count === 1
-          ? notice.id
+          ? noticeId
           : null
         : await deps.prisma.externalEffect
             .create({
@@ -179,7 +172,7 @@ export async function reconcileLongSearchEmails(deps: {
             )
           : null;
       // The row keeps what happened to the email, so a missing one can be told from a sent one.
-      const outcome = await emailSearchDone(deps, owner, row.run.threadId, added).catch(
+      const outcome = await emailSearchDone(deps, owner, row.threadId, added).catch(
         (error: unknown) => {
           getLogger().error("long search email", error);
           return { failed: error instanceof Error ? error.message : String(error) };

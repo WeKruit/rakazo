@@ -1967,6 +1967,47 @@ it.each([
   },
 );
 
+it.each(["reload", "navigate", "refresh", "forbidden"] as const)(
+  "checks the routed role when the roster omits it on %s",
+  async (scenario) => {
+    let ready!: () => void;
+    const path = "/app/g/group-1?view=conversation";
+    const view = await renderFeedbackShell("group", undefined, {
+      isDeploymentOwner: false,
+      openFeedback: false,
+      kruitChat: true,
+      initialPath: scenario === "navigate" ? "/app?view=todo" : path,
+      bootstrapReady: new Promise((resolve) => { ready = resolve; }),
+    });
+    if (scenario === "navigate") await view.navigate(path);
+    if (scenario === "refresh") await act(async () => ready());
+    // Only Kruit is listed, but the role can still be read by its own id.
+    const listed = view.bootstrap.groups.filter((group) => group.id !== view.group.id);
+    view.bootstrap.groups = listed;
+    view.navigation.current.groups = listed;
+    if (scenario === "forbidden")
+      vi.mocked(rpc.groups.get).mockRejectedValueOnce(new ORPCError("FORBIDDEN"));
+    else vi.mocked(rpc.groups.get).mockResolvedValueOnce({ ...view.group, messages: [] } as never);
+    await act(async () => {
+      if (scenario !== "refresh") return ready();
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: 'rakazo:roster:["user-1","space-1"]',
+          newValue: "1",
+        }),
+      );
+    });
+    expect(view.getPath()).toBe(
+      scenario === "forbidden" ? "/app/g/recruiting-global-test?view=home" : path,
+    );
+    expect(rpc.groups.get).toHaveBeenCalledExactlyOnceWith({ groupId: "group-1" });
+    if (scenario !== "forbidden")
+      expect(container!.querySelector('nav[aria-label="Role conversations"]')?.textContent).toContain(
+        view.group.name,
+      );
+  },
+);
+
 it("shows an archived role's link as archived instead of opening another role", async () => {
   setToolActivityPreference("off");
   const view = await renderFeedbackShell("group", undefined, {

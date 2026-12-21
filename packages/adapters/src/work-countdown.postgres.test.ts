@@ -348,19 +348,19 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     await prisma.user.update({ where: { id: userId }, data: { emailVerified: true } });
     const owner = { spaceId, userId };
     const email = new EmailEmulator();
-    const reconcile = () =>
-      reconcileLongSearchEmails({ prisma, email, webOrigin: "https://app.example.test", now: new Date(), batchSize: 50 });
+    const reconcile = (batchSize = 50) =>
+      reconcileLongSearchEmails({ prisma, email, webOrigin: "https://app.example.test", now: new Date(), batchSize });
     const search = async (ref: string) => {
       const { bot, thread, turn } = await conversation();
       await startWorkEstimate(prisma, { id: turn.id, spaceId, threadId: thread.id }, { ref, kind: "search", people: 10 });
-      const end = async (ranMs: number) => {
+      const end = async (ranMs: number, endedAt = Date.now() - 1000) => {
+        await finishWorkEstimate(prisma, spaceId, ref);
         await prisma.externalEffect.updateMany({
           where: { idempotencyKey: `work_estimate:${ref}` },
-          data: { createdAt: new Date(Date.now() - ranMs) },
+          data: { createdAt: new Date(endedAt - ranMs), updatedAt: new Date(endedAt) },
         });
-        await finishWorkEstimate(prisma, spaceId, ref);
         await prisma.message.create({
-          data: { threadId: thread.id, seq: 1, role: "bot", botId: bot.id, blocks: [{ kind: "text", text: "Results are in." }] },
+          data: { threadId: thread.id, seq: 1, role: "bot", botId: bot.id, createdAt: new Date(endedAt + 1), blocks: [{ kind: "text", text: "Results are in." }] },
         });
       };
       return { thread, end, link: `https://app.example.test/app/g/${thread.groupId}` };
@@ -375,8 +375,14 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     ).toBe("email");
     await reconcile();
     expect(email.sent).toHaveLength(0);
-    await once.end(30_000);
-    await reconcile();
+    // Neither older nor newer unrequested searches may consume the only slot.
+    const earlier = await search(`agent_run_earlier_${suffix}`);
+    await earlier.end(10_000, Date.now() - 2 * MINUTE);
+    await once.end(30_000, Date.now() - MINUTE);
+    const skipped = await search(`agent_run_skipped_${suffix}`);
+    await skipped.end(10_000);
+    await Promise.all([reconcile(1), reconcile(1)]);
+    expect(emailed(once.link)).toBe(1);
     await reconcile();
     expect(email.sent).toHaveLength(1);
     expect(email.sent[0]).toMatchObject({ to: `${userId}@example.test` });
@@ -426,8 +432,10 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     const long = await search(`agent_run_long_${suffix}`);
     const quick = await search(`agent_run_quick_${suffix}`);
     expect((await workEstimateForRecruiter(prisma, owner, long.thread.id))?.longSearch).toBe("email");
-    await long.end(3 * MINUTE);
+    await long.end(3 * MINUTE, Date.now() - MINUTE);
     await quick.end(20_000);
+    await Promise.all([reconcile(1), reconcile(1)]);
+    expect(emailed(long.link)).toBe(1);
     await reconcile();
     expect(emailed(chosen.link)).toBe(1);
     expect(emailed(long.link)).toBe(1);
