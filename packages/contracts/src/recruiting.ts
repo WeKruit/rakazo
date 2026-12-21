@@ -1712,10 +1712,13 @@ export const RecheckSearchKeysSchema = z
   .min(1)
   .max(RECHECK_SEARCH_BATCH);
 
+export const RecruitingTodayInput = z.strictObject({ roleId: RecruitingId.optional() });
+export type RecruitingTodayInput = z.infer<typeof RecruitingTodayInput>;
+
 export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("latest_report"), roleId: RecruitingId.optional() }),
   // What waits on the recruiter across roles: the Today list Home shows (read only).
-  z.strictObject({ operation: z.literal("today") }),
+  RecruitingTodayInput.extend({ operation: z.literal("today") }),
   // The role's current find-N request: the server's count and the people behind it.
   z.strictObject({
     operation: z.literal("request_state"),

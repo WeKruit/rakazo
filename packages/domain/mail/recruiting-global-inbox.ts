@@ -969,8 +969,9 @@ export async function readGlobalRecruitingInboxSummary(
  * after any "no reply needed" the recruiter gave; longest waiting first. Reading a thread does
  * not handle it. The same thread rule as the list's needs_reply filter.
  */
-export async function readRepliesToHandle(prisma: PrismaClient, actor: Actor, limit = 50) {
-  return prisma.$queryRaw<
+export async function readRepliesToHandle(prisma: PrismaClient, actor: Actor, roleId?: string) {
+  const limit = 50;
+  const rows = await prisma.$queryRaw<
     {
       role_id: string;
       view_key: string;
@@ -988,6 +989,7 @@ export async function readRepliesToHandle(prisma: PrismaClient, actor: Actor, li
     ), waiting AS (
       SELECT DISTINCT ON (role_id,view_key) mail.* FROM annotated mail ${inboxCursor(actor)}
       WHERE conversation_id IS NULL AND direction='received' AND message_at=latest_incoming_at
+        ${roleId ? Prisma.sql`AND mail.role_id=${roleId}` : Prisma.empty}
         AND ${needsReply}
         AND latest_incoming_at>COALESCE((SELECT initialized_at FROM recruiting_inbox_initializations
           WHERE user_id=${actor.userId} AND space_id=${actor.spaceId}),CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
@@ -996,5 +998,6 @@ export async function readRepliesToHandle(prisma: PrismaClient, actor: Actor, li
     SELECT w.role_id,w.view_key,w.provider_message_id,original.email->>'sender' AS sender,
       original.email->>'subject' AS subject,w.latest_incoming_at
     FROM waiting w JOIN recruiting_inbox_messages original ON original.id=w.id
-    ORDER BY w.latest_incoming_at ASC,w.view_key LIMIT ${limit}`);
+    ORDER BY w.latest_incoming_at ASC,w.view_key,w.role_id LIMIT ${limit + 1}`);
+  return { items: rows.slice(0, limit), hasMore: rows.length > limit };
 }

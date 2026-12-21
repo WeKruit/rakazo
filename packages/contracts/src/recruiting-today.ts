@@ -14,6 +14,8 @@ const ReminderItem = z.strictObject({
  * as zero.
  */
 export const RecruitingTodayOutputSchema = z.strictObject({
+  /** The bounded reply queue has more waiting threads in this scope. */
+  hasMoreReplies: z.boolean(),
   now: z.array(
     z.discriminatedUnion("kind", [
       ReminderItem,

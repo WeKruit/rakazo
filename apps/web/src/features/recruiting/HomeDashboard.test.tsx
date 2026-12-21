@@ -602,6 +602,31 @@ it("shows a retry when Today cannot load", async () => {
   expect(text()).toContain("Nothing needs you right now.");
 });
 
+it("loads the selected project's own replies when older mail fills the account page", async () => {
+  const reply = (index: number, roleId: string) => ({
+    kind: "reply", roleId, roleTitle: roleId, threadKey: `thread-${index}`,
+    providerMessageId: `message-${index}`, from: `Sender ${index}`, subject: `Question ${index}`,
+    at: "2026-12-15T10:00:00Z",
+  });
+  readToday.mockImplementation(async (input?: { roleId: string }) =>
+    input?.roleId === "role-thread-g2"
+      ? today([reply(51, "role-thread-g2")])
+      : { ...today(Array.from({ length: 50 }, (_, i) => reply(i, "role-thread-g1"))), hasMoreReplies: true },
+  );
+  await render();
+  await select("Project", "g2");
+  expect(readToday).toHaveBeenLastCalledWith({ roleId: "role-thread-g2" });
+  expect(text()).toContain("Sender 51");
+  expect(text()).not.toContain("Sender 0");
+  await act(async () => button("Sender 51").click());
+  expect(onNavigate).toHaveBeenCalledWith(
+    "/app?view=inbox&role=role-thread-g2&mailThread=thread-51&mailMessage=message-51",
+  );
+  await select("Project", "");
+  expect(text()).toContain("Sender 0");
+  expect(text()).not.toContain("Sender 51");
+});
+
 it("filters project totals, recent roles, and tasks without starting more reads", async () => {
   listCandidates.mockImplementation(async ({ roleId }: { roleId: string }) => ({
     items: [{ shortlisted: true, shortlistedAt: new Date().toISOString() }],

@@ -660,7 +660,10 @@ export async function executeRecruitingCandidatesTool(
       };
     }
     if (input.operation === "today") {
-      const today = await readRecruitingToday(deps.prisma, trusted.actor);
+      if (roleId && input.roleId && input.roleId !== roleId) throw new IsolationError();
+      const today = await readRecruitingToday(deps.prisma, trusted.actor, {
+        roleId: roleId ?? input.roleId,
+      });
       itemCount = today.now.length;
       succeeded = true;
       return today;

@@ -1331,24 +1331,7 @@ suite("stored global Inbox projection", () => {
       }),
     ).toBeNull();
   }, 120_000);
-  it("counts only stored incoming after the fixed baseline and shares read cursors across role aliases", async () => {
-    const now = new Date();
-    await prisma.recruitingInboxInitialization.upsert({
-      where: { userId_spaceId: { userId: actor.userId, spaceId: actor.spaceId } },
-      create: {
-        userId: actor.userId,
-        spaceId: actor.spaceId,
-        initializedAt: new Date(now.getTime() - 60_000),
-      },
-      update: { initializedAt: new Date(now.getTime() - 60_000) },
-    });
-    const incoming = message("fresh", { date: new Date(now.getTime() - 1000).toISOString() });
-    await projectRecruitingInboxMessages(prisma, actor, {
-      roleId,
-      emails: [incoming, message("sent", { direction: "sent", date: now.toISOString() })],
-      observedAt: now,
-    });
-    const aliasRole = `${roleId}-alias`;
+  async function createSecondRole(aliasRole: string) {
     await prisma.bot.create({
       data: {
         id: aliasRole,
@@ -1389,6 +1372,26 @@ suite("stored global Inbox projection", () => {
         data: { activeRecruitingRoleId: aliasRole },
       });
     });
+  }
+  it("counts only stored incoming after the fixed baseline and shares read cursors across role aliases", async () => {
+    const now = new Date();
+    await prisma.recruitingInboxInitialization.upsert({
+      where: { userId_spaceId: { userId: actor.userId, spaceId: actor.spaceId } },
+      create: {
+        userId: actor.userId,
+        spaceId: actor.spaceId,
+        initializedAt: new Date(now.getTime() - 60_000),
+      },
+      update: { initializedAt: new Date(now.getTime() - 60_000) },
+    });
+    const incoming = message("fresh", { date: new Date(now.getTime() - 1000).toISOString() });
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [incoming, message("sent", { direction: "sent", date: now.toISOString() })],
+      observedAt: now,
+    });
+    const aliasRole = `${roleId}-alias`;
+    await createSecondRole(aliasRole);
     await projectRecruitingInboxMessages(prisma, actor, {
       roleId: aliasRole,
       emails: [incoming],
@@ -1877,6 +1880,47 @@ suite("stored global Inbox projection", () => {
       });
       expect(await starred()).toEqual([]);
       await prisma.thread.update({ where: { id: actor.userId }, data: { groupId: null, botId: actor.userId } });
+    });
+
+    it("selects a project before limiting replies and keeps the original private to its owner", async () => {
+      const selected = `${roleId}-selected`;
+      await createSecondRole(selected);
+      const initializedAt = new Date(Date.now() - day);
+      await prisma.recruitingInboxInitialization.upsert({
+        where: { userId_spaceId: { userId: actor.userId, spaceId: actor.spaceId } },
+        create: { userId: actor.userId, spaceId: actor.spaceId, initializedAt },
+        update: { initializedAt },
+      });
+      await store(Array.from({ length: 50 }, (_, i) =>
+        received(`backlog-${i}`, `older-${i}`, ago(600_000 - i * 1000)),
+      ));
+      const last = received("reply-51", "selected-thread", ago(10_000));
+      await projectRecruitingInboxMessages(prisma, actor, {
+        roleId: selected, emails: [last], observedAt: new Date(),
+      });
+      const account = await readRecruitingToday(prisma, actor);
+      const replies = account.now.filter(item => item.kind === "reply");
+      expect(replies).toHaveLength(50);
+      expect(replies.some(item => item.roleId === selected)).toBe(false);
+      expect(account.hasMoreReplies).toBe(true);
+      const scoped = () => readRecruitingToday(prisma, actor, { roleId: selected });
+      const result = await scoped();
+      expect(result.unavailable).toEqual([]);
+      expect(result.now).toMatchObject([{
+        kind: "reply", roleId: selected, providerMessageId: last.id, threadKey: threadKey("selected-thread"),
+      }]);
+      expect(result.hasMoreReplies).toBe(false);
+      expect((await readRecruitingToday(prisma, actors[1]!, { roleId: selected })).now).toEqual([]);
+      await markRecruitingThreadHandled(prisma, actor, {
+        threadKey: threadKey("selected-thread"), throughIncomingAt: last.date!,
+      });
+      expect((await scoped()).now).toEqual([]);
+      await projectRecruitingInboxMessages(prisma, actor, {
+        roleId: selected, emails: [received("reply-52", "selected-thread", ago(1_000))], observedAt: new Date(),
+      });
+      expect((await scoped()).now).toMatchObject([{ providerMessageId: "reply-52" }]);
+      await store([sent("alias-reply", "selected-thread", ago(100))]);
+      expect((await scoped()).now).toEqual([]);
     });
   });
 });

@@ -306,12 +306,24 @@ export function TodayList({
   const [cleared, setCleared] = useState<ReadonlySet<string>>(new Set());
   const [saving, setSaving] = useState<string>();
   const [saveFailed, setSaveFailed] = useState(false);
-  const read = useKeyedRead(
+  const account = useKeyedRead(
     JSON.stringify(["today", scope]),
     () => rpc.recruiting.today.read(),
     { cache: readCache, key: todayReadKey(scope) },
     [refreshSignal, reload],
   );
+  // A complete account read already contains every project. A full queue can hide
+  // a project's first reply behind older threads from another role.
+  const selected = project && account.data?.hasMoreReplies
+    ? [...roleGroups].find(([, group]) => group.id === project)?.[0]
+    : undefined;
+  const scoped = useKeyedRead(
+    selected ? JSON.stringify(["today", scope, selected]) : null,
+    () => rpc.recruiting.today.read({ roleId: selected }),
+    { cache: readCache },
+    [refreshSignal, reload],
+  );
+  const read = selected ? scoped : account;
   const inProject = (roleId: string | null | undefined, groupId?: string) =>
     !project || groupId === project || Boolean(roleId && roleGroups.get(roleId)?.id === project);
   const keyOf = (item: RecruitingTodayItem) =>

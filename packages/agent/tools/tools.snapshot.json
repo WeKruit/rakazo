@@ -2436,7 +2436,7 @@
   },
   {
     "name": "recruiting_candidates",
-    "description": "Read the role's and the account's saved people and records, and open pages for the recruiter. For supplied people missing from the role, the role lead can save them directly with recruiting_research (import_csv for a CSV, save_contact for an individual). A name and email suffice without LinkedIn or a new search. Operations:\n- list: saved people best-ranked first, with email and its source; brief:true gives everyone one line each; in Kruit, show:true posts an unfiltered role page, leaving out people already shown or turned down.\n- request_state: the role's one live count of found people, who it covers and whether a search is running.\n- resolve: find a named person among CRM contacts and saved people (partial name or exact email) in this role, or across the account's roles (roleIds to narrow); ambiguous lists every match.\n- sources: each person's saved judgment on every requirement with passages and citations, their saved profile and the original rows.\n- subset: post or read a breakdown of people against one criterion.\n- round: the latest or a numbered calibration round, the people it showed and their marks.\n- recheck: In the role, reread saved profiles. preferencesOnly:true uses saved profiles only. New evidence or missing profiles require search. Search requires saved LinkedIn candidateKeys (linkedin:/in/...). Re-read this role's keys with list (brief:true). Split searches into batches of 1–20.\n- mail_history: Stored correspondence with one person in this role.\n- contacts: the Contacts page's people with personKey, tags and last emailed/replied.\n- directory: the role directory Results and its CRM share.\n- interviews | shortlist | replies | sequences: account reads per role.\n- roles: read role status, filter by title or job URL with query. In Kruit, pass an array of role IDs in show to post their cards.\n- activity: what changed in a window: new people, shortlisted, emailed, replied, per role.\n- today: what waits on the recruiter across roles.\n- latest_report: the role's latest published report.\n- open {items:[{roleId,candidateKey,name,tab}]}: posts a card that opens a person at profile, emails, interview, notes, resume.\n- open_page {items:[{roleId,page}]}: posts a card that opens a role at chat, candidates, brief, sent, interview (candidates opens Results).\nEvery result names its role and carries nextCursor when there are more pages; totals are only for complete reads.",
+    "description": "Read the role's and the account's saved people and records, and open pages for the recruiter. For supplied people missing from the role, the role lead can save them directly with recruiting_research (import_csv for a CSV, save_contact for an individual). A name and email suffice without LinkedIn or a new search. Operations:\n- list: saved people best-ranked first, with email and its source; brief:true gives everyone one line each; in Kruit, show:true posts an unfiltered role page, leaving out people already shown or turned down.\n- request_state: the role's one live count of found people, who it covers and whether a search is running.\n- resolve: find a named person among CRM contacts and saved people (partial name or exact email) in this role, or across the account's roles (roleIds to narrow); ambiguous lists every match.\n- sources: each person's saved judgment on every requirement with passages and citations, their saved profile and the original rows.\n- subset: post or read a breakdown of people against one criterion.\n- round: the latest or a numbered calibration round, the people it showed and their marks.\n- recheck: In the role, reread saved profiles. preferencesOnly:true uses saved profiles only. New evidence or missing profiles require search. Search requires saved LinkedIn candidateKeys (linkedin:/in/...). Re-read this role's keys with list (brief:true). Split searches into batches of 1–20.\n- mail_history: Stored correspondence with one person in this role.\n- contacts: the Contacts page's people with personKey, tags and last emailed/replied.\n- directory: the role directory Results and its CRM share.\n- interviews | shortlist | replies | sequences: account reads per role.\n- roles: read role status, filter by title or job URL with query. In Kruit, pass an array of role IDs in show to post their cards.\n- activity: what changed in a window: new people, shortlisted, emailed, replied, per role.\n- today {roleId?}: what waits in this role, or across roles in Kruit. If hasMoreReplies is true, the reply list is partial. Use roleId in Kruit for a specific project.\n- latest_report: the role's latest published report.\n- open {items:[{roleId,candidateKey,name,tab}]}: posts a card that opens a person at profile, emails, interview, notes, resume.\n- open_page {items:[{roleId,page}]}: posts a card that opens a role at chat, candidates, brief, sent, interview (candidates opens Results).\nEvery result names its role and carries nextCursor when there are more pages; totals are only for complete reads.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "oneOf": [
@@ -2458,6 +2458,10 @@
         {
           "type": "object",
           "properties": {
+            "roleId": {
+              "type": "string",
+              "minLength": 1
+            },
             "operation": {
               "type": "string",
               "const": "today"
@@ -3952,7 +3956,7 @@
   },
   {
     "name": "recruiting_reminders",
-    "description": "Internal reminders, stars and contact logs (no approval, nothing is sent). Use list, create, update or delete. Give due dates as ISO timestamps with offsets. For a no-reply reminder use create {roleId,noReply {threadKey, waitBusinessDays+timeZone or dueAt}} (a reply or opt-out ends it, a bounce makes it due); today, mark_handled, clear_failed_send; star {scope: role|account} and starred; log_contact (a call, meeting or LinkedIn chat; closesReminderIds) and contact_log. candidateKey is \"sourced:<key>\" or \"crm:<id>\".",
+    "description": "Internal reminders, stars and contact logs (no approval, nothing is sent). Use list, create, update or delete. Give due dates as ISO timestamps with offsets. For a no-reply reminder use create {roleId,noReply {threadKey, waitBusinessDays+timeZone or dueAt}} (a reply or opt-out ends it, a bounce makes it due); today {roleId?} (current role by default, hasMoreReplies signals a partial list), mark_handled, clear_failed_send; star {scope: role|account} and starred; log_contact (a call, meeting or LinkedIn chat; closesReminderIds) and contact_log. candidateKey is \"sourced:<key>\" or \"crm:<id>\".",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "oneOf": [
@@ -4217,6 +4221,10 @@
         {
           "type": "object",
           "properties": {
+            "roleId": {
+              "type": "string",
+              "minLength": 1
+            },
             "operation": {
               "type": "string",
               "const": "today"

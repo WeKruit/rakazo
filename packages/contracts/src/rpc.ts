@@ -168,6 +168,7 @@ import {
   RecruitingProfileActivityOutput,
   RecruitingProfileViewSchema,
   RecruitingReminderSchema,
+  RecruitingTodayInput,
   RecruitingResearchSavedObservationSchema,
   RecruitingRoleCampaignSchema,
   RecruitingRoleCandidatesInputFields,
@@ -1196,7 +1197,7 @@ export const appContract = {
         .output(RecruitingInterviewOutcomeRecordSchema),
     },
     today: {
-      read: oc.output(RecruitingTodayOutputSchema),
+      read: oc.input(RecruitingTodayInput.optional()).output(RecruitingTodayOutputSchema),
       markHandled: oc
         .input(MarkRecruitingThreadHandledInput)
         .output(z.strictObject({ ok: z.literal(true) })),

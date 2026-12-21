@@ -5,6 +5,7 @@ import {
   DeleteRecruitingReminderInput,
   ListRecruitingRemindersInput,
   ReminderCandidateKey,
+  RecruitingTodayInput,
   UpdateRecruitingReminderInput,
 } from "./recruiting.js";
 import { RecruitingId } from "./recruiting-identifiers.js";
@@ -143,7 +144,7 @@ export const RecruitingRemindersToolInputSchema = z.discriminatedUnion("operatio
   ListRecruitingContactTouchesInput.omit({ roleId: true }).extend({
     operation: z.literal("contact_log"),
   }),
-  z.strictObject({ operation: z.literal("today") }),
+  RecruitingTodayInput.extend({ operation: z.literal("today") }),
   // Today's own actions, the same writes as Home's Mark handled and dismiss.
   MarkRecruitingThreadHandledInput.extend({ operation: z.literal("mark_handled") }),
   ClearRecruitingFailedSendInput.extend({ operation: z.literal("clear_failed_send") }),

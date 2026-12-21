@@ -1,9 +1,9 @@
-import type { Actor, RecruitingTodayItem, RecruitingTodayOutput } from "@rakazo/contracts";
+import type { Actor, RecruitingTodayInput, RecruitingTodayItem, RecruitingTodayOutput } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, pendingInputAttention } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { Prisma } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
-import { listRecruitingFocusWithoutNextStep } from "../candidates/recruiting-candidate-focus.js";
+import { listRecruitingCandidateFocus } from "../candidates/recruiting-candidate-focus.js";
 import { readRepliesToHandle } from "../mail/recruiting-global-inbox.js";
 import { listRecruitingReminders } from "./recruiting-reminders.js";
 
@@ -26,7 +26,7 @@ const firstLine = (text: unknown) =>
  * question the agent left open while it kept working, which stays open after its turn ends
  * (closed-asks.ts) until the recruiter answers it.
  */
-async function waitingCards(prisma: PrismaClient, actor: Actor): Promise<Card[]> {
+async function waitingCards(prisma: PrismaClient, actor: Actor, roleId?: string): Promise<Card[]> {
   const active = [...ACTIVE_RUN_STATUSES];
   const rows = await prisma.$queryRaw<
     {
@@ -56,6 +56,7 @@ async function waitingCards(prisma: PrismaClient, actor: Actor): Promise<Card[]>
           SELECT 1 FROM runs run WHERE run.id=m."runId" AND run."threadId"=m."threadId"
             AND run.status::text = ANY(${active}::text[]))
     ) cards
+    ${roleId ? Prisma.sql`WHERE role_id=${roleId}` : Prisma.empty}
     ORDER BY at, id LIMIT 100`);
   return rows.flatMap((row) => {
     if (!Array.isArray(row.blocks)) return [];
@@ -94,7 +95,7 @@ const failedSendKey = (effectId: string) => `failed_send:${effectId}`;
  * weeks. A later success of the same kind in the same conversation, or the recruiter's Done,
  * takes it off.
  */
-async function failedSends(prisma: PrismaClient, actor: Actor, now: Date): Promise<FailedSend[]> {
+async function failedSends(prisma: PrismaClient, actor: Actor, now: Date, roleId?: string): Promise<FailedSend[]> {
   const since = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
   const rows = await prisma.$queryRaw<
     {
@@ -114,6 +115,7 @@ async function failedSends(prisma: PrismaClient, actor: Actor, now: Date): Promi
     JOIN messages m ON m."threadId"=t.id
       AND m.blocks @> jsonb_build_array(jsonb_build_object('kind','ask','approvalEffectId',e.id))
     WHERE e."spaceId"=${actor.spaceId} AND e.status='failed' AND e."updatedAt" >= ${since}
+      ${roleId ? Prisma.sql`AND t."activeRecruitingRoleId"=${roleId}` : Prisma.empty}
       AND run."userId"=${actor.userId} AND t."userId"=${actor.userId} AND g."archivedAt" IS NULL
       AND NOT EXISTS (SELECT 1 FROM external_effects later JOIN runs lr ON lr.id=later."runId"
         WHERE later."spaceId"=e."spaceId" AND later.kind=e.kind AND later.status='completed'
@@ -159,8 +161,8 @@ export async function clearRecruitingFailedSend(
 }
 
 /** Starred people with no next step, named from the role they were found in. */
-async function starredWithoutNextStep(prisma: PrismaClient, actor: Actor): Promise<Starred[]> {
-  const { items } = await listRecruitingFocusWithoutNextStep(prisma, actor);
+async function starredWithoutNextStep(prisma: PrismaClient, actor: Actor, roleId?: string): Promise<Starred[]> {
+  const { items } = await listRecruitingCandidateFocus(prisma, actor, { roleId, withoutNextStep: true });
   if (!items.length) return [];
   const keys = [...new Set(items.map((item) => item.candidateKey.replace(/^sourced:/u, "")))];
   const people = await prisma.$queryRaw<
@@ -180,6 +182,7 @@ async function starredWithoutNextStep(prisma: PrismaClient, actor: Actor): Promi
     FROM recruiting_candidates c JOIN recruiting_roles r ON r.id=c."roleId"
     WHERE c."candidateKey" = ANY(${keys}::text[]) AND r."spaceId"=${actor.spaceId}
       AND r."userId"=${actor.userId} AND r."archivedAt" IS NULL
+      ${roleId ? Prisma.sql`AND c."roleId"=${roleId}` : Prisma.empty}
     ORDER BY c."roleId"`);
   return items.map((item) => {
     const key = item.candidateKey.replace(/^sourced:/u, "");
@@ -205,16 +208,17 @@ async function starredWithoutNextStep(prisma: PrismaClient, actor: Actor): Promi
 export async function readRecruitingToday(
   prisma: PrismaClient,
   actor: Actor,
+  { roleId }: RecruitingTodayInput = {},
   now = new Date(),
 ): Promise<RecruitingTodayOutput> {
   const [reminders, replies, cards, failed, starred, roles] = await Promise.allSettled([
-    listRecruitingReminders(prisma, actor, { status: "open" }, now),
-    readRepliesToHandle(prisma, actor),
-    waitingCards(prisma, actor),
-    failedSends(prisma, actor, now),
-    starredWithoutNextStep(prisma, actor),
+    listRecruitingReminders(prisma, actor, { status: "open", roleId }, now),
+    readRepliesToHandle(prisma, actor, roleId),
+    waitingCards(prisma, actor, roleId),
+    failedSends(prisma, actor, now, roleId),
+    starredWithoutNextStep(prisma, actor, roleId),
     prisma.recruitingRole.findMany({
-      where: { spaceId: actor.spaceId, userId: actor.userId },
+      where: { spaceId: actor.spaceId, userId: actor.userId, id: roleId },
       select: { id: true, title: true },
     }),
   ]);
@@ -237,10 +241,11 @@ export async function readRecruitingToday(
   if (failed.status === "rejected") unavailable.push("sends");
   if (starred.status === "rejected") unavailable.push("starred");
   return {
+    hasMoreReplies: replies.status === "fulfilled" && replies.value.hasMore,
     now: [
       ...due.filter((item) => !item.reminder.noReply || item.reminder.outcome === "bounced"),
       ...(replies.status === "fulfilled"
-        ? replies.value.map((row) => ({
+        ? replies.value.items.map((row) => ({
             kind: "reply" as const,
             roleId: row.role_id,
             roleTitle: titles.get(row.role_id) ?? "",

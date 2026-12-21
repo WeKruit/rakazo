@@ -283,8 +283,8 @@ export function recruitingRolesRoutes(host: any) {
         return saved;
       }),
       today: {
-        read: authed.recruiting.today.read.handler(({ context }) =>
-          readRecruitingToday(deps.prisma, context.actor),
+        read: authed.recruiting.today.read.handler(({ context, input }) =>
+          readRecruitingToday(deps.prisma, context.actor, input),
         ),
         markHandled: authed.recruiting.today.markHandled.handler(async ({ context, input }) => {
           await markRecruitingThreadHandled(deps.prisma, context.actor, input);

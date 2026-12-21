@@ -15,6 +15,7 @@ import {
 const db = vi.hoisted(() => ({
   workspace: vi.fn(),
   roleId: vi.fn(),
+  today: vi.fn(),
   report: vi.fn(),
   material: vi.fn(),
   mailMaterials: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock("@rakazo/domain/roles", async (original) => ({
   getRecruitingWorkspace: db.workspace,
   readRecruitingSubsetPopulation: db.subsetPopulation,
   getRecruitingWorkspaceRoleId: db.roleId,
+  readRecruitingToday: db.today,
   recordRecruitingWebMaterial: db.material,
   listRecruitingCandidates: db.candidates,
   readRolePeople: async () => new Map(),
@@ -253,6 +255,22 @@ describe("native saved candidate reads", () => {
       async (...args: unknown[]) =>
         ((await db.workspace(...args)) as typeof workspace | null)?.role.id ?? null,
     );
+  });
+
+  it("reads Today in the active role and accepts a named role from the account", async () => {
+    const f = fixture();
+    const read = (roleId?: string) => executeRecruitingCandidatesTool(
+      f.deps, trusted, { operation: "today", roleId }, context,
+    );
+    const today = { now: [{ kind: "reply", providerMessageId: "reply-51" }] };
+    db.today.mockResolvedValue(today);
+    expect(await read()).toEqual(today);
+    expect(db.today).toHaveBeenCalledWith(f.deps.prisma, actor, { roleId: "role" });
+    await expect(read("selected")).rejects.toThrow();
+    expect(db.today).toHaveBeenCalledTimes(1);
+    db.roleId.mockResolvedValueOnce(null);
+    expect(await read("selected")).toEqual(today);
+    expect(db.today).toHaveBeenLastCalledWith(f.deps.prisma, actor, { roleId: "selected" });
   });
 
   it("opens a saved role reply with its original reference even when there is no published subset", async () => {

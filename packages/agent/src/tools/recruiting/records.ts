@@ -233,10 +233,14 @@ export function recordTools(
       );
     }),
     internal("recruiting_reminders", async (args, call) => {
-      const actor = await actorOf(call);
+      const { actor, thread } = await loadTurn(deps, call);
       const input = RecruitingRemindersToolInputSchema.parse(args);
-      // The same Today list Home shows, so Kruit reports the count the recruiter sees.
-      if (input.operation === "today") return readRecruitingToday(deps.prisma, actor);
+      if (input.operation === "today") {
+        const roleId = thread.activeRecruitingRoleId;
+        if (roleId && input.roleId && input.roleId !== roleId)
+          throw new Error("Read Today in the selected role.");
+        return readRecruitingToday(deps.prisma, actor, { roleId: roleId ?? input.roleId });
+      }
       if (input.operation === "mark_handled") {
         await markRecruitingThreadHandled(deps.prisma, actor, input);
         return { ok: true };
