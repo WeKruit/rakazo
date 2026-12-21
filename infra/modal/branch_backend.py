@@ -81,8 +81,8 @@ def search_access(settings, enabled, runtime):
     # Only the Claude budget proxy accounts for the optional per-profile evaluator.
     hosts = ["mcp.exa.ai", "api.exa.ai"]
     if profile_judge:
-        return SEARCH_ENV, hosts + ["api.typesafe.ai"]
-    return ("EXA_API_KEY",), hosts
+        hosts.append("api.typesafe.ai")
+    return (SEARCH_ENV if profile_judge else ("EXA_API_KEY",)), hosts + language_hosts(settings)
 
 
 def inside():
