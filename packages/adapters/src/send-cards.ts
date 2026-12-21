@@ -3,6 +3,7 @@ import {
   GMAIL_MCP_ENDPOINT,
   GOOGLE_CALENDAR_ENDPOINT,
   isSenderIdentityTool,
+  literalEmailReady,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db"
 import { readRoleDecisionPeople } from "@rakazo/domain/roles";
@@ -21,7 +22,7 @@ import {
   GOOGLE_CALENDAR_EVENT_WRITES,
   googleCalendarApprovalFacts,
 } from "./google-calendar-approval.js";
-import { readRoleCampaignBinding, SendTestEmailInput } from "./instantly-native-writes.js";
+import { type Person, readRoleCampaignBinding, SendTestEmailInput } from "./instantly-native-writes.js";
 import {
   InterviewGuestEmailInput,
   interviewGuestEmailDisplay,
@@ -216,27 +217,48 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
   return undefined;
 }
 
-/**
- * The test email card: the role's saved emails exactly as the test sends them, read live from the
- * role's own sending record; the confirmed request carries those emails, so the send is what was
- * shown.
- */
+/** A complete draft needs only an existing sender. Nothing on the campaign is saved or changed. */
 async function testEmailCard(
   input: SendCardInput & { route: ConnectorRoute & { resourceId: string } },
 ): Promise<PreparedSendCard> {
   const args = SendTestEmailInput.parse(input.args);
   const roleId = args.role_id ?? input.roleId;
-  if (!roleId) throw new Error("A test email is sent from a role's conversation. Nothing was sent.");
+  if (!roleId || (input.roleId && input.roleId !== roleId))
+    throw new Error("A test email is sent from its role's conversation. Nothing was sent.");
   const binding = await readRoleCampaignBinding(
     input.prisma,
     input.context.spaceId,
     input.route.resourceId,
     roleId,
   );
+  const card = async (from?: string, campaign?: Record<string, unknown>, person?: Person) => {
+    if (!from) throw new Error("This role has no confirmed default sending mailbox. Nothing was sent.");
+    const emails = composeTestEmails({ campaign, binding, person, steps: args.steps, drafts: args.drafts });
+    const request = testEmailRequest(input.args, from, emails);
+    const fromName = await sendingAddressName(input.prisma, input.context, from);
+    return { request, display: { instantlyTest: testEmailDisplay(request, fromName) } };
+  };
+  if (
+    !args.as_person &&
+    args.drafts?.every(({ subject, body }) => literalEmailReady(subject) && literalEmailReady(body))
+  ) {
+    if (!input.roleId) throw new Error("A test draft needs its role's conversation. Nothing was sent.");
+    if (binding) return card(binding.eaccount);
+    // Without a role binding only a default or a single confirmed address is unambiguous.
+    const senders = await input.prisma.recruitingSendingMailbox.findMany({
+      where: {
+        userId: input.context.userId,
+        spaceId: input.context.spaceId,
+        mcpServerId: input.route.resourceId,
+      },
+      select: { email: true, defaultAt: true },
+      orderBy: { defaultAt: { sort: "desc", nulls: "last" } },
+      take: 2,
+    });
+    return card((senders.length === 1 ? senders[0] : senders.find((sender) => sender.defaultAt))?.email);
+  }
   if (!binding)
-    throw new Error(
-      "This role's emails are not saved with a sending mailbox yet (ensure_role_campaign steps). Nothing was sent.",
-    );
+    throw new Error("This role has no saved campaign for its emails or sample recipients. Nothing was sent.");
   const read = connectorRead(input.connector, input.route, input.executionId, input.context);
   const campaign = args.drafts
     ? undefined
@@ -258,11 +280,7 @@ async function testEmailCard(
   const person = args.as_person
     ? testPerson(args.as_person, eligible.leads, eligible.staged)
     : sampleTestPerson(eligible.leads, eligible.staged, { email: args.to[0]!, name: recruiter?.name });
-  const emails = composeTestEmails({ campaign, binding, person, steps: args.steps, drafts: args.drafts });
-  const request = testEmailRequest(input.args, binding.eaccount, emails);
-  // The name shown is the one this role's own mailbox carries; the request keeps its address.
-  const fromName = await sendingAddressName(input.prisma, input.context, binding.eaccount);
-  return { request, display: { instantlyTest: testEmailDisplay(request, fromName) } };
+  return card(binding.eaccount, campaign, person);
 }
 
 /** An interviewer email card: the exact email, its guests and the role's sending mailbox. */

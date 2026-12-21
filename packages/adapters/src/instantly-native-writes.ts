@@ -498,7 +498,7 @@ export const nativeInstantlyWrites = [
     "send_test_email",
     SendTestEmailInput,
     false,
-    "Request confirmation to deliver a test email now. For a preview alone, show the copy in chat without this action. A test requires the role's sending mailbox and saved campaign binding, even for supplied drafts. Sends the saved emails or supplied drafts with [Test] subjects only to the given addresses. The campaign and its recipients are unchanged.",
+    "Request confirmation to send [Test] emails only to the given addresses. Complete drafts without as_person or merge fields use the role's mailbox or its connection's existing confirmed default, without saving, setting up mailboxes or changing campaigns. Saved emails, merge fields and as_person require the role's campaign. For a preview alone, show the copy in chat without this action.",
   ),
   tool(
     "email_interview_guests",
@@ -4077,9 +4077,14 @@ export async function runInstantlyWrite(
   // On the shared account a role's campaign comes only from ensure_role_campaign.
   if (owned && toolName === "native_instantly_create_campaign")
     throw new Error("Not created: a role's campaign comes only from ensure_role_campaign");
-  // A test checks only the approved sender. Adopting assignments can rename or warm up
-  // other mailboxes. Other mail calls may adopt assignments, but previews never buy one.
-  if (owned && toolName !== "native_instantly_ensure_sender" && toolName !== "native_instantly_send_test_email") {
+  // Neither preparing nor sending a test may rename or warm up unrelated mailboxes.
+  if (
+    owned &&
+    toolName !== "native_instantly_ensure_sender" &&
+    toolName !== "native_instantly_send_test_email" &&
+    toolName !== "native_instantly_get_campaign" &&
+    toolName !== "native_instantly_list_leads"
+  ) {
     const claimPool = !nativeInstantlyWrites.some((t) => t.toolName === toolName && t.readOnly);
     const adopted = await adoptAssignedSenders(prisma, accountRest, context, serverId, { claimPool });
     if (adopted.length)

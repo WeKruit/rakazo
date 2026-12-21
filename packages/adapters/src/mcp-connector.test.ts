@@ -130,9 +130,8 @@ describe("local native Instantly thread history", () => {
       expect(await directory()).not.toContain("Platform outreach");
       vi.stubEnv("INSTANTLY_API_KEY", "fixture-platform-key");
       const available = await f.connector.discoverTools(f.context as never);
-      expect(available.some((t) => t.route?.toolName === "native_instantly_ensure_sender")).toBe(
-        true,
-      );
+      for (const tool of ["native_instantly_ensure_sender", "native_instantly_send_test_email"])
+        expect(available.some((t) => t.route?.toolName === tool)).toBe(true);
       expect(await directory()).toContain("Platform outreach");
     } finally {
       vi.unstubAllEnvs();
@@ -5101,6 +5100,18 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(JSON.stringify(create?.body)).toContain("A role for you");
     // With the candidates' time zone saved beside it (stage 12-18 sent such a role on Chicago time).
     expect(JSON.stringify(create?.body)).toContain("America/Detroit");
+  });
+
+  it.each(["get_campaign", "list_leads"])("reads %s without adopting unrelated mailboxes", async (tool) => {
+    const f = fixture();
+    f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-1`, { campaignId: CAMPAIGN });
+    vi.stubEnv("INSTANTLY_API_KEY", f.state.key);
+    try {
+      expect(await f.run(tool, { campaign_id: CAMPAIGN })).toMatchObject([{ type: "result" }]);
+      expect(f.prisma.sendingMailboxAssignment.findMany).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it.each(["ready", "pending", "reassigned"])("only checks and uses the approved test mailbox when it is %s", async (state) => {

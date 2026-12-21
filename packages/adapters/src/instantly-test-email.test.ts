@@ -1,9 +1,12 @@
 import { expect, it, vi } from "vitest";
 import { IsolationError } from "@rakazo/db";
+import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support";
+import { InstantlyEmulator } from "@rakazo/providers/instantly";
+import { prepareSendCard } from "./send-cards.js";
 import { requireActiveSendingMailbox } from "./instantly-senders.js";
 import { GmailSendInput } from "./gmail-send.js";
 import { campaignFieldRefusal } from "./campaign-send-card.js";
-import { EMPTY_ACTIVATION_DISPLAY, InstantlyRestError, Step } from "./instantly-native-writes.js";
+import { EMPTY_ACTIVATION_DISPLAY, instantlyRest, InstantlyRestError, Step } from "./instantly-native-writes.js";
 import {
   composeTestEmails,
   confirmedTestRequest,
@@ -11,6 +14,54 @@ import {
   testEmailDisplay,
   testEmailRequest,
 } from "./instantly-test-email.js";
+
+it("prepares a complete test draft without a campaign, mailbox setup or lead lookup", async () => {
+  const roles = fakeRoleCampaigns();
+  const senders = fakeSendingMailboxes();
+  const owner = { userId: "owner", spaceId: "space", mcpServerId: "source" };
+  const execute = vi.fn();
+  const drafts = [{ subject: "Hello", body: "Line one\n\nLine two" }];
+  const to = "me@example.test";
+  const card = (args: Record<string, unknown> = { drafts }, roleId: string | null = "role") => prepareSendCard({
+    prisma: {
+      recruitingRoleCampaign: roles.delegate,
+      recruitingSendingMailbox: senders.delegate,
+      sendingMailboxAssignment: { findFirst: async () => ({ displayName: "Only assigned" }) },
+    } as never,
+    context: { ...owner, operationId: "run", traceId: "trace", botId: "bot", signal: new AbortController().signal },
+    connector: { execute } as never,
+    threadId: "thread", roleId, executionId: "review",
+    route: { connectorId: "mcp", resourceId: "source", toolName: "native_instantly_send_test_email" },
+    args: { to: [to], ...args },
+  });
+  senders.seed({ ...owner, email: "elsewhere@example.test", mcpServerId: "different", defaultAt: new Date() });
+  senders.seed({ ...owner, email: "foreign@example.test", userId: "other" });
+  senders.seed({ ...owner, email: "outside@example.test", spaceId: "other" });
+  await expect(card()).rejects.toThrow(/mailbox/);
+  const from = "team@example.test";
+  senders.seed({ ...owner, email: from, displayName: "Team" });
+  const ready = await card();
+  expect(ready?.request).toMatchObject({ test: { from, emails: [{ subject: "[Test] Hello" }] } });
+  expect(ready?.display?.instantlyTest).toMatchObject({ from, fromName: "Team", emails: [{ body: drafts[0]!.body }] });
+  const mail = new InstantlyEmulator([{ email: from }]);
+  const rest = instantlyRest((url, init) => mail.fetch(url, init), "test", new AbortController().signal);
+  await sendTestEmails(rest, ready?.request, requireActiveSendingMailbox);
+  expect(mail.recipientMailbox(to)).toMatchObject([{ from, to, subject: "[Test] Hello", test: true }]);
+  expect(mail.outbox()).toEqual([]);
+  await expect(card({})).rejects.toThrow(/saved/);
+  await expect(card({ drafts, as_person: "someone@example.test" })).rejects.toThrow(/saved campaign/);
+  await expect(card({ drafts: [{ ...drafts[0], body: "Hello {{firstName}}" }] })).rejects.toThrow(/saved campaign/);
+  await expect(card({ drafts, role_id: "other" })).rejects.toThrow(/conversation/);
+  await expect(card({ drafts, role_id: "role" }, null)).rejects.toThrow(/conversation/);
+  senders.seed({ ...owner, email: "second@example.test", displayName: "Second" });
+  await expect(card()).rejects.toThrow(/mailbox/);
+  await senders.delegate.updateMany({ where: { email: "second@example.test" }, data: { defaultAt: new Date() } });
+  expect((await card())?.display?.instantlyTest?.from).toBe("second@example.test");
+  roles.seed("instantly-role-campaign:source:role", { campaignId: "bound", eaccount: from }, owner);
+  expect((await card())?.display?.instantlyTest?.from).toBe(from);
+  await expect(card({ drafts, role_id: "role" }, null)).rejects.toThrow(/conversation/);
+  expect(execute).not.toHaveBeenCalled();
+});
 
 it("checks the exact confirmed sender before the first test step", async () => {
   const from = "sender@example.test";
