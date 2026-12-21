@@ -1,4 +1,4 @@
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../../tools/registry.js";
 import {
   cancelScheduleFromTool,
   compactScheduleInput,

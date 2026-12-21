@@ -3,7 +3,7 @@ import { IsolationError, readHistory, searchHistory } from "@rakazo/db"
 import { recordUsage } from "@rakazo/domain/billing"
 import { unitVector } from "@rakazo/domain/conversations";
 import { artifactReadFromTool, readActorArtifact, roleArtifactAccess } from "@rakazo/adapters/modules/artifact-read";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../../tools/registry.js";
 import { redactConnectorPayload } from "@rakazo/adapters/modules/connector-safety";
 import { requireMcpToolAssignment } from "@rakazo/adapters/modules/mcp-connector";
 import { runMemoryCommand } from "@rakazo/adapters/modules/memory/memory-tools";

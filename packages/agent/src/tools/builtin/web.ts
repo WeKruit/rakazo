@@ -4,7 +4,7 @@ import {
   browserNavigateFromTool,
   browserSnapshotFromTool,
 } from "@rakazo/adapters/modules/browser-tools";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../../tools/registry.js";
 import { unchangedVisualStreakAfterPageBrowser } from "@rakazo/adapters/modules/computer-tools";
 import { redactConnectorPayload } from "@rakazo/adapters/modules/connector-safety";
 import { retainRecruitingWebMaterial } from "@rakazo/adapters/modules/recruiting/candidates/candidates-tool";

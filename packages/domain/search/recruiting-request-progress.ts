@@ -683,7 +683,6 @@ export async function roleRequestFacts(
     if (
       progress.remaining &&
       !role.searching &&
-      !role.awaitingCalibration &&
       !(role.calibrated && outstandingDiscoveryPlaces(role) <= 0) &&
       !progress.unconfirmedSearch &&
       !progress.limit &&
@@ -869,12 +868,16 @@ export async function supersededSearch(db: ReadDb, scope: Scope, requestId: stri
   return active.revision < revision ? active.key : undefined;
 }
 
-/**
- * What is still open on the role's authorized request, as the facts an agent reads: null when
- * nothing is owed (stopped, over an account or request spending limit, searching, met, or not yet calibrated). It records the
- * request's owners first, in the caller's transaction. A collected search sends these facts as a
- * notice (continueRoleDiscovery); the role's Stop hook returns them to keep the turn going (P6).
- */
+/** First-ten review is optional. Only an explicit replacement can reopen a met target. */
+export function requestNeedsSourcing(
+  request: Pick<RecruitingRequestProgress, "remaining" | "stopped" | "limit"> & { searching: boolean },
+  replacementCalibration = false,
+) {
+  return !request.stopped && !request.searching && !request.limit &&
+    ((request.remaining ?? 0) > 0 || replacementCalibration);
+}
+
+/** Assign qualifying people before deciding whether to wake the role or continue its turn. */
 export async function openRequestFacts(
   tx: Prisma.TransactionClient,
   key: Scope,
@@ -889,26 +892,14 @@ export async function openRequestFacts(
   );
   if (
     !facts ||
-    // As the role's turn ends, a request with no list yet is open too: it was recorded as the
-    // role opened, and nothing else continues it (12-16).
-    (!resumeUnsubmitted && !facts.calibrated && !facts.needsNewCalibrationSample &&
-      !(atStop && !facts.hasRound)) ||
-    (resumeUnsubmitted && facts.awaitingCalibration) ||
-    facts.searching ||
-    (facts.calibrated && outstandingDiscoveryPlaces(facts) < minimumShortage) ||
-    facts.progress.stopped ||
-    facts.progress.limit
+    // Before a first list, the opening turn or an explicit resume owns the request.
+    (!facts.hasRound && !facts.calibrated && !resumeUnsubmitted && !atStop) ||
+    !requestNeedsSourcing({ ...facts.progress, searching: requestSearchRunning(facts) }, facts.replacementCalibration) ||
+    ((facts.calibrated || facts.awaitingCalibration) && outstandingDiscoveryPlaces(facts) < minimumShortage)
   )
     return null;
-  const { requestId, remaining } = facts.progress;
-  if (
-    !requestId ||
-    // A met target closes the request even before ten are shown; only a rejected sample owes a
-    // replacement (stage 12-13: target 5, 8 shown, the role was continued and repeated its close).
-    (!remaining && !facts.replacementCalibration) ||
-    (expectedRequestId && expectedRequestId !== requestId)
-  )
-    return null;
+  const { requestId } = facts.progress;
+  if (!requestId || (expectedRequestId && expectedRequestId !== requestId)) return null;
   const directions = await pendingRoundDirections(tx, key);
   return {
     requestId,

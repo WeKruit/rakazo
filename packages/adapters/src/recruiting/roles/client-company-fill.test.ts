@@ -170,6 +170,44 @@ it("reads only supplied company pages, without matching another company by name 
   ]);
 });
 
+it("keeps an exact company page's structured description when its summary is absent or malformed", async () => {
+  const pages = ["first", "second", "third", "fourth", "fifth"].map(
+    (slug) => `https://www.linkedin.com/company/${slug}`,
+  );
+  const sections = pages.map((url, index) => ({
+    id: String(index),
+    name: "Similar name",
+    recruitingClientCompany: { linkedinUrl: `${url}/home/`, description: null, website: null, industry: null },
+  }));
+  const updateMany = vi.fn(async (_input: { data: unknown }) => ({ count: 1 }));
+  const prisma = {
+    botSection: { findMany: async () => sections },
+    recruitingClientCompany: { updateMany },
+  };
+  const company = (description: string) => ({ type: "company", version: 2, properties: { description } });
+  const fetch = vi.fn(async () => Response.json({
+    results: [
+      { url: pages[1], entities: [company("Second company.")], summary: "Not JSON" },
+      { url: pages[0], entities: [company("First company.")] },
+      { url: pages[2], entities: [company("One"), company("Two")] },
+      { url: pages[3], entities: [company("Failed page.")] },
+      { url: pages[4], entities: [company("Other copy.")], summary: { what_it_does: "Summary." } },
+    ],
+    statuses: [{ id: pages[3], status: "error" }],
+  }));
+  const now = new Date();
+  const result = await fillClientCompanies({ prisma: prisma as never, fetch, apiKey: "k" }, 20, now);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(updateMany.mock.calls.map(([call]) => call.data)).toEqual([
+    { description: "First company.", lookedUpAt: now },
+    { description: "Second company.", lookedUpAt: now },
+    { lookedUpAt: now },
+    { lookedUpAt: now },
+    { description: "Summary.", lookedUpAt: now },
+  ]);
+  expect(result.filled).toBe(3);
+});
+
 const actor = { userId: "u", spaceId: "s", email: "user@example.com", isDeploymentOwner: false };
 
 it("reads a known client by its company page without changing another site's /home path", async () => {

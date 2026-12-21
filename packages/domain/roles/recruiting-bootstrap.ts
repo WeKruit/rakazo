@@ -51,6 +51,20 @@ type RecruitingService = {
   toolsByBot?: Record<string, string[]>;
 };
 
+const PEOPLE_SEARCH: RecruitingService = {
+  slug: "people-search",
+  name: "People search",
+  description: "Platform people search for quick calibration rounds",
+  endpoint: "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa",
+  bots: ["main", "sourcer", "outreach"],
+  // One people search for rounds: the advanced one carries the profile evidence and the "why
+  // recommended" line the check reads. Offered beside the plain one, the plain one was picked
+  // for first rounds and its thin profiles came back graded unknown.
+  tools: ["web_search_advanced_exa", "agent_run"],
+  // Outreach searches the public web for a person's own posted email.
+  toolsByBot: { outreach: ["web_search_exa"] },
+};
+
 const RECRUITING_SERVICES: RecruitingService[] = [
   {
     slug: "fullenrich",
@@ -60,19 +74,7 @@ const RECRUITING_SERVICES: RecruitingService[] = [
     bots: ["main", "outreach"],
     tools: ["get_credits", "enrich_bulk", "get_enrichment_results"],
   },
-  {
-    slug: "people-search",
-    name: "People search",
-    description: "Platform people search for quick calibration rounds",
-    endpoint: "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa",
-    bots: ["main", "sourcer", "outreach"],
-    // One people search for rounds: the advanced one carries the profile evidence and the "why
-    // recommended" line the check reads. Offered beside the plain one, the plain one was picked
-    // for first rounds and its thin profiles came back graded unknown.
-    tools: ["web_search_advanced_exa", "agent_run"],
-    // Outreach searches the public web for a person's own posted email.
-    toolsByBot: { outreach: ["web_search_exa"] },
-  },
+  PEOPLE_SEARCH,
   {
     // Outreach mail ships with the product on the deployment's account; users never add a key.
     // get_email + list_emails unlock the local campaign, lead and mailbox tools.
@@ -599,7 +601,7 @@ async function upgradeInTransaction(
       const saved = managed.assignments[key];
       const desired = {
         allowAllTools: false,
-        allowedTools: service.toolsByBot?.[key] ?? service.tools,
+        allowedTools: toolsFor(service, key),
       };
       if (saved === undefined) {
         // Only newly introduced service scope is auto-assigned. Missing old grants stay revoked.
@@ -821,6 +823,7 @@ export async function ensureRecruitingWorkspace(
           ) {
             throw new IsolationError(`The existing ${service.name} connection is customized`);
           }
+          if (prior && !prior.enabled) continue;
           const server =
             prior ??
             (await tx.mcpServer.create({
@@ -847,10 +850,7 @@ export async function ensureRecruitingWorkspace(
                 botId: bot.id,
                 serverId: server.id,
                 allowAllTools: false,
-                allowedTools:
-                  service.toolsByBot?.[
-                    RECRUITING_DEFAULT_BOTS.find((role) => bot.spawnKey === spawnKey(role.key))!.key
-                  ] ?? service.tools,
+                allowedTools: toolsFor(service, recruitingBotKey(bot)),
               })),
             skipDuplicates: true,
           });
@@ -913,15 +913,11 @@ export async function ensureRecruitingWorkspace(
   return workspace;
 }
 
-/**
- * Give crews the platform services added after they were set up: people search for the lead and
- * the sourcing specialist, contact enrichment for the lead and outreach. Covers crews that
- * predate the managed preset. Additive: it creates the platform connection only while none with
- * that slug exists, never changes a connection, links a customized one only when the crew
- * already uses it, skips a disabled one, and adds only missing links. It does not wait for runs,
- * because adding a tool changes nothing an active run already holds.
- */
-const PLATFORM_SERVICE_SLUGS = ["people-search", "fullenrich", "instantly"] as const;
+// Keep the existing backfill fingerprint and warm-up order without a second service catalog.
+const PLATFORM_SERVICES = [
+  PEOPLE_SEARCH,
+  ...RECRUITING_SERVICES.filter((service) => service !== PEOPLE_SEARCH),
+];
 
 export async function ensurePlatformServices(
   prisma: PrismaClient,
@@ -953,14 +949,13 @@ export async function ensureRecruitingGrants(
   if (bot && !key) return;
   const linked = new Set<string>();
   try {
-    for (const slug of PLATFORM_SERVICE_SLUGS) {
-      const service = RECRUITING_SERVICES.find((item) => item.slug === slug);
-      if (!service || (key && !service.bots.includes(key))) continue;
-      if (bot?.mcpServers.some(({ server }) => server.slug === slug)) continue;
+    for (const service of PLATFORM_SERVICES) {
+      if (key && !service.bots.includes(key)) continue;
+      if (bot?.mcpServers.some(({ server }) => server.slug === service.slug)) continue;
       const added = await ensurePlatformService(prisma, actor, service);
       for (const row of added) linked.add(row.botId);
     }
-    await ensureAddedTools(prisma, actor, linked, bot);
+    await ensureSearchRunGrant(prisma, actor, linked, bot);
   } finally {
     warmLinkedBots(jobs, linked);
   }
@@ -1107,8 +1102,8 @@ const backfillKey = (options: { sandboxKind: string; firstPartyMcpUrl?: string }
     BACKFILL_REVISION,
     catalogDigest(options.firstPartyMcpUrl),
     legacyDigest(options.firstPartyMcpUrl),
-    ADDED_TOOLS,
-    PLATFORM_SERVICE_SLUGS,
+    [SEARCH_UPGRADE],
+    PLATFORM_SERVICES.map((service) => service.slug),
     options.sandboxKind,
   ]);
 
@@ -1252,87 +1247,94 @@ export async function backfillRecruitingCrews(
   return done;
 }
 
-/**
- * Tools added to a default service after accounts were set up. Additive: only a restricted grant
- * that already has the `requires` tool gains them; each send or booking change still waits for
- * the recruiter on its own card.
- */
-const ADDED_TOOLS: ReadonlyArray<{
-  roles: readonly string[];
-  endpoint: string;
-  /** Only a grant that already has this tool gains the new ones; none means any grant does. */
-  requires?: string;
-  add: readonly string[];
-}> = [
-  // A scale-out wave is one people-search agent run.
-  {
-    roles: ["main", "sourcer"],
-    endpoint: "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa",
-    requires: "web_search_advanced_exa",
-    add: ["agent_run"],
-  },
-];
+// Only the legacy advanced-search grant gains paid runs. Outreach keeps its web-only grant.
+const SEARCH_UPGRADE = {
+  roles: PEOPLE_SEARCH.bots.filter((key) => toolsFor(PEOPLE_SEARCH, key).includes("agent_run")),
+  endpoint: PEOPLE_SEARCH.endpoint,
+  requires: "web_search_advanced_exa",
+  add: ["agent_run"] as const,
+};
 
-async function ensureAddedTools(
+async function ensureSearchRunGrant(
   prisma: PrismaClient,
   actor: GrantScope,
   linked: Set<string>,
   bot?: RecruitingGrantBot,
 ): Promise<void> {
   const scope = { spaceId: actor.spaceId, userId: actor.userId };
-  for (const added of ADDED_TOOLS) {
-    const missingTools = (grant: Pick<BotMcpServer, "allowAllTools" | "allowedTools">) => {
-      const tools = grant.allowedTools;
-      if (grant.allowAllTools || !Array.isArray(tools) || (added.requires && !tools.includes(added.requires)))
-        return [];
-      return added.add.filter((tool) => !tools.includes(tool));
-    };
-    if (bot && !bot.mcpServers.some((grant) =>
-      grant.server.enabled && grant.server.endpoint === added.endpoint && missingTools(grant).length
-    )) continue;
-    const bots = RECRUITING_DEFAULT_BOTS.filter((item) => added.roles.includes(item.key));
-    if (!bots.length) continue;
-    const grants = await prisma.botMcpServer.findMany({
+  const {
+    roles,
+    endpoint,
+    requires,
+    add: [run],
+  } = SEARCH_UPGRADE;
+  const missingRun = (grant: Pick<BotMcpServer, "allowAllTools" | "allowedTools">) => {
+    const tools = grant.allowedTools;
+    return (
+      !grant.allowAllTools &&
+      Array.isArray(tools) &&
+      tools.includes(requires) &&
+      !tools.includes(run)
+    );
+  };
+  if (bot && !roles.includes(recruitingBotKey(bot) ?? "")) return;
+  if (
+    bot &&
+    !bot.mcpServers.some(
+      (grant) =>
+        grant.server.enabled &&
+        grant.server.slug === PEOPLE_SEARCH.slug &&
+        grant.server.endpoint === endpoint &&
+        missingRun(grant),
+    )
+  )
+    return;
+  const grants = await prisma.botMcpServer.findMany({
+    where: {
+      ...scope,
+      allowAllTools: false,
+      server: {
+        ...scope,
+        slug: PEOPLE_SEARCH.slug,
+        endpoint,
+        transport: "streamable_http",
+        enabled: true,
+      },
+      bot: {
+        ...scope,
+        archivedAt: null,
+        OR: roleBots(actor.userId, roles),
+      },
+    },
+  });
+  for (const grant of grants) {
+    if (!missingRun(grant) || !Array.isArray(grant.allowedTools)) continue;
+    const changed = await prisma.botMcpServer.updateMany({
       where: {
+        id: grant.id,
         ...scope,
         allowAllTools: false,
-        server: { ...scope, endpoint: added.endpoint, enabled: true },
-        bot: {
-          ...scope,
-          archivedAt: null,
-          OR: bots.flatMap((role) => [
-            { spawnKey: `recruiting:${actor.userId}:${role.key}` },
-            { name: role.name },
-          ]),
-        },
+        allowedTools: { equals: grant.allowedTools },
       },
+      data: { allowedTools: [...grant.allowedTools, run] },
     });
-    for (const grant of grants) {
-      const missing = missingTools(grant);
-      if (!missing.length) continue;
-      const tools = Array.isArray(grant.allowedTools)
-        ? grant.allowedTools.filter((tool): tool is string => typeof tool === "string")
-        : [];
-      const changed = await prisma.botMcpServer.updateMany({
-        where: {
-          id: grant.id,
-          ...scope,
-          allowAllTools: false,
-          allowedTools: { equals: grant.allowedTools as Prisma.InputJsonValue },
-        },
-        data: { allowedTools: [...tools, ...missing] },
-      });
-      if (changed.count) linked.add(grant.botId);
-    }
+    if (changed.count) linked.add(grant.botId);
   }
 }
 
-function toolsFor(
-  service: RecruitingService,
-  bot: { name?: string; spawnKey?: string | null },
-): string[] {
-  const key = recruitingBotKey(bot) ?? "";
-  return service.toolsByBot?.[key] ?? service.tools;
+function toolsFor(service: RecruitingService, key: string | undefined): string[] {
+  return service.toolsByBot?.[key ?? ""] ?? service.tools;
+}
+
+// Only pre-preset bots use names. A renamed specialist retains its assigned role.
+function roleBots(userId: string, keys: readonly string[]) {
+  return RECRUITING_DEFAULT_BOTS.filter((role) => keys.includes(role.key)).flatMap((role) => [
+    { spawnKey: `recruiting:${userId}:${role.key}` },
+    {
+      name: role.name,
+      OR: [{ spawnKey: null }, { NOT: { spawnKey: { startsWith: "recruiting:" } } }],
+    },
+  ]);
 }
 
 async function ensurePlatformService(
@@ -1341,26 +1343,27 @@ async function ensurePlatformService(
   service: RecruitingService,
 ) {
   const scope = { spaceId: actor.spaceId, userId: actor.userId };
-  const roleBots = (keys: readonly string[]) =>
-    keys.flatMap((key) => [
-      { spawnKey: `recruiting:${actor.userId}:${key}` },
-      { name: RECRUITING_DEFAULT_BOTS.find((role) => role.key === key)?.name ?? key },
-    ]);
   const plan = async (
     client: Pick<PrismaClient, "capabilityInstall" | "mcpServer" | "bot" | "botMcpServer">,
   ) => {
     // Only a recruiting crew: the account has the recruiting defaults and its lead.
     if (!(await client.capabilityInstall.count({ where: presetWhere(actor) }))) return null;
     const lead = await client.bot.findFirst({
-      where: { ...scope, archivedAt: null, OR: roleBots(["main"]) },
+      where: { ...scope, archivedAt: null, OR: roleBots(actor.userId, ["main"]) },
       select: { id: true },
     });
     if (!lead) return null;
     const server = await client.mcpServer.findFirst({
       where: { ...scope, slug: service.slug },
-      select: { id: true, endpoint: true, secretId: true, enabled: true },
+      select: { id: true, endpoint: true, transport: true, secretId: true, enabled: true },
     });
-    if (server && (server.endpoint !== service.endpoint || !server.enabled)) return null;
+    if (
+      server &&
+      (server.endpoint !== service.endpoint ||
+        server.transport !== "streamable_http" ||
+        !server.enabled)
+    )
+      return null;
     if (
       server?.secretId &&
       !(await client.botMcpServer.count({ where: { ...scope, serverId: server.id } }))
@@ -1370,7 +1373,7 @@ async function ensurePlatformService(
       where: {
         ...scope,
         archivedAt: null,
-        OR: roleBots(service.bots),
+        OR: roleBots(actor.userId, service.bots),
         ...(server ? { NOT: { mcpServers: { some: { serverId: server.id } } } } : {}),
       },
       select: { id: true, name: true, spawnKey: true },
@@ -1401,7 +1404,7 @@ async function ensurePlatformService(
         botId: bot.id,
         serverId: server.id,
         allowAllTools: false,
-        allowedTools: toolsFor(service, bot),
+        allowedTools: toolsFor(service, recruitingBotKey(bot)),
       })),
       skipDuplicates: true,
     });

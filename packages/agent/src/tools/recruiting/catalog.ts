@@ -56,7 +56,8 @@ export function recruitingCatalog(
       if (!bot || !thread) return [];
       // A recruiting agent is offered its own tools (Claude Code subagent `tools:`), less the
       // ones its owner turned off; any other bot outside the owner's account, the recruiting base.
-      const allowed = recruitingAgentScope(bot, thread.groupId, { deploymentOwner })?.tools;
+      const agentScope = recruitingAgentScope(bot, thread.groupId, { deploymentOwner });
+      const allowed = agentScope?.tools;
       const disabled = disabledBuiltinToolSet(bot.disabledBuiltinTools);
       const scheduling = schedulingTool(deps, options.send, async (route, eventId, call) => {
         const tool = discovered.find(
@@ -154,7 +155,7 @@ export function recruitingCatalog(
           },
           call,
         );
-      });
+      }, agentScope?.connectorTools === "reports");
       // The Contacts page's Export from chat runs the same contacts read and file post
       // (a tool named for the action: the export as an operation flag went unused on stage 12-15).
       const exportPeople: ActionToolDefinition = {

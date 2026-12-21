@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { boundDirectApprovalRequest } from "@rakazo/core";
+import { FindEmailsInput } from "../candidates/contact-lookup.js";
 
 const list = vi.fn();
 vi.mock("@rakazo/domain/roles", async (original) => ({
@@ -68,6 +70,67 @@ describe("nextRoleContactBatch", () => {
     );
     expect(list).toHaveBeenCalledTimes(1);
     expect(batch).toMatchObject({ people: [], remaining: 0, alreadyLookedUp: 10 });
+  });
+
+  it("continues a requested address kind through untried sources and existing jobs", async () => {
+    const key = (i: number) => "linkedin:/in/person-" + i;
+    const batch = await nextRoleContactBatch({} as never, { spaceId: "s", userId: "u" }, "role", 5, {
+      jobs: new Map([[key(3), "paid"]]),
+      emails: new Map([
+        [key(0), [{ address: "a@example.org", type: "personal", status: null }]],
+        [key(1), [{ address: "b@example.org", type: "work", status: null }]],
+      ]),
+      searched: new Map([[key(0), new Set([1])], [key(2), new Set([1, 2])],
+        [key(3), new Set([1, 2])], [key(4), new Set([2])]]),
+    }, { want: "work" });
+    expect(batch.people.map((row) => row.name)).toEqual(["Person 0", "Person 3", "Person 4"]);
+  });
+
+  it("expands two role batches and replays their receipts without private provider arguments", async () => {
+    const { connectorReadArgs, connectorReadDone } = await import("@rakazo/agent/tools/connector-steps");
+    const scope = { spaceId: "s", userId: "u", threadId: "t" };
+    const route = { connectorId: "mcp", toolName: "native_find_emails", resourceId: "server", resourceRevision: 1 };
+    const tool = { name: "mcp__contacts__find_emails", route };
+    const input = { next_from_role: 100, want: "work", recheck: true };
+    const call = (invocationId: string) => ({ operationId: "run", invocationId, scope }) as never;
+    const rows = Array.from({ length: 100 }, (_, i) => ({ linkedinUrl: person(i).linkedinUrl,
+      emails: [], lookups: [1, 2].map((source) => ({ source, outcome: "not_found" })) }));
+    const effects: unknown[] = [];
+    const findMany = vi.fn(async () => effects);
+    const deps = { prisma: {
+      thread: { findFirst: async () => ({ activeRecruitingRoleId: "role" }) },
+      externalEffect: { findMany, findUnique: async () => null, updateMany: async () => null },
+      recruitingCandidateOccurrence: { findMany: async () => [] },
+      $queryRaw: async () => rows,
+    } } as never;
+    const read = (id: string, args = input) => connectorReadArgs(deps)(call(id), tool, args);
+    await expect(read("mixed", { ...input, people: [] } as typeof input)).rejects.toThrow();
+    expect(findMany).not.toHaveBeenCalled();
+    for (const [id, offset] of [["a", 0], ["b", 50]] as const) {
+      const turn = call(id);
+      const before = await connectorReadArgs(deps)(turn, tool, input);
+      if (!("args" in before)) throw new Error("Missing batch");
+      const { people } = FindEmailsInput.parse(before.args);
+      expect(people?.map((p) => p.name)).toEqual(rows.slice(offset, offset + 50).map((_, i) => person(offset + i).name));
+      expect(before.args).toEqual({ want: "work", recheck: true, people });
+      effects.push({ idempotencyKey: JSON.stringify(["pi-tool", "main", id]),
+        request: boundDirectApprovalRequest(route, before.args, "__rakazoCatalogTool"),
+        contactLookupFacts: rows.slice(offset, offset + 50) });
+      const raw = { structuredContent: { people, summary: { looked_up: 50, paid_lookups: 50 } } };
+      const result = await connectorReadDone(deps)(turn, tool, id, raw, raw);
+      expect(result).toMatchObject({ structuredContent: { summary: {
+        already_looked_up: offset, ...(offset ? {} : { not_looked_up: 50, next_step: expect.stringContaining("next_from_role") }),
+      } } });
+      expect(await read(id)).toMatchObject({ args: before.args });
+    }
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: {
+      spaceId: "s", runId: "run", status: "completed",
+      contactLookupFacts: { some: { ...scope, serverId: "server", serverRevision: 1 } },
+    } }));
+    expect(await read("end")).toMatchObject({ result: { structuredContent: {
+      people: [], summary: { looked_up: 0, paid_lookups: 0, already_looked_up: 100 },
+    } } });
+    expect(await read("ordinary", { ...input, recheck: false })).toHaveProperty("result");
   });
 });
 

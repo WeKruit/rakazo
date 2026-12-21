@@ -17,7 +17,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { selectBuiltinToolsForRun } from "@rakazo/agent/runtime/session-tools";
-import { builtinAgentTools } from "./builtin-tools.js";
+import { builtinAgentTools } from "@rakazo/agent/tools/registry";
 import { normalizeOpenAiToolParameters } from "./openai-tool-parameters.js";
 
 describe("native recruiting approval tool", () => {

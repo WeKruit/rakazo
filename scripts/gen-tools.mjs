@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 
 const { builtinAgentTools } = await import("../packages/agent/tools/registry.ts");
-const { operationParameterVariants } = await import("../packages/adapters/src/lazy-tool-catalog.ts");
+const { toolOperations } = await import("../packages/contracts/src/tool-operations.ts");
 
 const lines = [
   "# Tools",
@@ -26,7 +26,7 @@ for (const tool of builtinAgentTools) {
     refusals = "";
   }
   const name = String(tool.name).replaceAll("|", "\\|");
-  const operations = operationParameterVariants(tool.inputSchema).map(op => op.name).join(", ");
+  const operations = toolOperations(tool.inputSchema).join(", ");
   lines.push(`| ${name} | ${file} | ${effect} | ${refusals} | ${operations} |`);
 }
 lines.push("");

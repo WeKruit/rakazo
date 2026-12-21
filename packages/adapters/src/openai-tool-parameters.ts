@@ -1,3 +1,5 @@
+import { localSchemaReference } from "@rakazo/contracts";
+
 /**
  * OpenAI chat-completions `tools[].function.parameters` must be a JSON Schema
  * object. Hosted proxies (OpenRouter) are lenient; local OpenAI-compatible
@@ -94,23 +96,4 @@ function flattenRootUnion(
     ...(required.length > 0 ? { required } : {}),
     ...(closed ? { additionalProperties: false } : {}),
   };
-}
-
-/** Resolve only same-document JSON pointers; never fetch external schemas. */
-export function localSchemaReference(root: Record<string, unknown>, ref: string): unknown {
-  if (ref === "#") return root;
-  if (!ref.startsWith("#/")) return undefined;
-  let pointer: string;
-  try {
-    pointer = decodeURIComponent(ref.slice(2));
-  } catch {
-    return undefined;
-  }
-  let value: unknown = root;
-  for (const token of pointer.split("/")) {
-    const key = token.replace(/~1/g, "/").replace(/~0/g, "~");
-    if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) return undefined;
-    value = (value as Record<string, unknown>)[key];
-  }
-  return value;
 }

@@ -1143,30 +1143,42 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
         ownerBotId: botId,
       },
     });
-    // The two rounds together hold the first ten: the sample now waits for the recruiter.
-    expect(await wake("complete-sample-awaiting-decision")).toBeNull();
-    await approveRecruitingCalibrationRound(prisma, panelActor, {
+    // The first ten are visible. Optional review leaves the unmet request open.
+    expect(await roleRequestProgress(prisma, scope)).toMatchObject({
+      awaitingFirstTenReview: true, remaining: 2,
+    });
+    const results = await Promise.all([wake("round:2"), wake("round:2")]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const approve = () => approveRecruitingCalibrationRound(prisma, panelActor, {
       threadId: key.threadId,
       round: 2,
     });
+    const approval = await approve();
+    expect(await approve()).toEqual(approval);
     const followUps = () =>
       prisma.sessionInput.findMany({
         where: { session: { threadId: key.threadId }, kind: "followUp" },
         orderBy: { seq: "asc" },
       });
-    const [initial] = await followUps();
-    expect(initial?.deliveredAt).toBeNull();
-    expect(initial?.payload).toMatchObject({
-      internal: true,
-      recruitingRequestId: request.requestId,
-    });
-    const results = await Promise.all([wake("round:2"), wake("round:2")]);
-    expect(results.filter(Boolean)).toHaveLength(1);
+    // Approval is its own cause. It neither replaces pending work nor queues the same round again.
+    expect(await wake("round:2")).toBeNull();
+    const collected = await Promise.all([wake("collected:search"), wake("collected:search")]);
+    expect(collected.filter(Boolean)).toHaveLength(1);
+    expect(await followUps()).toMatchObject(
+      ["round:1", "round:2", "approved:2", "collected:search"].map((cause) => ({
+        deliveredAt: null,
+        payload: {
+          internal: true,
+          recruitingRequestId: request.requestId,
+          wakeKey: `recruiting-request:${scope.roleId}:${request.requestId}:${cause}`,
+        },
+      })),
+    );
     const later = await target(role, 2, 1);
     expect(await wake("old-result")).toBeNull();
     await stopRoleDiscovery(prisma, key);
     expect(await wake("stopped", later.requestId!)).toBeNull();
-    expect(await followUps()).toHaveLength(3);
+    expect(await followUps()).toHaveLength(4);
     expect(await prisma.message.count({ where: { threadId: key.threadId, role: "user" } })).toBe(2);
   });
 

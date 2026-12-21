@@ -1,7 +1,7 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { z } from "zod";
 import { describeArgumentError } from "./connector-safety.js";
-import { localSchemaReference } from "./openai-tool-parameters.js";
+import { localSchemaReference, operationParameterVariants } from "@rakazo/contracts";
 
 export const DIRECT_TOOL_LIMIT = 20;
 export const TOOL_SEARCH_LIMIT = 10;
@@ -150,49 +150,6 @@ export function searchCatalog(
       readOnly: entry.tool.readOnly === true,
     }));
   return { tools };
-}
-
-type OperationField = {
-  $ref?: string;
-  const?: unknown;
-  enum?: unknown[];
-  type?: string;
-  items?: OperationField;
-  minItems?: number;
-  maxItems?: number;
-};
-
-function fieldShape(field: OperationField, schema: Record<string, unknown>): string {
-  const value = field.$ref ? localSchemaReference(schema, field.$ref) as OperationField | undefined : field;
-  if (!value) return "";
-  if ("const" in value) return "=" + JSON.stringify(value.const);
-  if (value.type === "array") {
-    const range = value.minItems != null || value.maxItems != null
-      ? `${value.minItems ?? 0}..${value.maxItems ?? ""}` : "";
-    return `:${value.items?.type ?? ""}[${range}]`;
-  }
-  return typeof value.type === "string" ? ":" + value.type : "";
-}
-
-/** The SDK can flatten a root union into a single list of inputs. Preserve the
- * selected operation's field contract for its model-facing description and errors. */
-export function operationParameterVariants(schema: Record<string, unknown>) {
-  const variants = schema.oneOf ?? schema.anyOf;
-  if (!Array.isArray(variants)) return [];
-  return variants.flatMap((variant: {
-    properties?: Record<string, OperationField>;
-    required?: string[];
-    additionalProperties?: boolean;
-  } | null) => {
-    const fields = variant?.properties;
-    if (!variant || !fields?.operation) return [];
-    const names = fields.operation.enum ?? [fields.operation.const];
-    const signature = Object.entries(fields)
-      .filter(([key]) => key !== "operation")
-      .map(([key, field]) => key + (variant.required?.includes(key) ? "" : "?") + fieldShape(field, schema))
-      .join(", ");
-    return names.flatMap(name => typeof name === "string" ? [{ name, signature: name + "(" + signature + ")", variant }] : []);
-  });
 }
 
 /** The union variants whose fixed (const) fields all equal the call's values. */

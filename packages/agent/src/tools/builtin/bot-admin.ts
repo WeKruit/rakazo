@@ -8,7 +8,7 @@ import {
 import { createSpaceForMember, InvalidSpaceNameError, SpaceLimitError } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "@rakazo/adapters/modules/bot-avatar";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../../tools/registry.js";
 import { archiveSpawnedBot, spawnBot } from "@rakazo/adapters/modules/child-bots";
 import { completionEmailTool, recordCompletionEmailChoice } from "@rakazo/adapters/modules/completion-email";
 import { publishMessage } from "../../runtime/run-projection.js";

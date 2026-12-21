@@ -1,5 +1,5 @@
 import { BotSecretName } from "@rakazo/contracts";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../../tools/registry.js";
 import {
   forgetBotSecret,
   listBotSecrets,

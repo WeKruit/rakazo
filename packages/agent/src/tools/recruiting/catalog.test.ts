@@ -1,5 +1,6 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { parseBackgroundJob } from "@rakazo/adapter-kit";
+import { operationParameterVariants, RecruitingResearchAgentInputSchema, RecruitingShortlistAgentInputSchema } from "@rakazo/contracts";
 import { boundDirectApprovalRequest, GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db"
@@ -7,6 +8,7 @@ import { admitRecruitingCrmImport, claimRecruitingCrmImport, resolveRecruitingCr
 import { bindRecruitingSchedulingOperation, loadVerifiedRecruitingSchedulingPlan, prepareRecruitingSchedulingPlan, recordRecruitingInterviewOutcome } from "@rakazo/domain/interviews";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "@rakazo/adapters/modules/calendar-approval";
+import { parseConnectorToolArgs } from "@rakazo/adapters/modules/lazy-tool-catalog";
 import { executeRecruitingRoleTool } from "@rakazo/adapters/modules/recruiting-tools";
 import type {
   ActionToolDefinition,
@@ -200,6 +202,58 @@ function prismaWith(bot: {
 }
 
 describe("recruitingCatalog", () => {
+  it("keeps role-only candidate operations out of Kruit's discovery and admission", async () => {
+    const prisma = prismaWith({ name: "Main", spawnKey: "recruiting:user:main", disabledBuiltinTools: [] });
+    const catalog = recruitingCatalog({ prisma, events: {} as never });
+    const candidates = async (groupId: string, activeRecruitingRoleId: string | null) => {
+      Object.assign(prisma, { thread: { findFirst: async () => ({ groupId, activeRecruitingRoleId }) } });
+      const tool = (await catalog.load(scope, [])).find((item) => item.name === "recruiting_candidates")!;
+      return { description: tool.description, parameters: { ...tool.parameters } };
+    };
+    const role = await candidates("role-a", "a");
+    const account = await candidates("recruiting-global-a", null);
+    const roleOnly = [
+      { operation: "recheck", candidateKeys: ["linkedin:/in/example"] },
+      { operation: "mail_history", email: "person@example.test" },
+    ];
+    for (const args of roleOnly) {
+      expect(account.description).not.toContain(args.operation);
+      expect(() => parseConnectorToolArgs(account.parameters, args)).toThrow();
+      expect(parseConnectorToolArgs(role.parameters, args)).toEqual(args);
+      expect(role.description).toContain(args.operation);
+    }
+    expect(account.description).toContain("open_recruiting_chat");
+    expect(account.description).not.toContain("recruiting_research");
+    expect(operationParameterVariants(account.parameters)).toEqual(
+      operationParameterVariants(role.parameters).filter(({ name }) => !roleOnly.some((a) => a.operation === name)),
+    );
+    const contacts = { operation: "contacts", roleId: "a", export: true };
+    expect(parseConnectorToolArgs(account.parameters, contacts)).toEqual(contacts);
+  });
+
+  it("exposes the role's path from supplied people to saved keys without a profile lookup", async () => {
+    const catalog = recruitingCatalog({
+      prisma: prismaWith({ name: "Main", spawnKey: "recruiting:user:main", disabledBuiltinTools: [] }),
+      events: {} as never,
+    });
+    const tools = new Map((await catalog.load(scope, [])).map((tool) => [tool.name, tool]));
+    const research = tools.get("recruiting_research")!;
+    const shortlist = tools.get("recruiting_shortlist")!;
+    for (const tool of [tools.get("recruiting_candidates")!, shortlist]) {
+      expect(tool.description).toContain(research.name);
+      expect(tool.description).toContain("import_csv");
+      expect(tool.description).toContain("save_contact");
+    }
+    const role = { roleId: "role", expectedRoleRevision: 1 };
+    RecruitingResearchAgentInputSchema.parse({
+      operation: "import_csv", ...role, artifactId: "file", mapping: { name: "Person", email: "Address" },
+    });
+    expect(research.description).toContain("candidateRows");
+    expect(research.description).toContain("csvRowIndex");
+    expect(research.description).toContain(shortlist.name);
+    RecruitingShortlistAgentInputSchema.parse({ ...role, candidateKeys: ["saved-key"], shortlisted: true });
+  });
+
   it("offers every recruiting tool, under its stored name", async () => {
     const catalog = recruitingCatalog({
       prisma: prismaWith({ name: "Helper", spawnKey: null, disabledBuiltinTools: [] }),

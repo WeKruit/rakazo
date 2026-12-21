@@ -14,7 +14,7 @@ const actor: Actor = {
 const SEARCH = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa";
 const ENRICH = "https://mcp.fullenrich.com/mcp";
 
-type Server = { id: string; endpoint: string; secretId: string | null; enabled: boolean };
+type Server = { transport?: string; id: string; endpoint: string; secretId: string | null; enabled: boolean };
 
 function fixture(
   options: {
@@ -53,7 +53,7 @@ function fixture(
     mcpServer: {
       findFirst: vi.fn(async ({ where }: { where: { slug: string } }) => {
         current = where.slug;
-        return servers[current] ?? null;
+        return servers[current] ? { transport: "streamable_http", ...servers[current] } : null;
       }),
       findMany: vi.fn(async ({ where }: { where: { endpoint?: string } }) =>
         where.endpoint?.includes("gmailmcp") ? (options.gmail ?? []) : (options.calendars ?? []),
@@ -145,6 +145,24 @@ describe("ensurePlatformServices", () => {
     await ensureRecruitingGrants(ready.prisma, actor, undefined, bot);
     expect(ready.tx.capabilityInstall.count).not.toHaveBeenCalled();
     expect(ready.tx.botMcpServer.findMany).not.toHaveBeenCalled();
+  });
+
+  it("leaves restricted grants and personal search aliases alone before the first role turn", async () => {
+    const f = fixture();
+    const grant = (slug: string, endpoint: string, allowedTools: string[]) => ({
+      server: { slug, endpoint, enabled: true }, allowAllTools: false, allowedTools,
+    });
+    await ensureRecruitingGrants(f.prisma, actor, undefined, {
+      name: "Main", spawnKey: "recruiting:person-a:main",
+      mcpServers: [
+        grant("people-search", SEARCH, ["web_search_exa"]),
+        grant("personal", SEARCH, ["web_search_advanced_exa"]),
+        grant("fullenrich", ENRICH, []),
+        grant("instantly", "https://mcp.instantly.ai/mcp", ["list_emails"]),
+      ],
+    });
+    expect(f.tx.capabilityInstall.count).not.toHaveBeenCalled();
+    expect(f.tx.botMcpServer.findMany).not.toHaveBeenCalled();
   });
 
   it("archives the crew's retired Reviewer and leaves an account without one alone", async () => {
@@ -281,6 +299,7 @@ describe("ensurePlatformServices", () => {
       { id: "own", endpoint: "https://search.example.test/mcp", secretId: null, enabled: true },
       { id: "own", endpoint: SEARCH, secretId: "secret", enabled: true },
       { id: "own", endpoint: SEARCH, secretId: null, enabled: false },
+      { id: "own", endpoint: SEARCH, secretId: null, enabled: true, transport: "sse" },
     ]) {
       const f = fixture({
         servers: { "people-search": server },
@@ -317,7 +336,7 @@ describe("ensurePlatformServices", () => {
     expect(enqueue.mock.calls).toEqual([[discoveryWarmJob("sourcer-bot")]]);
     expect(f.tx.botMcpServer.findMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
-        server: expect.objectContaining({ endpoint: SEARCH, enabled: true }),
+        server: expect.objectContaining({ slug: "people-search", endpoint: SEARCH, transport: "streamable_http", enabled: true }),
       }),
     });
     expect(f.tx.botMcpServer.updateMany).toHaveBeenCalledTimes(1);

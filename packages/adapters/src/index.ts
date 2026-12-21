@@ -20,7 +20,6 @@ export * from "./browser-emulator.js";
 export * from "./browser-provider-factory.js";
 export * from "./browser-tools.js";
 export * from "./builtin-skills.js";
-export * from "./builtin-tools.js";
 export * from "./cartesia-voice.js";
 export * from "./child-bots.js";
 export * from "./cloud-agent-emulator.js";

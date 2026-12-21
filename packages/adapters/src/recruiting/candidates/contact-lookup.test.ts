@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { FindEmailsInput, findEmails } from "./contact-lookup.js";
+import { z } from "zod";
+import { FindEmailsInput, findEmails, lookupOutcome } from "./contact-lookup.js";
 
 const people = [
   { name: "Ada Example", linkedin_url: "https://www.linkedin.com/in/ada-example", company: "Acme" },
@@ -27,6 +28,35 @@ const options = {
 };
 
 describe("findEmails", () => {
+  it("publishes and accepts exactly one target, with no private progress fields", () => {
+    const schema = z.toJSONSchema(FindEmailsInput, { io: "input" });
+    expect(JSON.stringify(schema)).not.toContain("remaining_after");
+    expect(schema.oneOf).toHaveLength(2);
+    for (const request of [{}, { people, next_from_role: 3 }, { people, remaining_after: 10 }])
+      expect(FindEmailsInput.safeParse(request).success).toBe(false);
+    for (const request of [{ people }, { next_from_role: 3 }])
+      expect(FindEmailsInput.safeParse({ ...request, want: "work", recheck: true }).success).toBe(true);
+  });
+
+  it("does not count an unconfirmed search as a miss because one source failed after another missed", () => {
+    expect(lookupOutcome({ ...people[0]!, emails: [], lookups: [
+      { source: 1, outcome: "not_found" }, { source: 2, outcome: "failed" },
+    ] })).toBe("not_looked_up");
+  });
+
+  it("polls an existing job even when a prior request also recorded an earlier miss", async () => {
+    const { fetch, calls } = provider({
+      "https://app.fullenrich.com/api/v1/contact/enrich/bulk/existing": () => ok({ status: "IN_PROGRESS" }),
+    });
+    const key = "linkedin:/in/ada-example";
+    const result = await findEmails({ people: people.slice(0, 1) }, {
+      ...options, keys: { fullenrich: "first", contactout: "second" }, fetch, waitMs: 0,
+      searched: new Map([[key, new Set([1] as const)]]), jobs: new Map([[key, "existing"]]),
+    });
+    expect(calls).toEqual(["GET app.fullenrich.com/api/v1/contact/enrich/bulk/existing"]);
+    expect(result.summary).toMatchObject({ still_looking: 1, paid_lookups: 0 });
+  });
+
   it("runs each next source only for people still without an email and keeps a receipt", async () => {
     const { fetch, calls } = provider({
       "https://app.fullenrich.com/api/v1/contact/enrich/bulk/": () =>
@@ -61,7 +91,8 @@ describe("findEmails", () => {
       { people },
       { ...options, fetch, keys: { fullenrich: "k1", contactout: "k2", leadmagic: "k3" } },
     );
-    expect(result.summary).toEqual({ looked_up: 3, found: 2, verified: 1, paid_lookups: 3 });
+    // Cy's last source refused the request. Two negative sources cannot confirm a full miss.
+    expect(result.summary).toEqual({ looked_up: 2, unchecked: 1, found: 2, verified: 1, paid_lookups: 3 });
     expect(result.people[0]!.emails).toEqual([
       {
         address: "ada.example@gmail.com",

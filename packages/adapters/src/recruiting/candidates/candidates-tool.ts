@@ -643,7 +643,7 @@ export async function executeRecruitingCandidatesTool(
       return {
         operation: input.operation,
         activitySource:
-          "Recorded provider sends and stored correspondence. An empty result means no matching recorded activity; mail_history reads a named person's current mailbox.",
+          "Recorded provider sends and stored correspondence. An empty result means no matching recorded activity. The owning role can check current correspondence in its conversation.",
         total: page.total,
         nextCursor: page.nextCursor,
         items: page.items.map((person) => ({

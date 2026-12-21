@@ -1,16 +1,16 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "@earendil-works/pi-ai";
 import { Type } from "@earendil-works/pi-ai";
-import { operationParameterVariants } from "@rakazo/adapters/modules/lazy-tool-catalog";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import type { ConnectorTool } from "@rakazo/adapter-kit";
+import { operationParameterVariants } from "@rakazo/contracts";
+import { builtinAgentTools } from "../../../tools/registry.js";
 
 /**
- * A recruiting tool's description and schema, from the one place they are written today
- * (builtin-tools.ts `builtinAgentTools`), so the model reads the same text either way.
+ * Render signatures from the registry entry or its scoped variant.
  */
-export function recruitingToolText(name: string): { description: string; parameters: TSchema } {
-  const tool = builtinAgentTools.find((candidate) => candidate.name === name);
-  if (!tool) throw new Error(`No built-in tool ${name}`);
+export function recruitingToolText(source: string | ConnectorTool): { description: string; parameters: TSchema } {
+  const tool = typeof source === "string" ? builtinAgentTools.find((candidate) => candidate.name === source) : source;
+  if (!tool) throw new Error(`No built-in tool ${source}`);
   const signatures = operationParameterVariants(tool.inputSchema).map(item => item.signature);
   return {
     description: signatures.length

@@ -3,7 +3,7 @@ import { agentRequestProgress } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
 import { roleRequestProgress } from "@rakazo/domain/search";
 import { waitForBackgroundWork } from "@rakazo/adapters/modules/background-wait";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../../tools/registry.js";
 import { delegateWork } from "@rakazo/adapters/modules/delegate-work";
 import { listThreadBackgroundTasks, stopBackgroundTask } from "@rakazo/adapters/modules/thread-stop";
 import { stopConversationWork } from "@rakazo/adapters/modules/stop-work";

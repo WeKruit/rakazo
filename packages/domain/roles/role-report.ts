@@ -1,5 +1,4 @@
-import type { MessageBlock, RoleReportReferences } from "@rakazo/contracts";
-import { RecruitingCandidateSubsetResultSchema, roleChatPath } from "@rakazo/contracts";
+import { MessageBlock, RecruitingCandidateSubsetResultSchema, type RoleReportReferences, roleChatPath } from "@rakazo/contracts";
 import { BACKGROUND_RUN_TRIGGERS } from "@rakazo/core";
 import type { HistoryScope, PrismaClient } from "@rakazo/db";
 import { Prisma, historyVisibility } from "@rakazo/db";
@@ -32,6 +31,7 @@ export async function roleReportEvidence(
     threadId: scope.threadId,
     sources,
     ...(report?.latestPublishedReport ? { latestPublishedReport: report.latestPublishedReport } : {}),
+    ...(report?.latestSavedRoleDraft ? { latestSavedRoleDraft: report.latestSavedRoleDraft } : {}),
   };
 }
 
@@ -47,8 +47,9 @@ export async function readRoleReport(
   if (authorScope?.channelId) return null;
   // Each kind has a different source of authority. Seek the newest eligible message for each
   // independently; a membership or run check on every historical chat message is unnecessary.
-  const latest = (kind: "candidate_subset" | "role_reply", predicate: Prisma.Sql) => Prisma.sql`(
-    SELECT m.id AS "messageId", ${kind}::text AS kind, ${referencesOnly ? Prisma.sql`NULL::jsonb` : Prisma.sql`m.blocks`} AS blocks
+  type Kind = "candidate_subset" | "role_reply" | "role_emails";
+  const latest = (kind: Kind, predicate: Prisma.Sql) => Prisma.sql`(
+    SELECT m.id AS "messageId", m."createdAt", ${kind}::text AS kind, ${referencesOnly ? Prisma.sql`NULL::jsonb` : Prisma.sql`m.blocks`} AS blocks
     FROM messages m WHERE m."threadId"=t.id AND m.role='bot' AND ${predicate}
       AND EXISTS (SELECT FROM chat_group_members member WHERE member."groupId"=g.id AND member."botId"=m."botId")
       AND NOT EXISTS (SELECT FROM external_messages x WHERE x."threadMessageId"=m.id)
@@ -56,21 +57,26 @@ export async function readRoleReport(
     ORDER BY m.seq DESC LIMIT 1)`;
   const subsetMessage = latest("candidate_subset", Prisma.sql`m.blocks @> jsonb_build_array(jsonb_build_object(
     'kind','candidate_subset','result',jsonb_build_object('roleId',r.id,'roleRevisionId',r."currentRevisionId")))`);
-  const roleReply = latest("role_reply", Prisma.sql`EXISTS (
+  const currentRoleRun = Prisma.sql`EXISTS (
     SELECT FROM runs n WHERE n.id=m."runId" AND n."threadId"=t.id AND n."spaceId"=r."spaceId"
       AND n."userId"=r."userId" AND n."botId"=m."botId" AND n."initialRecruitingRoleRevisionId"=r."currentRevisionId"
-      AND n.trigger NOT IN (${Prisma.join(BACKGROUND_RUN_TRIGGERS)}))
+      AND n.trigger NOT IN (${Prisma.join(BACKGROUND_RUN_TRIGGERS)}))`;
+  const roleReply = latest("role_reply", Prisma.sql`${currentRoleRun}
     AND EXISTS (SELECT FROM jsonb_array_elements(m.blocks) b WHERE b->>'kind'='text' AND length(trim(b->>'text'))>0)`);
+  // Only the reporting role attests its own saved draft. Directory reads stay unchanged.
+  const savedDraft = authorScope && !referencesOnly
+    ? Prisma.sql`UNION ALL ${latest("role_emails", Prisma.sql`${currentRoleRun} AND m.blocks @> '[{"kind":"role_emails"}]'::jsonb`)}`
+    : Prisma.empty;
   const messages = await db.$queryRaw<{
     messageId: string; roleId: string; roleRevisionId: string; threadId: string; groupId: string;
-    kind: "candidate_subset" | "role_reply"; blocks: Prisma.JsonValue;
+    kind: Kind; blocks: Prisma.JsonValue; createdAt: Date;
   }[]>(Prisma.sql`
-    SELECT chosen."messageId", r.id AS "roleId", r."currentRevisionId" AS "roleRevisionId",
+    SELECT chosen."messageId", chosen."createdAt", r.id AS "roleId", r."currentRevisionId" AS "roleRevisionId",
       t.id AS "threadId", g.id AS "groupId", chosen.kind, chosen.blocks
     FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId" AND t."activeRecruitingRoleId"=r.id
       AND t."spaceId"=r."spaceId" AND t."userId"=r."userId"
     JOIN chat_groups g ON g.id=t."groupId" AND g."spaceId"=t."spaceId" AND g."userId"=t."userId" AND g."archivedAt" IS NULL
-    CROSS JOIN LATERAL (${subsetMessage} UNION ALL ${roleReply}) chosen
+    CROSS JOIN LATERAL (${subsetMessage} UNION ALL ${roleReply} ${savedDraft}) chosen
     WHERE r.id=${roleId} AND r."spaceId"=${actor.spaceId} AND r."userId"=${actor.userId} AND r."archivedAt" IS NULL`);
   const first = messages[0];
   if (!first) return null;
@@ -92,10 +98,18 @@ export async function readRoleReport(
     .find((r) => r.success && r.data.roleRevisionId === first.roleRevisionId && r.data.roleId === first.roleId);
   const text = blocks(reply?.blocks).filter((b) => b.kind === "text" && typeof b.text === "string")
     .map((b) => b.text).join("\n\n");
+  const draft = messages.find((row) => row.kind === "role_emails");
+  const preview = draft && MessageBlock.safeParse(blocks(draft.blocks).find((b) => b.kind === "role_emails"));
   return {
     references,
     ...(published && subset?.success ? { latestPublishedReport: { messageId: published.messageId, result: subset.data } } : {}),
     ...(reply && text ? { latestRoleReply: { messageId: reply.messageId, text } } : {}),
+    ...(draft && preview?.success && preview.data.kind === "role_emails" ? {
+      latestSavedRoleDraft: {
+        roleId, roleRevisionId: draft.roleRevisionId, messageId: draft.messageId,
+        savedAt: draft.createdAt, stepCount: preview.data.emails.length,
+      },
+    } : {}),
   };
 }
 

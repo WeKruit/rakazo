@@ -8,7 +8,7 @@ import {
   unattendedMemoryWrite,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../tools/registry.js";
 import type { ToolBlock, ToolCallFacts } from "./guardrails.js";
 import { runToolChecks, type ToolCheckCall } from "./tool-checks.js";
 

@@ -17,7 +17,7 @@ import { isDeploymentOwnerUser } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { readsSkillFile } from "@rakazo/adapters/modules/agent-skills";
 import { isToolPauseResult } from "@rakazo/adapters/modules/approval-effect";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../tools/registry.js";
 import { selectCloudAgentTools } from "@rakazo/adapters/modules/cloud-agent-tools-select";
 import { COMPLETION_EMAIL_TOOL, completionEmailTool } from "@rakazo/adapters/modules/completion-email";
 import type { PluginConnectionRow } from "@rakazo/adapters/modules/composio-connector";

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
 import { redactSecrets, sandboxCommandTimeoutMs } from "@rakazo/core";
 import { redactShellStreams } from "@rakazo/adapters/modules/agent-environment";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../../tools/registry.js";
 import { executeCloudAgentTool } from "@rakazo/adapters/modules/cloud-agent-service";
 import { CLOUD_AGENT_TOOL_NAMES } from "@rakazo/adapters/modules/cloud-agent-tools-select";
 import { BACKGROUND_WORK_LAUNCH } from "@rakazo/adapters/modules/computer-idle";

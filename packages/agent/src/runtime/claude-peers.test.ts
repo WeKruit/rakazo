@@ -222,6 +222,23 @@ it("relays the actual recruiter's cross-role audit request from the sending role
   expect(await role.sourceFor("kruit", "A role update.", { messageId: "foreign" })).not.toContain(words);
 });
 
+it("relays the role's saved draft reference separately from send receipts and private copy", async () => {
+  const f = await fixture();
+  const role = await f.open("role-thread");
+  const savedAt = new Date("2026-12-20T12:34:56Z");
+  f.prisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{
+    kind: "role_emails", messageId: "draft", roleId: "pl", roleRevisionId: "rev",
+    groupId: "role-group", threadId: "role-thread", createdAt: savedAt,
+    blocks: [{ kind: "role_emails", emails: [{ subject: "Private subject", body: "Private copy" }] }],
+  }]);
+  const body = await role.sourceFor("kruit", "The search continues.");
+  const evidence = JSON.parse(body.split("\n\n").at(-1)!);
+  expect(evidence.latestSavedRoleDraft).toEqual({
+    messageId: "draft", roleId: "pl", roleRevisionId: "rev", savedAt: savedAt.toISOString(), stepCount: 1,
+  });
+  expect(body).not.toContain("Private");
+});
+
 it("restores the same identity and attaches the precise words from the sender's own input", async () => {
   const f = await fixture(),
     lead = await f.open("lead-thread"),

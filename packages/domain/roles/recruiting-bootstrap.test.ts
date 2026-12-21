@@ -434,6 +434,25 @@ describe("ensureRecruitingWorkspace", () => {
     );
   });
 
+  it("does not grant a disabled connection during first setup", async () => {
+    const f = fixture();
+    f.servers.push({
+      id: "disabled",
+      slug: "fullenrich",
+      endpoint: "https://mcp.fullenrich.com/mcp",
+      transport: "streamable_http",
+      enabled: false,
+      revision: 1,
+      args: [],
+      headers: {},
+      env: {},
+      command: null,
+    });
+    await recruiting.ensureRecruitingWorkspace(f.prisma, actor, { sandboxKind: "fake" });
+    expect(f.assignments.some((grant) => grant.serverId === "disabled")).toBe(false);
+    expect(f.tx.mcpServer.create).toHaveBeenCalledTimes(2);
+  });
+
   it("does not overwrite a customized FullEnrich endpoint during fresh setup", async () => {
     const f = fixture();
     f.tx.mcpServer.findFirst.mockResolvedValueOnce({

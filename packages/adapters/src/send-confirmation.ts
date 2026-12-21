@@ -5,7 +5,7 @@ import { isApprovalAskBlock, toolRequiresApproval } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { appendEventInTransaction } from "@rakazo/domain/conversations";
 import { approvedReplayArgs } from "./approval-effect.js";
-import { builtinAgentTools } from "./builtin-tools.js";
+import { builtinAgentTools } from "@rakazo/agent/tools/registry";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 
 // Send confirmation (plan step R1): one confirmation per send card. The recruiter confirms by

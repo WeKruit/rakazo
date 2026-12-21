@@ -10,7 +10,7 @@ import { roleMessageTextBlocks } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import { skillNameAtLocation } from "@rakazo/adapters/modules/agent-skills";
 import { readActorArtifact, roleArtifactAccess } from "@rakazo/adapters/modules/artifact-read";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../../tools/registry.js";
 import { displayBotWorkspacePath, resolveBotWorkspacePath } from "@rakazo/adapters/modules/computer-support";
 import type { PlotSpec } from "@rakazo/adapters/modules/plot-tool";
 import {

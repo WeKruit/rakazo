@@ -447,7 +447,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     return run.id;
   }
 
-  it("continues on its own only after the first-ten review, while the agent's own search is never refused", async () => {
+  it("continues once during optional first-ten review and respects active, stopped and budget states", async () => {
     const role = await roleRunFixture();
     const scope = paidScope(role);
     await prisma.$transaction((tx) =>
@@ -463,13 +463,41 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const resume = () => prisma.$transaction((tx) =>
       recruiting.continueRoleDiscovery(tx, scope, "round:1", role.message.id),
     );
-    await resume();
+    const results = await Promise.all([resume(), resume()]);
+    expect(results.filter(Boolean)).toHaveLength(1);
     const wakes = () => prisma.sessionInput.count({ where: {
       session: { threadId: role.thread.id },
       payload: { path: ["wakeKey"], equals: `recruiting-request:${scope.roleId}:${role.message.id}:round:1` },
     } });
-    expect(await wakes()).toBe(0);
-    // The agent may search on before the review (user 12-19 18:14): it asks for what is outstanding.
+    expect(await wakes()).toBe(1);
+    const open = (resume = false) => prisma.$transaction((tx) =>
+      recruiting.openRequestFacts(tx, scope, role.message.id, resume),
+    );
+    const atStop = () => prisma.$transaction((tx) =>
+      recruiting.openRequestFacts(tx, scope, undefined, false, Number.NEGATIVE_INFINITY, true),
+    );
+    expect(await atStop()).toMatchObject({ requestId: role.message.id });
+    expect(await open(true)).toMatchObject({ requestId: role.message.id });
+    expect(await prisma.$transaction((tx) =>
+      recruiting.continueRoleDiscovery(tx, scope, "stale", "old-request"),
+    )).toBeNull();
+    const change = (data: { stoppedAt?: Date | null; activeSearchKey?: string | null }) =>
+      prisma.recruitingSearchRequest.updateMany({ where: { roleId: scope.roleId }, data });
+    await change({ activeSearchKey: "in-flight" });
+    expect(await open()).toBeNull();
+    await change({ activeSearchKey: null, stoppedAt: new Date() });
+    expect(await open(true)).toBeNull();
+    await change({ stoppedAt: null });
+    const budget = await prisma.externalEffect.create({ data: {
+      spaceId, runId: role.run.id, idempotencyKey: crypto.randomUUID(),
+      kind: "recruiting_research", status: "completed",
+      request: { operation: "set_search_budget", requestId: role.message.id, currency: "USD", totalUsd: 0.01 },
+      result: { requestId: role.message.id, budgetRoleId: scope.roleId },
+    } });
+    expect(await roleRequestProgress(prisma, scope)).toMatchObject({ limit: "request_budget" });
+    expect(await open()).toBeNull();
+    expect(await atStop()).toBeNull();
+    await prisma.externalEffect.delete({ where: { id: budget.id } });
     expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 25, maxPeople: 25 });
     await prisma.recruitingCalibrationRound.update({ where: { id: sample.id }, data: { approvedAt: new Date() } });
     await resume();

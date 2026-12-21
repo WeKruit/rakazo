@@ -1678,8 +1678,12 @@ suite("stored global Inbox projection", () => {
       ).rejects.toThrow("already replied");
     });
 
-    it("lists their reply in Today until the recruiter says no reply is needed, and again on a newer one", async () => {
+    it("handles the same reply in Today and Emails until a newer one arrives", async () => {
       const key = threadKey("nr-1");
+      const inbox = async () =>
+        (await read({ roleId, state: "needs_reply" })).items
+          .filter((item) => item.key === key)
+          .map((item) => item.email.id);
       const replies = async () =>
         (await readRecruitingToday(prisma, actor)).now.filter(
           (item): item is Extract<typeof item, { kind: "reply" }> =>
@@ -1687,10 +1691,18 @@ suite("stored global Inbox projection", () => {
         );
       const [reply] = await replies();
       expect(reply).toMatchObject({ roleId, providerMessageId: "nr-r1", from: "Casey <casey@example.test>" });
+      expect(await inbox()).toEqual(["nr-r1"]);
       await markRecruitingThreadHandled(prisma, actor, { threadKey: key, throughIncomingAt: reply!.at });
       expect(await replies()).toEqual([]);
+      expect(await inbox()).toEqual([]);
+      const thread = { roleId, key };
+      expect((await read({ thread, state: "needs_reply" })).items).toEqual([]);
+      expect((await read({ thread, state: "awaiting" })).items).toEqual([]);
+      expect((await read({ thread, unreadOnly: true })).items[0]?.email.id).toBe("nr-r1");
       await store([received("nr-r2", "nr-1", ago(1_000))]);
+      await markRecruitingThreadHandled(prisma, actor, { threadKey: key, throughIncomingAt: reply!.at });
       expect(await replies()).toHaveLength(1);
+      expect(await inbox()).toEqual(["nr-r2"]);
       // The other owner never sees it.
       expect((await readRecruitingToday(prisma, actors[1]!)).now).toEqual([]);
     });

@@ -665,6 +665,16 @@ const cursorSchema = {
   },
 };
 
+// Both views use the thread key exposed to markRecruitingThreadHandled, even for
+// single-message threads without a provider key. Reading or marking unread is independent.
+function inboxCursor(actor: Actor) {
+  return Prisma.sql`LEFT JOIN recruiting_inbox_cursors c ON c.user_id=${actor.userId}
+    AND c.space_id=${actor.spaceId} AND c.thread_key=mail.view_key`;
+}
+
+const needsReply = Prisma.sql`NOT unknown AND latest_incoming_at IS NOT NULL
+  AND latest_incoming_at>=latest_at AND (c.handled_at IS NULL OR latest_incoming_at>c.handled_at)`;
+
 export async function readGlobalRecruitingInbox(
   prisma: PrismaClient,
   actor: Actor,
@@ -765,12 +775,12 @@ export async function readGlobalRecruitingInbox(
     ),`
         : Prisma.empty
     } eligible AS (
-      SELECT mail.* FROM annotated mail ${input.unreadOnly ? Prisma.sql`LEFT JOIN recruiting_inbox_cursors c ON c.user_id=${actor.userId} AND c.space_id=${actor.spaceId} AND c.thread_key=mail.thread_key` : Prisma.empty}
+      SELECT mail.* FROM annotated mail ${input.unreadOnly || input.state === "needs_reply" ? inboxCursor(actor) : Prisma.empty}
       WHERE true ${filter}
       ${thread ? Prisma.sql`AND role_id=${thread.roleId}` : Prisma.empty}
       ${thread?.emailId ? Prisma.sql`AND mail.provider_message_id=${thread.emailId}` : Prisma.empty}
       ${personState ? Prisma.sql`AND view_key IN (SELECT view_key FROM flagged)` : Prisma.empty}
-      ${input.state === "needs_reply" ? Prisma.sql`AND NOT unknown AND latest_incoming_at IS NOT NULL AND latest_incoming_at>=latest_at` : input.state === "awaiting" ? Prisma.sql`AND NOT unknown AND (latest_incoming_at IS NULL OR latest_incoming_at<latest_at)` : Prisma.empty}
+      ${input.state === "needs_reply" ? Prisma.sql`AND ${needsReply}` : input.state === "awaiting" ? Prisma.sql`AND NOT unknown AND (latest_incoming_at IS NULL OR latest_incoming_at<latest_at)` : Prisma.empty}
       ${input.unreadOnly ? Prisma.sql`AND mail.thread_key IS NOT NULL AND NOT unknown AND latest_incoming_at IS NOT NULL AND (COALESCE(c.unread,false) OR latest_incoming_at>COALESCE(c.last_read_at,${baseline.initializedAt}))` : Prisma.empty}
     ), selected AS (
       ${thread ? Prisma.sql`SELECT * FROM eligible` : Prisma.sql`SELECT DISTINCT ON(role_id,view_key) * FROM eligible WHERE matches ORDER BY role_id,view_key,(direction='received') DESC NULLS LAST,message_at DESC NULLS LAST,id DESC`}
@@ -976,9 +986,9 @@ export async function readRepliesToHandle(prisma: PrismaClient, actor: Actor, li
         max(message_at) OVER(PARTITION BY view_key) AS latest_at
       FROM mail
     ), waiting AS (
-      SELECT DISTINCT ON (role_id,view_key) * FROM annotated
-      WHERE conversation_id IS NULL AND NOT unknown AND direction='received'
-        AND latest_incoming_at IS NOT NULL AND latest_incoming_at>=latest_at AND message_at=latest_incoming_at
+      SELECT DISTINCT ON (role_id,view_key) mail.* FROM annotated mail ${inboxCursor(actor)}
+      WHERE conversation_id IS NULL AND direction='received' AND message_at=latest_incoming_at
+        AND ${needsReply}
         AND latest_incoming_at>COALESCE((SELECT initialized_at FROM recruiting_inbox_initializations
           WHERE user_id=${actor.userId} AND space_id=${actor.spaceId}),CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
       ORDER BY role_id,view_key,id DESC
@@ -986,7 +996,5 @@ export async function readRepliesToHandle(prisma: PrismaClient, actor: Actor, li
     SELECT w.role_id,w.view_key,w.provider_message_id,original.email->>'sender' AS sender,
       original.email->>'subject' AS subject,w.latest_incoming_at
     FROM waiting w JOIN recruiting_inbox_messages original ON original.id=w.id
-    LEFT JOIN recruiting_inbox_cursors c ON c.user_id=${actor.userId} AND c.space_id=${actor.spaceId} AND c.thread_key=w.view_key
-    WHERE c.handled_at IS NULL OR w.latest_incoming_at>c.handled_at
     ORDER BY w.latest_incoming_at ASC,w.view_key LIMIT ${limit}`);
 }

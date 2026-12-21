@@ -23,6 +23,7 @@ import { attachWorkspaceFileToThread } from "@rakazo/adapters/modules/thread-art
 import { publishMessage } from "../../runtime/run-projection.js";
 import { isUniqueViolation } from "../builtin/define.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
+import { accountCandidates, tool } from "../../../tools/recruiting_candidates/index.js";
 import { recruitingToolText } from "./definition.js";
 import { recruitingToolError } from "../../../tools/errors.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
@@ -52,8 +53,10 @@ export function candidatesTool(
     evidence?: string,
     preferencesOnly?: true,
   ) => Promise<ToolOutput>,
+  accountWide = false,
 ): ActionToolDefinition {
-  const name = "recruiting_candidates";
+  const definition = accountWide ? accountCandidates : tool;
+  const name = definition.name;
   const listings = new Map<string, RunListing>();
   const listingOf = (operationId: string) => {
     let listing = listings.get(operationId);
@@ -179,7 +182,7 @@ export function candidatesTool(
 
   return {
     name,
-    ...recruitingToolText(name),
+    ...recruitingToolText(definition),
     family: "recruiting",
     // A page shown to the recruiter is posted into the chat, so a crash never replays it.
     effect: "internal",

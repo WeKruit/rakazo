@@ -8,7 +8,7 @@ import {
 } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { BUILTIN_AGENT_SKILLS } from "@rakazo/adapters/modules/builtin-skills";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../tools/registry.js";
 import { claudeUserInput } from "./claude-driver.js";
 import {
   type ClaudeCardAnswer,
@@ -194,6 +194,7 @@ async function fixture(
     });
   return {
     client,
+    capabilities: endpoint.capabilities,
     openRole,
     selected,
     deliverRecruiterMessage,
@@ -323,6 +324,22 @@ it("gives each native specialist its own prompt and an on-demand catalog of only
       expect(agent.prompt).not.toContain(skill.body);
     }
   }
+});
+
+it("describes exactly the specialist operations allowed by the permission hook", () => {
+  const name = "recruiting_scheduling";
+  const agents = claudeRecruitingSpecialists({
+    skills: [],
+    storedToolName: (tool: string) => tool,
+    toolSet: {
+      tools: [{ name }],
+      byName: new Map([[name, { name, family: "recruiting", effect: "send", readOperations: ["read"] }]]),
+    },
+  } as unknown as ClaudeRecruitingConfig);
+  expect(agents.scheduling!.tools).toContain("mcp__recruiting__" + name);
+  expect(agents.scheduling!.prompt).toContain(name + ": read");
+  expect(agents.sourcer!.tools).not.toContain("mcp__recruiting__" + name);
+  expect(agents.sourcer!.prompt).not.toContain(name + ": read");
 });
 
 describe("product tools on the Claude SDK", () => {
@@ -486,6 +503,12 @@ describe("product tools on the Claude SDK", () => {
     try {
       const names = (await f.client.listTools()).tools.map((tool) => tool.name);
       expect(names).toContain("stop_work");
+      expect(f.capabilities.split("\n").map(line => line.split(":")[0])).toEqual(names);
+      const research = f.capabilities.split("\n").find(line => line.startsWith("recruiting_research:"))!;
+      expect(research).toContain("import_csv");
+      expect(research).toContain("save_contact");
+      expect(research).not.toContain("set_search_target");
+      expect(f.capabilities).not.toContain("connectorId");
       expect(names).not.toContain("delegate_work");
       expect(names).not.toContain("wait_for_work");
       const args = { operation: "stop_all" };
@@ -503,6 +526,8 @@ describe("product tools on the Claude SDK", () => {
     const main = await fixture(undefined, undefined, "kruit");
     const role = await fixture();
     try {
+      expect(main.capabilities.split("\n")).toContain(name);
+      expect(role.capabilities).not.toContain(name);
       expect((await main.client.listTools()).tools.map((tool) => tool.name)).toContain(name);
       expect((await role.client.listTools()).tools.map((tool) => tool.name)).not.toContain(name);
       for (const [id, args] of [
@@ -573,6 +598,7 @@ describe("product tools on the Claude SDK", () => {
     );
     try {
       expect((await f.client.listTools()).tools.some((t) => t.name === withdrawn.name)).toBe(true);
+      expect(f.capabilities).not.toContain(withdrawn.name);
       const decide = async (id: string) =>
         f.endpoint.resumePermission(
           "mcp__recruiting__former_tool",

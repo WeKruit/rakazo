@@ -1569,7 +1569,13 @@ async function runClaudeQuery(
           ? "For a request relayed by Kruit, return the verified outcome or remaining dependency via native SendMessage to kruit. Keep decisions on this role's cards."
           : "When a role relays work, return the verified results to the originating role with native SendMessage. Forward a requested breakdown to the owning role and report its verified result.",
       ] : []),
-      "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, use read_send_receipts for each exact recipient address. Use scope account when the recruiter requests coverage across roles and follow the returned authorized route with the original request. In Kruit it covers sends approved in this chat and in the account’s active roles. Use an available source link or have the owning role retrieve the original. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Open a relevant procedure when useful or requested with Skill and its plugin-qualified name. Native ListAgents and SendMessage address persistent peers. new_role and open_recruiting_chat can deliver a selected recruiter message. Check assignmentDispatched before using SendMessage to avoid duplicate delivery. ToolSearch discovers deferred tools. Current peers:",
+      ...(endpoint.recruiting ? [
+        "Use ToolSearch to load the exact fields for deferred tools before ruling out an action. Available tools and operations in this session:",
+        tools.capabilities,
+        "Use convert_interview_time for timezone changes. Verify sends with read_send_receipts for each exact address, scope account for cross-role coverage. Follow the authorized route for originals. An empty filtered page proves no absence. Verify the recruiter's own words in the source role via report excerpts or search_history and read_history before attributing criteria. State uncertainty if unresolved.",
+        "Open relevant procedures with Skill by plugin-qualified name. Use native ListAgents and SendMessage for peers. Check assignmentDispatched before forwarding to avoid duplicate delivery.",
+      ] : []),
+      "Current peers:",
     ].join("\n");
     instructions = {
       text: `${instructionText}\n${JSON.stringify(addresses)}`,

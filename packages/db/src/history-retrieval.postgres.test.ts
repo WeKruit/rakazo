@@ -126,7 +126,25 @@ postgres("history retrieval (PostgreSQL)", () => {
         ('grading','report-thread',7,'bot','synthetic-bot','grade-run',
           '[{"kind":"text","text":"Private background assessment"}]');
     `);
+    await pool.query(`
+      INSERT INTO runs (id,"threadId","spaceId","userId","botId","initialRecruitingRoleRevisionId",trigger)
+      VALUES ('old-run','report-thread','synthetic-space','synthetic-user','synthetic-bot','superseded','user');
+      INSERT INTO messages (id,"threadId",seq,role,"botId","runId","createdAt",blocks)
+      SELECT id,'report-thread',seq,'bot','synthetic-bot',run,'2026-12-20 12:34:56',
+        '[{"kind":"role_emails","emails":[{"subject":"Private title","body":"Private first"},{"subject":"","body":"Private follow-up"}]}]'::jsonb
+      FROM (VALUES ('first-copy',8,'report-run'),('edited-copy',9,'report-run'),('not-public',10,'grade-run'),
+        ('stale-copy',11,'old-run'),('external-copy',12,'report-run')) draft(id,seq,run);
+      INSERT INTO external_messages VALUES ('external-copy');
+    `);
+    const evidence = await roleReportEvidence(prisma, here, "report-role");
+    expect(evidence.latestSavedRoleDraft).toEqual({
+      messageId: "edited-copy", roleId: "report-role", roleRevisionId: "report-rev",
+      savedAt: new Date("2026-12-20T12:34:56Z"), stepCount: 2,
+    });
+    expect(evidence.latestPublishedReport).toEqual({ messageId: "published", result });
+    expect(JSON.stringify(evidence)).not.toContain("Private");
     const original = await readRoleReport(prisma, here, "report-role");
+    expect(original).not.toHaveProperty("latestSavedRoleDraft");
     const referenceRead = await readRoleReport(prisma, here, "report-role", undefined, true);
     expect(referenceRead?.references).toEqual(original?.references);
     expect(referenceRead?.latestPublishedReport).toBeUndefined();
@@ -146,10 +164,11 @@ postgres("history retrieval (PostgreSQL)", () => {
     await pool.query("DELETE FROM messages WHERE id='published'");
     expect((await readRoleReport(prisma, here, "report-role"))?.latestPublishedReport).toBeUndefined();
     expect((await readRoleReport(prisma, here, "report-role"))?.latestRoleReply?.messageId).toBe("role-summary");
-    for (const wrong of [{ ...here, userId: "other" }, { ...here, botId: "stranger" }, scope]) {
+    for (const wrong of [{ ...here, userId: "other" }, { ...here, spaceId: "other" }, { ...here, botId: "stranger" }, scope]) {
       const evidence = await roleReportEvidence(prisma, wrong, "report-role");
       expect(evidence.sources).toEqual([]);
       expect(evidence.latestPublishedReport).toBeUndefined();
+      expect(evidence.latestSavedRoleDraft).toBeUndefined();
     }
   });
 

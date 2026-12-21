@@ -1,7 +1,7 @@
 import { AskUserInputSchema } from "@rakazo/contracts";
 import { recruiterConnectBlock, redactSecrets, shortQuestion } from "@rakazo/core";
 import { inputPausedToolResult } from "@rakazo/adapters/modules/approval-effect";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../../tools/registry.js";
 import { prepareRequestSecretArguments } from "@rakazo/adapters/modules/pi-runtime";
 import { requestConnection } from "@rakazo/adapters/modules/request-connection";
 import {

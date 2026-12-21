@@ -1,12 +1,12 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
+import { operationParameterVariants } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { recruitingToolText } from "@rakazo/agent/tools/recruiting/definition";
 import { createToolSearch } from "@rakazo/agent/runtime/tool-search";
-import { builtinAgentTools } from "./builtin-tools.js";
+import { builtinAgentTools } from "@rakazo/agent/tools/registry";
 import {
   assertConnectorToolArgs,
   parseConnectorToolArgs,
-  operationParameterVariants,
   catalogEntries,
   catalogGroupLabel,
   DIRECT_TOOL_LIMIT,

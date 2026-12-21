@@ -6,8 +6,9 @@ import {
   emailsWithAttachments,
   saveEmailAttachments,
 } from "@rakazo/adapters/modules/email-attachments";
-import { armEmailLookupWait, lookupPending } from "@rakazo/adapters/modules/email-lookup-wait";
-import { nextRoleContactBatch, type RoleContactBatch } from "@rakazo/adapters/modules/recruiting/roles/role-contact-batch";
+import { armEmailLookupWait, lookupPending, lookupResult } from "@rakazo/adapters/modules/email-lookup-wait";
+import { FindEmailsInput } from "@rakazo/adapters/modules/recruiting/candidates/contact-lookup";
+import { nextRoleContactBatch, roleLookupProgress, roleLookupResult, type RoleContactBatch } from "@rakazo/adapters/modules/recruiting/roles/role-contact-batch";
 import { lookedUpContacts } from "@rakazo/adapters/modules/recruiting/search/research";
 import { deferRecruitingInboxReceipt } from "@rakazo/adapters/modules/recruiting-reads";
 import {
@@ -18,6 +19,7 @@ import {
   workStartNote,
 } from "@rakazo/adapters/modules/work-estimate";
 import type { ToolCall } from "../../tools/_kit/contract.js";
+import { effectKey } from "../../tools/_kit/effects.js";
 
 // The executor's recruiting steps around a connector call (applyToolNow), moved beside the
 // connector catalog: the role's next people for an email lookup and its countdown before the
@@ -40,7 +42,7 @@ const runOf = (call: ToolCall) => ({
 });
 
 // Keep role-only observations on this invocation, outside provider arguments and paid receipts.
-const withoutLinkedin = new WeakMap<ToolCall, RoleContactBatch["withoutProfile"]>();
+const roleBatches = new WeakMap<ToolCall, { batch: RoleContactBatch; note?: string }>();
 
 /**
  * Before a read: `next_from_role` on an email lookup names the role's next people, as the
@@ -49,27 +51,37 @@ const withoutLinkedin = new WeakMap<ToolCall, RoleContactBatch["withoutProfile"]
 export function connectorReadArgs(deps: ConnectorStepsDeps) {
   return async (
     call: ToolCall,
-    tool: Pick<ConnectorTool, "name">,
+    tool: Pick<ConnectorTool, "route">,
     args: Record<string, unknown>,
   ): Promise<{ args: Record<string, unknown>; note?: string } | { result: JsonValue }> => {
-    if (!tool.name.endsWith("__find_emails") || typeof args.next_from_role !== "number")
-      return { args };
+    if (tool.route?.toolName !== "native_find_emails") return { args };
+    const input = FindEmailsInput.parse(args);
+    const { next_from_role: target, ...options } = input;
+    if (target === undefined) return { args: input };
     const thread = await deps.prisma.thread.findFirst({
       where: { id: call.scope.threadId, spaceId: call.scope.spaceId, userId: call.scope.userId },
       select: { activeRecruitingRoleId: true },
     });
     const roleId = thread?.activeRecruitingRoleId;
-    if (!roleId)
+    if (!roleId || (call.scope.roleId && call.scope.roleId !== roleId))
       throw new Error("next_from_role needs this conversation's saved role, and none is saved.");
     const actor = { spaceId: call.scope.spaceId, userId: call.scope.userId };
-    const target = args.next_from_role;
-    const batch = await nextRoleContactBatch(
-      deps.prisma,
-      actor,
-      roleId,
-      target,
-      await lookedUpContacts(deps.prisma, actor),
-    );
+    const { resourceId, resourceRevision } = tool.route;
+    if (!resourceId || typeof resourceRevision !== "number")
+      throw new Error("Refresh the assigned contact connection before continuing this lookup.");
+    const [saved, progress] = await Promise.all([
+      lookedUpContacts(deps.prisma, actor),
+      roleLookupProgress(
+        deps.prisma,
+        { ...actor, threadId: call.scope.threadId, serverId: resourceId, serverRevision: resourceRevision },
+        call.operationId,
+        effectKey(call.invocationId),
+        options,
+      ),
+    ]);
+    const batch = await nextRoleContactBatch(deps.prisma, actor, roleId, target, saved, {
+      ...options, ...progress,
+    });
     let note: string | undefined;
     const ref = `emails:${call.operationId}`;
     if (batch.remaining) {
@@ -80,28 +92,10 @@ export function connectorReadArgs(deps: ConnectorStepsDeps) {
       }).catch(() => null);
       if (started?.estimateMs) note = workStartNote("emails", started.estimateMs);
     } else await finishWorkEstimate(deps.prisma, call.scope.spaceId, ref).catch(() => undefined);
-    if (!batch.people.length)
-      return {
-        result: {
-          without_linkedin: batch.withoutProfile,
-          summary: {
-            looked_up: 0,
-            already_looked_up: batch.alreadyLookedUp,
-            without_linkedin: batch.withoutProfile.length,
-          },
-        },
-      };
-    if (batch.withoutProfile.length) withoutLinkedin.set(call, batch.withoutProfile);
-    const { next_from_role: _next, people: _people, ...rest } = args;
-    return {
-      args: {
-        ...rest,
-        people: batch.people,
-        next_from_role: target,
-        remaining_after: batch.remaining,
-      },
-      ...(note ? { note } : {}),
-    };
+    if (!batch.people.length && !progress.replay.size)
+      return { result: { structuredContent: roleLookupResult(batch) } as JsonValue };
+    roleBatches.set(call, { batch, ...(note ? { note } : {}) });
+    return { args: { ...options, people: batch.people } };
   };
 }
 
@@ -158,16 +152,17 @@ export function connectorReadDone(deps: ConnectorStepsDeps) {
     }
     // The display worker reads file IDs from the completed attachment writes.
     deferRecruitingInboxReceipt(deps.jobs, tool.route, effectId);
-    if (tool.name.endsWith("__find_emails")) {
-      if (route?.toolName === "native_find_emails" && lookupPending(raw)) {
+    if (route?.toolName === "native_find_emails") {
+      if (lookupPending(raw)) {
         const { spaceId, userId, threadId, botId, roleId } = call.scope;
         await armEmailLookupWait(deps, { spaceId, userId, threadId, botId, effectId, roleId: roleId ?? undefined });
       }
-      const note = await contactLookupCountdownNote(deps.prisma, runOf(call)).catch(() => null);
+      const role = roleBatches.get(call);
+      const note = (await contactLookupCountdownNote(deps.prisma, runOf(call)).catch(() => null)) ?? role?.note;
       if (note) result = withWorkNote(result, note);
-      const skipped = withoutLinkedin.get(call);
-      if (skipped && result && typeof result === "object" && !Array.isArray(result))
-        result = { ...result, without_linkedin: skipped };
+      const receipt = lookupResult(raw);
+      if (role && receipt && result && typeof result === "object" && !Array.isArray(result))
+        result = { ...result, structuredContent: roleLookupResult(role.batch, receipt) };
     }
     return result;
   };

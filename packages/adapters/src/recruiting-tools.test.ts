@@ -6,7 +6,7 @@ import { IsolationError } from "@rakazo/db"
 import { executeRecruitingRoleMutation, getRecruitingWorkspace, saveRecruitingCandidateCsvImport } from "@rakazo/domain/roles";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { builtinAgentTools } from "./builtin-tools.js";
+import { builtinAgentTools } from "@rakazo/agent/tools/registry";
 import { parametersFor } from "./pi-runtime.js";
 import * as tools from "./recruiting-tools.js";
 import { executeRecruitingRoleTool } from "./recruiting-tools.js";

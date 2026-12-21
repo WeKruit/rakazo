@@ -28,6 +28,16 @@ function summary(page: Record<string, unknown> | undefined) {
   }
 }
 
+/** Exa /contents can return the company's own description without a generated summary. */
+function companyDescription(page: Record<string, unknown> | undefined) {
+  if (!Array.isArray(page?.entities)) return null;
+  const companies = page.entities.filter((entity) => entity?.type === "company");
+  const description = companies.length === 1 && companies[0].properties?.description;
+  return typeof description === "string" && description.trim()
+    ? description.trim().slice(0, TEXT_MAX)
+    : null;
+}
+
 /** A company name as an identity: case and punctuation aside. */
 function identity(name: string) {
   return name
@@ -129,7 +139,7 @@ export async function fillClientCompanies(
     const data = {
       website: match ? (facts.website ?? null) : null,
       industry: match ? (facts.industry ?? null) : null,
-      description: match ? (facts.description ?? null) : null,
+      description: match ? (facts.description ?? (page ? companyDescription(result) : null)) : null,
       linkedinUrl,
     };
     // Only the empty fields: what the recruiter or the role wrote stays.

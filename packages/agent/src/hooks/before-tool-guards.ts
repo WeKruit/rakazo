@@ -20,7 +20,7 @@ import {
   unattendedTriggerToolRequiresApproval,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../tools/registry.js";
 import { createCreditGuard } from "@rakazo/adapters/modules/provider-credits";
 import { takeCardConfirmation } from "@rakazo/adapters/modules/send-confirmation";
 import type { ToolBlock, ToolCallFacts } from "../runtime/guardrails.js";

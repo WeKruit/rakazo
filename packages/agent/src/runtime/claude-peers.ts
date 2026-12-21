@@ -309,7 +309,7 @@ export async function openClaudePeer(scope: PeerScope) {
         const evidence = await roleReportEvidence(prisma, { ...actor, botId, threadId }, role.id);
         return [
           message,
-          "Reporting role, verified recruiter excerpts and latest published report at this role revision. Each published report covers only its own criterion. Its message ID opens the original in the role conversation.",
+          "Evidence from this role revision. Each published report covers only its own criterion. A saved role draft records a template at that time, independent of recipient drafts, approval and delivery. Missing evidence means unknown. Message IDs open the originals in the role conversation.",
           JSON.stringify({ ...evidence, recruiterRequests }),
         ].join("\n\n");
       }

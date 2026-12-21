@@ -1,7 +1,7 @@
 import { RecruitingRoleAgentInputSchema, RecruitingRoleToolInputSchema } from "@rakazo/contracts";
 import { IsolationError } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
-import { builtinAgentTools } from "./builtin-tools.js";
+import { builtinAgentTools } from "@rakazo/agent/tools/registry";
 import { parseConnectorToolArgs } from "./lazy-tool-catalog.js";
 import { normalizeRecruitingRoleArgs, repairedRoleSave } from "./recruiting-tools.js";
 import { keepOnlyStressedMustHaves } from "./recruiting/roles/stressed-requirements.js";

@@ -10,7 +10,7 @@ import { isBackgroundRunTrigger } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db"
 import type { PlannedCalibrationRound } from "@rakazo/domain/roles";
 import { RecruitingCalibrationRoundError, saveRecruiterSuppliedContact, saveRecruitingCalibrationRound, saveRoleSearchTarget } from "@rakazo/domain/roles"
-import { RecruitingDiscoveryDeferred, readRecruitingAssessments, roleDiscoveryGate } from "@rakazo/domain/search";
+import { RecruitingDiscoveryDeferred, readRecruitingAssessments, requestNeedsSourcing, roleDiscoveryGate } from "@rakazo/domain/search";
 import { getLogger } from "@rakazo/logging";
 import { readRoleState } from "@rakazo/adapters/modules/recruiting/candidates/candidate-page";
 import { isPeopleSearchEndpoint } from "@rakazo/adapters/modules/recruiting/candidates/profiles";
@@ -226,18 +226,10 @@ async function shownRound(
 
 function roundOutcome(value: unknown, request?: RequestAfterList | null): ToolOutput {
   const { candidateKeys: _keys, ...receipt } = value as Record<string, unknown>;
-  // Not while the first ten await review: the search waits for it (12-16: the result said sourcing
-  // was authorized while the next list was refused for the review).
-  const open =
-    request &&
-    !request.stopped &&
-    !request.searching &&
-    !request.awaitingFirstTenReview &&
-    (request.remaining ?? 0) > 0;
   return {
     ...receipt,
     ...(request ? { requestAfterList: request } : {}),
-    ...(open
+    ...(request && requestNeedsSourcing(request)
       ? { requestAuthorized: "The recruiter asked for this request's target, which authorizes sourcing until it is met; it is not met and no search is running." }
       : {}),
     status: "published",
@@ -261,24 +253,12 @@ function storedRoundCall(deps: RecruitingToolDeps, turn: RecruitingTurn, call: T
   });
 }
 
-type RequestAfterList = {
-  target: number | null;
-  counted: number;
-  remaining: number | null;
-  searching: boolean;
-  stopped: boolean;
-  shownInChat: number;
-  countedUnconfirmed: number;
-  qualifyingNotShownInChat: number;
-  countedLacking?: Record<string, number>;
-  awaitingFirstTenReview?: true;
-  listRoomBeforeReview?: number;
-};
+type RequestAfterList = NonNullable<Awaited<ReturnType<typeof requestAfterList>>>;
 
 async function requestAfterList(
   deps: RecruitingToolDeps,
   turn: RecruitingTurn,
-): Promise<RequestAfterList | null> {
+) {
   const roleId = turn.thread.activeRecruitingRoleId;
   const state = roleId
     ? await readRoleState(deps.prisma, turn.run, roleId).catch(() => null)
@@ -290,6 +270,7 @@ async function requestAfterList(
       remaining: state.remaining,
       searching: state.searching,
       stopped: state.stopped,
+      ...(state.limit ? { limit: state.limit } : {}),
       // Stage 12-16 (gap board S20): the role posted the list that took the chat to 10, then told
       // the recruiter "shown you 8" from its run-start read; the receipt states the chat as it stands.
       shownInChat: state.people.shownInChat,

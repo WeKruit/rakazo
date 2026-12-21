@@ -1,6 +1,6 @@
 import { toolRequiresApproval } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
-import { builtinAgentTools } from "./builtin-tools.js";
+import { builtinAgentTools } from "@rakazo/agent/tools/registry";
 import { CLOUD_AGENT_TOOL_NAMES, selectCloudAgentTools } from "./cloud-agent-tools-select.js";
 
 describe("cloud agent tool boundary", () => {

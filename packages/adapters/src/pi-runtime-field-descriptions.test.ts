@@ -1,6 +1,6 @@
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import { describe, expect, it } from "vitest";
-import { builtinAgentTools } from "./builtin-tools.js";
+import { builtinAgentTools } from "@rakazo/agent/tools/registry";
 import { jsonField, parametersFor } from "./pi-runtime.js";
 
 /** What the model is shown for a tool: the Pi parameters, serialised. */

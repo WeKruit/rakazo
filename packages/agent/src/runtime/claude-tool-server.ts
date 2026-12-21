@@ -20,7 +20,7 @@ import {
   ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { RECRUITING_DEFAULT_BOTS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
-import { RECRUITING_SEARCH_TARGET_MAX } from "@rakazo/contracts";
+import { RECRUITING_SEARCH_TARGET_MAX, toolOperations } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { readSentPeople } from "@rakazo/domain/outreach"
 import { recruitingSendReceipts } from "@rakazo/domain/mail"
@@ -71,6 +71,13 @@ export function claudeRecruitingSpecialists(
     RECRUITING_DEFAULT_BOTS.filter((bot) => bot.key !== "main").map((bot) => {
       const skills = skillsForAgent(config.skills, bot);
       const catalog = formatAgentSkillsListing(skills);
+      const available = config.toolSet.tools.flatMap(({ name }) => {
+        const access = specialistReadAccess(bot, config.toolSet.byName.get(config.storedToolName(name)));
+        return access ? [{ name, access }] : [];
+      });
+      const restricted = available.flatMap(({ name, access }) =>
+        typeof access === "boolean" ? [] : [name + ": " + access.join(", ")],
+      );
       return [
         bot.key,
         {
@@ -78,20 +85,14 @@ export function claudeRecruitingSpecialists(
           prompt: [
             RECRUITING_SHARED_INSTRUCTIONS,
             bot.instructions,
+            restricted.length > 0 && "Permitted operations on mixed tools:\n" + restricted.join("\n"),
             catalog && "Use mcp__recruiting__read_file to read a listed skill at its location.",
             catalog,
           ]
             .filter(Boolean)
             .join("\n\n"),
           model: "inherit",
-          tools: config.toolSet.tools
-            .filter((tool) =>
-              specialistReadAccess(
-                bot,
-                config.toolSet.byName.get(config.storedToolName(tool.name)),
-              ),
-            )
-            .map((tool) => "mcp__recruiting__" + tool.name),
+          tools: available.map(({ name }) => PREFIX + name),
         },
       ];
     }),
@@ -531,7 +532,9 @@ export function createClaudeToolServer(
         access !== true &&
         !(access && typeof operation === "string" && access.includes(operation))
       ) {
-        return decision("deny", "This specialist can only read its assigned recruiting tools.");
+        return decision("deny", access
+          ? "Available operations here: " + access.join(", ") + ". Return other work to the role lead."
+          : "Return this task to the role lead. This specialist can only read its assigned recruiting tools.");
       }
     }
     if ((name === "open_recruiting_chat" || name === "read_send_receipts" || name === "resolve_questions") && peer.recruiting) {
@@ -924,6 +927,14 @@ export function createClaudeToolServer(
   return {
     server,
     catalogDigest,
+    // The withdrawn stub only resumes a past decision. Never advertise it as an action.
+    capabilities: catalog.tools
+      .filter(tool => tool.name !== withdrawn?.name)
+      .map(({ name, inputSchema }) => {
+        const operations = toolOperations(inputSchema);
+        return operations.length ? name + ": " + operations.join(", ") : name;
+      })
+      .join("\n"),
     before,
     /** Runs one of the session's own tools for the system under the active turn (recheck-shown.ts). */
     async system(storedName: string, args: Record<string, unknown>) {

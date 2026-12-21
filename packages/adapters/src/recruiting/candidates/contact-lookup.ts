@@ -12,7 +12,10 @@ import { FULLENRICH_BULK_URL } from "@rakazo/providers/fullenrich";
 import { LEADMAGIC_PERSONAL_EMAIL_URL } from "@rakazo/providers/leadmagic";
 import { providerAnswer } from "../../platform-tool-text.js";
 
-/** One person to look up, as the agent reads them from the role's saved candidates. */
+const TARGETS = ["people", "next_from_role"] as const;
+/** People one call looks up; the rest are named in the result for the next call. */
+export const LOOKUP_BATCH = 50;
+export const ROLE_LOOKUP_LIMIT = 5000;
 export const FindEmailsInput = z.strictObject({
   people: z
     .array(
@@ -28,21 +31,25 @@ export const FindEmailsInput = z.strictObject({
     )
     .min(1)
     .max(500)
-    .optional(),
-  /** The first N people of the conversation's role in Results order; the server picks the batch. */
-  next_from_role: z.number().int().min(1).max(5000).optional(),
-  /** Set by the server with next_from_role: people still to look up after this batch. */
-  remaining_after: z.number().int().nonnegative().optional(),
-  /** Search again people a source already found nothing for; only when the recruiter asks. */
-  recheck: z.boolean().optional(),
-  /**
-   * The kind of address the recruiter asked for. Sources keep going for anyone still without
-   * one of this kind; an address of the other kind is kept and reported, never counted as found.
-   */
-  want: z.enum(["work", "personal"]).optional(),
-});
-/** People one call looks up; the rest are named in the result for the next call. */
-export const LOOKUP_BATCH = 50;
+    .optional().describe("Selected people with their LinkedIn URLs. Omit next_from_role."),
+  next_from_role: z.number().int().min(1).max(ROLE_LOOKUP_LIMIT).optional()
+    .describe("First N in this role’s Results. Omit people. Repeat with the same options within this request while more remain."),
+  recheck: z.boolean().optional().describe("Repeat prior searches for missing addresses only on an explicit recruiter request."),
+  want: z.enum(["work", "personal"]).optional().describe("Only this kind counts as found. Other addresses are retained."),
+}).refine((input) => TARGETS.filter((field) => input[field] !== undefined).length === 1,
+  "Pass exactly one of people or next_from_role.")
+  .meta({
+    oneOf: TARGETS.map((field) => ({ required: [field] })),
+    description: [
+      "Find and save candidate email addresses. Does not send anything. Pass exactly one target.",
+      `For selected people, pass people with name, linkedin_url and company if known. Each call handles up to ${LOOKUP_BATCH}. Pass the remaining people in the next call.`,
+      `For the first N in this role’s Results, pass next_from_role: N (up to ${ROLE_LOOKUP_LIMIT}). The server selects the next batch in Results order. Follow summary.next_step while summary.not_looked_up remains and the monthly limit allows. Do not page Results yourself.`,
+      "With either target, want selects work or personal. Other addresses are kept as other_type_only. Saved matches and earlier source answers are reused across the account. Set recheck only for a recruiter-requested repeat search for missing addresses. Keep the same options across batches of that run. In a new run, omit recheck unless explicitly requested again.",
+      "Use published_email only for an address the person published on their own saved profile. It is saved unchecked and avoids paid lookup if it matches.",
+      "people lists this batch’s addresses, delivery checks, owner and source attempts. Best address first. Review notice (someone_else, unclear_name, company or risky) before sending. without_linkedin lists role rows missing a profile.",
+      "summary.already_looked_up counts skipped people. Read saved contacts in Results. still_looking means a job is running and will report back. unchecked means unconfirmed. over_monthly_limit names unpaid exclusions, with monthly_lookups showing UTC calendar-month usage and limit.",
+    ].join(" "),
+  });
 export type FindEmailsInput = z.infer<typeof FindEmailsInput>;
 
 /** The paid contact sources, in the order they run. Keys are configured by these names. */
@@ -54,6 +61,12 @@ const PROVIDERS: readonly ContactProvider[] = ["fullenrich", "contactout", "lead
  */
 
 const sourceOf = (provider: ContactProvider) => (PROVIDERS.indexOf(provider) + 1) as ContactSource;
+const supports = (provider: ContactProvider, want: FindEmailsInput["want"]) =>
+  provider !== "leadmagic" || want !== "work";
+
+export function hasUntriedContactSource(searched: ReadonlySet<ContactSource>, want: FindEmailsInput["want"]) {
+  return PROVIDERS.some((provider) => supports(provider, want) && !searched.has(sourceOf(provider)));
+}
 /** What each source did for this person, in the order they ran. */
 export type SourceAttempt = {
   source: ContactSource | "saved" | "profile";
@@ -151,6 +164,7 @@ class RateLimitError extends ProviderError {}
 
 const REQUEST_MS = 30_000;
 const NO_ANSWER = "no answer in time";
+const SOURCE_DOWN = "source not answering";
 const request = (options: ContactLookupOptions, url: string, init: RequestInit = {}) =>
   options.fetch(url, {
     ...init,
@@ -229,9 +243,9 @@ export async function findEmails(
   options: ContactLookupOptions,
 ): Promise<FindEmailsResult> {
   const sleep = options.sleep ?? defaultSleep;
-  const asked = input.people ?? [];
+  const asked = input.people;
+  if (!asked) throw new Error("Resolve next_from_role in the role conversation or pass people.");
   const want = input.want;
-  /** Whether a person has the kind of address asked for (any address when none was named). */
   const later = asked.slice(LOOKUP_BATCH);
   const people: Person[] = asked.slice(0, LOOKUP_BATCH).map((person) => ({
     name: person.name,
@@ -277,11 +291,11 @@ export async function findEmails(
   // A source that already searched a person and found nothing is never charged for them again.
   const open = (provider: ContactProvider) =>
     people.filter((person) => {
-      if (!person.key || hasAddress(person, want)) return false;
+      if (!person.key || hasRequestedEmail(person.emails, want)) return false;
       // The next sources wait for a first-source lookup still running.
       if (person.lookups.some((lookup) => lookup.outcome === "pending")) return false;
       const source = sourceOf(provider);
-      if (input.recheck || !options.searched?.get(person.key)?.has(source)) return true;
+      if ((source === 1 && options.jobs?.has(person.key)) || input.recheck || !options.searched?.get(person.key)?.has(source)) return true;
       person.lookups.push(
         person.emails.length
           ? { source, outcome: "skipped", detail: ANSWERED_BEFORE }
@@ -296,7 +310,7 @@ export async function findEmails(
     if (options.pollOnly) break;
     let down = false;
     for (const person of open(provider)) {
-      if (provider === "leadmagic" && want === "work") {
+      if (!supports(provider, want)) {
         person.lookups.push({ source: 3, outcome: "skipped", detail: "finds personal addresses only" });
         continue;
       }
@@ -304,7 +318,7 @@ export async function findEmails(
         person.lookups.push({
           source: sourceOf(provider),
           outcome: "skipped",
-          detail: "source not answering",
+          detail: SOURCE_DOWN,
         });
         continue;
       }
@@ -334,12 +348,7 @@ export async function findEmails(
     people: output,
     summary: {
       ...lookupSummary(output, want, charged.size),
-      ...(input.remaining_after
-        ? {
-            not_looked_up: input.remaining_after,
-            next_step: `${input.remaining_after} of the first ${input.next_from_role} people are still to look up; the same next_from_role looks up the next batch.`,
-          }
-        : later.length
+      ...(later.length
           ? {
               not_looked_up: later.length,
               next_step: `Looked up the first ${LOOKUP_BATCH}; the other ${later.length}, starting with ${later[0]!.name}, are not looked up yet.`,
@@ -349,21 +358,26 @@ export async function findEmails(
   };
 }
 
-function hasAddress(person: PersonContacts, want: FindEmailsInput["want"]) {
-  return want ? person.emails.some((email) => email.type === want) : person.emails.length > 0;
+export function hasRequestedEmail(
+  emails: readonly { type: string | null }[] | undefined,
+  want: FindEmailsInput["want"],
+) {
+  return emails?.some((email) => !want || email.type === want) ?? false;
 }
 
 /** Only a source that actually searched can establish a negative result. */
 export function lookupOutcome(person?: PersonContacts, want?: FindEmailsInput["want"]) {
-  if (person?.emails?.length && hasAddress(person, want)) return "found";
+  if (hasRequestedEmail(person?.emails, want)) return "found";
   if (person?.lookups?.some((item) => item.outcome === "pending")) return "still_looking";
+  if (person?.lookups?.some((item) => item.outcome === "failed" || item.detail === SOURCE_DOWN))
+    return "not_looked_up";
   if (person?.lookups?.some((item) => item.outcome === "not_found")) return "none_found";
   return "not_looked_up";
 }
 
 /** The page, the original call and its delayed result all use the same count. */
 export function lookupSummary(output: PersonContacts[], want: FindEmailsInput["want"], paid: number) {
-  const has = (person: PersonContacts) => hasAddress(person, want);
+  const has = (person: PersonContacts) => hasRequestedEmail(person.emails, want);
   const withNotice = output.filter((person) => person.emails[0]?.notice).length;
   const skipped = output.filter(
     (person) =>
@@ -377,7 +391,7 @@ export function lookupSummary(output: PersonContacts[], want: FindEmailsInput["w
     (person) =>
       !has(person) && person.lookups.some((lookup) => lookup.outcome === "pending"),
   ).length;
-  const unchecked = output.filter((person) => !person.emails.length && lookupOutcome(person) === "not_looked_up").length;
+  const unchecked = output.filter((person) => lookupOutcome(person, want) === "not_looked_up").length;
   const otherTypeOnly = want
     ? output.filter((person) => person.emails.length && !has(person)).length
     : 0;

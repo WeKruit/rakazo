@@ -1,7 +1,7 @@
 import type { AgentHarnessToolInvocation, Context } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-agent-core";
 import { describe, expect, it, vi } from "vitest";
-import { builtinAgentTools } from "@rakazo/adapters/modules/builtin-tools";
+import { builtinAgentTools } from "../../../tools/registry.js";
 import { completionEmailTool } from "@rakazo/adapters/modules/completion-email";
 import { parametersFor } from "@rakazo/adapters/modules/pi-runtime";
 import { userProgressClientNonce } from "@rakazo/adapters/modules/user-progress";

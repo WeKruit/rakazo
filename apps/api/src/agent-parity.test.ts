@@ -1,4 +1,5 @@
-import { builtinAgentTools, CORE_TOOLS, nativeInstantlyWrites } from "@rakazo/adapters";
+import { builtinAgentTools } from "@rakazo/agent/tools/registry";
+import { CORE_TOOLS, nativeInstantlyWrites } from "@rakazo/adapters";
 import { appContract } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { AGENT_PARITY, PARITY_NAMESPACES } from "./agent-parity.js";

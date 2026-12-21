@@ -1,7 +1,7 @@
 import { DisabledBuiltinToolsSchema, ScheduleUpdateToolInputSchema } from "@rakazo/contracts";
 import { ONCE_ROUTINE_CRON } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
-import { builtinAgentTools } from "./builtin-tools.js";
+import { builtinAgentTools } from "@rakazo/agent/tools/registry";
 import { routineOptionError, runRoutineNow } from "./routine-update.js";
 import {
   cancelScheduleFromTool,
