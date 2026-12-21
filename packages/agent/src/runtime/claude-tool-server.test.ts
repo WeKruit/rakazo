@@ -173,7 +173,7 @@ async function fixture(
     { recruiting: true, title: peerTitle, nativeSessionId: "native-session", addresses: async () => peerTitle === "kruit"
       ? [{ address: "role-1", groupId: "group-1", label: "Role 1" }]
       : [{ address: "kruit", label: "Kruit" }], archivedRoles, restoreRole, openRole, prepareSend, roleNow: async () => ({ target: 5, counted: 4, remaining: 1, searching: false, stopped: false }), deliverOpening, sourceFor: async (_to: string, note: string) => note, deliverRecruiterMessage } as never,
-    selected,
+    async () => selected,
     withdrawn,
     bindSource,
   );
@@ -571,9 +571,8 @@ describe("product tools on the Claude SDK", () => {
   it.each([
     ["read_send_receipts", { scope: "account", recipient: 42 }],
     ["open_recruiting_chat", { address: "kruit", recruiterMessageId: "human" }],
-    ["restore_role", { roleId: "saved", recruiterMessageId: "human" }],
   ] as const)("rejects inputs outside the published %s contract before dispatch", async (name, args) => {
-    const f = await fixture(undefined, undefined, name === "restore_role" ? "kruit" : "role-test");
+    const f = await fixture();
     try {
       await f.before(f.id, { tool_name: "mcp__recruiting__" + name, tool_input: args });
       await expect(f.client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": f.id } })).rejects.toThrow(/recipient|recruiterMessageId/);
@@ -716,11 +715,21 @@ describe("product tools on the Claude SDK", () => {
       expect(role.capabilities).not.toContain(name);
       expect((await main.client.listTools()).tools.map((tool) => tool.name)).toContain(name);
       expect((await role.client.listTools()).tools.map((tool) => tool.name)).not.toContain(name);
+      const tool_name = "mcp__recruiting__restore_role";
+      expect(await main.before("single", { tool_name, tool_input: {} })).toMatchObject({ permissionDecision: "allow" });
+      expect(await main.before("invalid", { tool_name, tool_input: { recruiterMessageId: 42 } }))
+        .toMatchObject({ permissionDecision: "deny" });
+      main.selected.mockImplementation(id => id === "second" ? { messageId: id } : undefined);
+      for (const recruiterMessageId of [undefined, "foreign"]) {
+        expect(await main.before("unbound", {
+          tool_name, tool_input: { roleId: "saved", recruiterMessageId },
+        })).toMatchObject({ permissionDecision: "deny" });
+      }
       for (const [id, args] of [
-        ["list", {}],
-        ["restore", { roleId: "saved" }],
+        ["list", { recruiterMessageId: "second" }],
+        ["restore", { roleId: "saved", recruiterMessageId: "second" }],
       ] as const) {
-        const call = { tool_name: "mcp__recruiting__restore_role", tool_input: args };
+        const call = { tool_name, tool_input: args };
         expect(await role.before(id, call)).toMatchObject({ permissionDecision: "deny" });
         expect(await main.before(id, call)).toMatchObject({ permissionDecision: "allow" });
         const result = await main.client.callTool({

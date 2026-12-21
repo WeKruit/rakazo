@@ -52,7 +52,7 @@ it("delivers the nested résumé contract and repair instructions through the na
       title: "role-test",
       nativeSessionId: sessionId,
     } as never,
-    () => undefined,
+    async () => () => undefined,
   );
   const endpoint = await listenClaudeTools(server.server);
   const request = {

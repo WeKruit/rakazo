@@ -127,6 +127,19 @@ postgres("held-open questions (PostgreSQL)", () => {
     expect(await heldOpenQuestions(prisma, "thread")).toEqual([]);
   });
 
+  it("keeps two typed answers on their selected cards even when resolved in reverse order", async () => {
+    await prisma.message.createMany({ data: [
+      { threadId: key.threadId, id: "city", seq: 10, role: "bot", botId: key.botId, runId: "run-2", blocks: [question("City?")] },
+      { threadId: key.threadId, id: "count", seq: 11, role: "bot", botId: key.botId, runId: "run-2", blocks: [question("How many?")] },
+      { threadId: key.threadId, id: "first", seq: 12, role: "user", blocks: [{ kind: "text", text: "Seattle" }] },
+      { threadId: key.threadId, id: "second", seq: 13, role: "user", blocks: [{ kind: "text", text: "先找五位" }] },
+    ] });
+    await answerHeldOpenQuestions(prisma, key, { cardIds: ["count"], messageId: "second" });
+    await answerHeldOpenQuestions(prisma, key, { cardIds: ["city"], messageId: "first" });
+    expect((await blocks("count"))[0]).toMatchObject({ status: "answered", answer: "先找五位" });
+    expect((await blocks("city"))[0]).toMatchObject({ status: "answered", answer: "Seattle" });
+  });
+
   it.each(["created", "updated"])(
     "replays a failed call end with its marker %s",
     async (action) => {

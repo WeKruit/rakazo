@@ -185,7 +185,6 @@ type Run = {
   apiFailure?: string;
   input?: Input;
   source?: Source;
-  recruiterSources?: Map<string, Source>;
   handoffs?: RoleHandoffs;
   results?: ReturnType<typeof roleResults>;
   answer?: ClaudeCardAnswer;
@@ -1282,15 +1281,28 @@ async function runClaudeQuery(
     };
     // A native query can consume several recruiter messages in one model turn. The address
     // identifies the destination, while the authenticated message ID identifies its original.
-    const handoffSource = (messageId?: string) =>
-      selectRecruiterSource(run?.source, run?.recruiterSources, messageId);
+    const recruiterSources = async (current: Run) => {
+      const sources = new Map<string, Source>();
+      // A deferred card resumes outside the submitted prompt queue.
+      if (current.source && (!current.input || current.input === resumeInput))
+        sources.set(current.source.messageId, current.source);
+      for (const input of await turnPrompts(current)) {
+        const original = input.id === current.input?.id ? current.source :
+          isRecruiterMessage(input) ? await source(input) : undefined;
+        if (original) sources.set(original.messageId, original);
+      }
+      return sources;
+    };
     const tools = createClaudeToolServer(
       config,
       db,
       lease.fence,
       effective,
       endpoint,
-      handoffSource,
+      async () => {
+        const sources = run && await recruiterSources(run);
+        return (id) => selectRecruiterSource(undefined, sources, id);
+      },
       withdrawn,
       (runId, address, original, opening, deliveredId) => {
         if (!run || run.id !== runId) throw new Error("The originating recruiter turn has ended.");
@@ -1440,17 +1452,8 @@ async function runClaudeQuery(
       });
       // A peer can start a run while the pump is reading the grants.
       if (queuedForNextTurn(i)) return;
-      const recruiterMessageId =
-        endpoint.title === "kruit" && i.trigger === "user" && !i.payload.internal && i.messageId
-          ? i.messageId
-          : undefined;
-      if (recruiterMessageId) {
-        run!.recruiterSources ??= new Map();
-        const sources = run!.recruiterSources;
-        if (run!.source) sources.set(run!.source.messageId, run!.source);
-        const admitted = run!.source?.messageId === i.messageId ? run!.source : await source(i);
-        if (admitted) sources.set(admitted.messageId, admitted);
-      }
+      const recruiterMessageId = i.trigger === "user" && !i.payload.internal && !i.payload.forwarded
+        ? i.messageId : undefined;
       const [caught, facts, instructionsChanged] = await reads;
       const roleContextKey = facts.flatMap((message) => {
         const value = (message as unknown as Record<string, unknown>)[ROLE_CONTEXT_KEY];
@@ -1951,13 +1954,16 @@ async function runClaudeQuery(
                     forwarded = await pendingForwards(intendedRun);
                     const current = owed?.runId === intendedRun.id ? owed : undefined;
                     const sourceId = current?.sourceMessageId;
-                    const source = sourceId ? { messageId: sourceId } : handoffSource();
+                    const source = sourceId ? { messageId: sourceId } : intendedRun.source;
                     const ids = current?.consumed?.flatMap(i => i.reportMessageId ? [i.reportMessageId] : []) ?? [];
                     ids.push(...forwarded.map(input => input.messageId!));
                     if (!ids.length && source) ids.push(source.messageId);
                     roleBody = intendedRun.results?.report(raw.message!, ids) ?? raw.message;
                     roleBody = await endpoint.sourceFor(target, roleBody!, source, ids);
                   }
+                  const prepared = target && intendedRun?.handoffs?.source(target);
+                  const sources = online && !roleAgent && !prepared ? await recruiterSources(intendedRun) : undefined;
+                  const original = prepared || selectRecruiterSource(undefined, sources);
                   // Reserve the native call before another hook can observe the same ID.
                   const returning =
                     endpoint.title !== "kruit" && target === "kruit" && owed?.runId === run?.id
@@ -1976,12 +1982,9 @@ async function runClaudeQuery(
                         : reservation && "reason" in reservation
                           ? reservation.reason
                           : undefined;
-                  const prepared = target && intendedRun?.handoffs?.source(target);
-                  const original = prepared || handoffSource();
                   const sourceError =
                     endpoint.title === "kruit" &&
-                    !original &&
-                    (intendedRun?.recruiterSources?.size ?? 0) > 1
+                    !original && (sources?.size ?? 0) > 1
                       ? "Several recruiter messages are active. Use open_recruiting_chat with this address and the recruiterMessageId of the request you intend to forward."
                       : undefined;
                   const ok = online && !reason && !sourceError;

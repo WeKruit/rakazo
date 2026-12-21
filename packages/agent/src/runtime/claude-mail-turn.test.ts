@@ -297,6 +297,29 @@ it("delivers a live correction with SDK human priority and leaves an independent
   expect(native.delivered.mock.calls.map((call) => call[2])).toEqual([first.id, steer.id]);
 });
 
+it.each(["kruit", "role-one"])("selects only consumed recruiter messages in %s", async (title) => {
+  native.title = title;
+  const state = new Map<string, unknown>();
+  const first = { ...human, messageId: "first" };
+  const second = { ...human, id: "steer", messageId: "second", payload: { text: "Seattle" } };
+  await worker([first, second], async function* (_stop, next) {
+    const ids = [await next(), await next()];
+    yield textStart(first.id)[0];
+    const sources = vi.mocked(createClaudeToolServer).mock.lastCall![5];
+    const source = await sources();
+    expect(source()?.messageId).toBe("first");
+    expect(source("second")).toBeUndefined();
+    if (title === "kruit") yield partial({ type: "message_start" }, { user_message_uuids: ids });
+    else state.set("transcriptInputs", [{ id: JSON.stringify(["claude", "", second.id]) }]);
+    const consumed = await sources();
+    expect(consumed()).toBeUndefined();
+    expect(consumed("first")?.messageId).toBe("first");
+    expect(consumed("second")?.messageId).toBe("second");
+    expect(consumed("foreign")).toBeUndefined();
+    yield { ...success(first.id), user_message_uuids: ids };
+  }, state);
+});
+
 it("expires tool signals on stop without cancelling the next turn", async () => {
   const stop = { id: "stop", kind: "stop", payload: { runId: human.id } };
   const rows: { id: string }[] = [human];

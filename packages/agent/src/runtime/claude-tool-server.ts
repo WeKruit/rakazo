@@ -145,7 +145,10 @@ const chatRequest = z.strictObject({
   priorMaterialMessageId: z.string().describe(priorMaterialDescription).optional(),
   recruiterMessageId: z.string().describe("The original request to forward to this address. Select its recruiterMessageId from the conversation when multiple requests are active.").optional(),
 });
-const restoreRole = z.strictObject({ roleId: z.string().min(1).optional() });
+const restoreRole = z.strictObject({
+  roleId: z.string().min(1).optional(),
+  recruiterMessageId: z.string().min(1).describe("Select the request when multiple recruiter messages are active.").optional(),
+});
 const questionResolution = z.strictObject({
   recruiterMessageId: z.string().min(1).optional(),
   answered: z.array(z.string().min(1)).optional(),
@@ -223,7 +226,7 @@ export function createClaudeToolServer(
   fence: number,
   active: (promptId?: string) => Promise<ClaudeToolRun>,
   peer: Awaited<ReturnType<typeof openClaudePeer>>,
-  source: (messageId?: string) => RoleSource | undefined,
+  sources: () => Promise<(messageId?: string) => RoleSource | undefined>,
   withdrawn?: { id: string; name: string; reason: string },
   bindSource?: (
     runId: string,
@@ -479,7 +482,7 @@ export function createClaudeToolServer(
       return decision("allow");
     }
     if (name === newRole.definition.name && peer.title === "kruit") {
-      const prepared = await newRole.prepare(tool_input, source, active, withMaterial);
+      const prepared = await newRole.prepare(tool_input, await sources(), active, withMaterial);
       if (typeof prepared === "string") return decision("deny", prepared);
       const { args, run } = prepared;
       permitted.set(id, {
@@ -500,8 +503,10 @@ export function createClaudeToolServer(
       return decision("allow");
     }
     if (name === "restore_role" && peer.title === "kruit") {
-      const args = tool_input as Record<string, unknown>;
-      if (!source())
+      const parsed = restoreRole.safeParse(tool_input);
+      if (!parsed.success) return decision("deny", z.prettifyError(parsed.error));
+      const args = parsed.data;
+      if (!(await sources())(args.recruiterMessageId))
         return decision("deny", "This role operation needs the original recruiter request.");
       const run = await active();
       run.signal.throwIfAborted();
@@ -629,7 +634,7 @@ export function createClaudeToolServer(
       const parsed = questionResolution.safeParse(item.args);
       if (!parsed.success) return { isError: true, content: [{ type: "text", text: parsed.error.message }] };
       const { answered = [], superseded = [], recruiterMessageId } = parsed.data;
-      const original = source(recruiterMessageId);
+      const original = (await sources())(recruiterMessageId);
       if (!original || (!answered.length && !superseded.length) || answered.some((id) => superseded.includes(id))) {
         return { isError: true, content: [{ type: "text", text: original
           ? "At least one open question ID is required. Answered and superseded IDs must be disjoint."
@@ -704,7 +709,7 @@ export function createClaudeToolServer(
       let forwarded: RoleSource | undefined;
       if (peer.title === "kruit") {
         const chosen = recruiterMessageId !== undefined || priorMaterialMessageId !== undefined;
-        const original = source(recruiterMessageId);
+        const original = (await sources())(recruiterMessageId);
         if (!original && chosen) throw new Error("Choose the recruiterMessageId of a request in this turn.");
         if (original) {
           forwarded = await withMaterial(item.run, original, priorMaterialMessageId);
@@ -751,7 +756,7 @@ export function createClaudeToolServer(
       };
     }
     if (item.name === "restore_role") {
-      const { roleId } = restoreRole.parse(item.args);
+      const { roleId } = item.args as z.infer<typeof restoreRole>;
       if (roleId === undefined) {
         return { content: [{ type: "text", text: JSON.stringify(await peer.archivedRoles()) }] };
       }
