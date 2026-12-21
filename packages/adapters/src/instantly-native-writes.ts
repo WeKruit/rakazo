@@ -76,7 +76,8 @@ import {
 } from "./instantly-senders.js";
 import { daysBeforeSteps, providerDelays } from "./instantly-step-delays.js";
 import { rolePreviewPerson, savedRoleEmails, sendTestEmails } from "./instantly-test-email.js";
-import { recipientParts, untypedAddressRefusal } from "./named-address.js";
+import { matchRecipient, recipientName as fullName, recipientParts, type EmailRecipient as StagedLead } from "@rakazo/core";
+import { untypedAddressRefusal } from "./named-address.js";
 import { oneAtATime } from "./one-at-a-time.js";
 import { outreachStopRefusal, outreachStops, stopContact } from "./outreach-stops.js";
 import { providerAnswer } from "./platform-tool-text.js";
@@ -1035,13 +1036,6 @@ export type RoleBinding = {
   /** Addresses whose follow-ups stop once their first email has gone out (stopAfterFirstEmail). */
   stopAfterFirst?: string[];
 };
-type StagedLead = {
-  email: string;
-  first_name?: string;
-  last_name?: string;
-  company_name?: string;
-  emailType?: "work" | "personal";
-};
 const bindingKey = roleCampaignKey;
 /**
  * A role's imported campaign: another tool's sequence that keeps emailing and answering the people
@@ -1585,8 +1579,6 @@ type SendPlan =
 
 const text = (value: unknown) =>
   typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
-const fullName = (person: Person) =>
-  [person.first_name, person.last_name].filter((part) => text(part)).join(" ");
 export const label = (people: Person[]) =>
   people.map((person) => fullName(person) || person.email).join(", ");
 
@@ -1623,25 +1615,11 @@ function firstQueued(people: Person[]): Date | undefined {
   return times.length ? new Date(Math.min(...times)) : undefined;
 }
 
-/** One requested recipient: an exact email, else the one person with that full or first name. */
 /** A name written beside a person's address fills the names their lead does not have yet. */
 export function nameFrom(person: Person, name: string | undefined) {
   const [first, ...last] = (name ?? "").split(/\s+/).filter(Boolean);
   if (first && !text(person.first_name)) person.first_name = first;
   if (last.length && !text(person.last_name)) person.last_name = last.join(" ");
-}
-
-export function matchRecipient(people: Person[], wanted: string) {
-  const value = recipientParts(wanted).value;
-  for (const pick of [
-    (person: Person) => person.email.toLowerCase() === value,
-    (person: Person) =>
-      fullName(person).toLowerCase() === value || person.first_name?.toLowerCase() === value,
-  ]) {
-    const hits = people.filter(pick);
-    if (hits.length) return hits.length === 1 ? hits[0] : undefined;
-  }
-  return undefined;
 }
 
 /**

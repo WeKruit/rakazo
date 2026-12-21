@@ -105,19 +105,19 @@ describe("maintained recruiting defaults", () => {
     }
   });
 
-  it("drops the retired sender handoff, Gmail read, and silent background result", () => {
+  it("uses the recorded mailbox route and reports only meaningful background outcomes", () => {
     const text = [
       RECRUITING_SHARED_INSTRUCTIONS,
       RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
       ...RECRUITING_DEFAULT_SKILLS.map((skill) => skill.body),
     ].join("\n");
-    expect(text).not.toContain("Gmail get_message");
+    expect(text).toContain("sourceRead: Gmail get_message, or get_email for outreach mail");
     expect(text).not.toContain("No sending address (the product had none left");
     expect(text).not.toContain("with nothing new for the recruiter, the whole reply is exactly NO_RESPONSE");
     expect(text).toContain("could not be found online");
-    expect(text).toContain("cannot see their screen");
-    expect(text).toContain("verified findings or receipts");
-    expect(text).toContain("a new address is set up");
+    expect(text).toContain("Read the requested page, counts and filters from the tools");
+    expect(text).toContain("A handoff only confirms delivery of the request");
+    expect(text).toContain("Report new job results, send receipts and mailbox readiness");
   });
 
   it("keeps supplier names out of the public agent and skill descriptions", () => {

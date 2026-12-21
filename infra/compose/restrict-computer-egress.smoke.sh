@@ -300,15 +300,16 @@ RAKAZO_IPTABLES="$bin/missing-iptables" RAKAZO_IP6TABLES="$bin/missing-ip6tables
   bash "$script" --apply && fail "--apply succeeded with no iptables binary" || true
 
 # Docs and Compose keep the flag and script wired together.
-docs="$root/../../docs/self-host.md"
-grep -q 'restrict-computer-egress.sh' "$docs" || fail "self-host.md does not mention the script"
-grep -q 'SANDBOX_COMPUTER_EGRESS' "$docs" || fail "self-host.md does not document the flag"
-for compose in docker-compose.yml docker-compose.images.yml docker-compose.topology.yml; do
-  grep -q 'SANDBOX_COMPUTER_EGRESS' "$root/$compose" ||
-    fail "$compose does not pass SANDBOX_COMPUTER_EGRESS"
-done
+docs="$root/README.md"
+grep -q 'restrict-computer-egress.sh' "$docs" || fail "README.md does not mention the script"
+grep -q 'SANDBOX_COMPUTER_EGRESS' "$docs" || fail "README.md does not document the flag"
+grep -q 'SANDBOX_COMPUTER_EGRESS' "$root/docker-compose.topology.yml" ||
+  fail "topology fixture lacks the flag"
 grep -q 'SANDBOX_COMPUTER_EGRESS' "$root/../../.env.example" || fail ".env.example lacks the flag"
-grep -q 'SANDBOX_COMPUTER_EGRESS' "$root/.env.images.example" ||
-  fail ".env.images.example lacks the flag"
+for file in docker-compose.yml docker-compose.images.yml .env.images.example; do
+  if grep -q 'SANDBOX_COMPUTER_EGRESS' "$root/$file"; then
+    fail "$file contains a computer flag without a computer service"
+  fi
+done
 
 echo "restrict-computer-egress smoke checks passed."

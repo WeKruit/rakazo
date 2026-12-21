@@ -3,14 +3,17 @@ import { createRouterClient } from "@orpc/server";
 import type { AdapterContext, ArtifactStore, ConnectorCall } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { readInstantlyEmail } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, RecruitingCandidate } from "@rakazo/contracts";
 import { RecruitingCrmCandidatesReadSchema } from "@rakazo/contracts";
 import { catalogApprovalRequest } from "@rakazo/core";
 import { extractPdfText } from "@rakazo/core/node/pdf-text";
-import type * as DbExports from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
-import * as db from "@rakazo/db";
-import { IsolationError } from "@rakazo/db"
+import { IsolationError } from "@rakazo/db";
+import * as candidatesOperations from "@rakazo/domain/candidates";
+import * as crmOperations from "@rakazo/domain/crm";
+import * as interviewOperations from "@rakazo/domain/interviews";
+import * as mailOperations from "@rakazo/domain/mail";
+import * as rolesOperations from "@rakazo/domain/roles";
 import { RecruitingConflictError } from "@rakazo/domain/roles";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -76,8 +79,8 @@ const actor: Actor = {
 
 describe("saved recruiting correspondence", () => {
   beforeEach(() => {
-    vi.mocked(db.readRecruitingNativeCorrespondence).mockReset().mockResolvedValue(null);
-    vi.mocked(db.readRecruitingImportedCorrespondence).mockReset().mockResolvedValue(null);
+    vi.mocked(rolesOperations.readRecruitingNativeCorrespondence).mockReset().mockResolvedValue(null);
+    vi.mocked(rolesOperations.readRecruitingImportedCorrespondence).mockReset().mockResolvedValue(null);
   });
   const target = {
     kind: "group" as const,
@@ -159,7 +162,7 @@ describe("saved recruiting correspondence", () => {
       },
       thread: { findFirst: vi.fn().mockResolvedValue(current ? { id: "role-thread" } : null) },
     };
-    vi.mocked(db.getRecruitingWorkspace).mockResolvedValue({ role: { id: "role" } } as never);
+    vi.mocked(rolesOperations.getRecruitingWorkspace).mockResolvedValue({ role: { id: "role" } } as never);
     return { client, prisma: client as unknown as PrismaClient, retained };
   }
   it("includes archived candidate replies and their attachments on the role's Inbox page", async () => {
@@ -179,7 +182,7 @@ describe("saved recruiting correspondence", () => {
       url: null,
       attachments: [{ id: "cv", name: "cv.txt", mimeType: "text/plain", size: 10 }],
     };
-    vi.mocked(db.readObservedRoleMail).mockResolvedValueOnce([
+    vi.mocked(mailOperations.readObservedRoleMail).mockResolvedValueOnce([
       { email: saved, checkedAt: saved.date },
     ]);
     const result = await api.getRecruitingCorrespondence(
@@ -191,7 +194,7 @@ describe("saved recruiting correspondence", () => {
       undefined,
       { limit: 1 },
     );
-    expect(db.readObservedRoleMail).toHaveBeenCalledWith(f.prisma, actor, {
+    expect(mailOperations.readObservedRoleMail).toHaveBeenCalledWith(f.prisma, actor, {
       threadId: target.threadId,
       roleId: "role",
       sourceIds: ["mail"],
@@ -240,7 +243,7 @@ describe("saved recruiting correspondence", () => {
       history: [],
       contacts: [],
     };
-    vi.mocked(db.readRecruitingImportedCorrespondence).mockResolvedValueOnce(imported);
+    vi.mocked(rolesOperations.readRecruitingImportedCorrespondence).mockResolvedValueOnce(imported);
     const first = await api.getRecruitingCorrespondence(
       f.prisma,
       actor,
@@ -253,7 +256,7 @@ describe("saved recruiting correspondence", () => {
     expect(first.status).toBe("ready");
     expect(first.emails.map((email) => email.id)).toEqual(["newer-import"]);
     expect(first.nextCursor).toBe("1");
-    vi.mocked(db.readRecruitingImportedCorrespondence).mockResolvedValueOnce(imported);
+    vi.mocked(rolesOperations.readRecruitingImportedCorrespondence).mockResolvedValueOnce(imported);
     const second = await api.getRecruitingCorrespondence(
       f.prisma,
       actor,
@@ -278,7 +281,7 @@ describe("saved recruiting correspondence", () => {
       source: "Contact history",
       checkedAt: "2026-10-24T00:00:00.000Z",
     };
-    vi.mocked(db.readRecruitingImportedCorrespondence).mockResolvedValueOnce({
+    vi.mocked(rolesOperations.readRecruitingImportedCorrespondence).mockResolvedValueOnce({
       checkedAt: contact.checkedAt,
       emails: [],
       events: [],
@@ -307,7 +310,7 @@ describe("saved recruiting correspondence", () => {
       history: [],
       contacts,
     };
-    vi.mocked(db.readRecruitingImportedCorrespondence)
+    vi.mocked(rolesOperations.readRecruitingImportedCorrespondence)
       .mockResolvedValueOnce(imported)
       .mockResolvedValueOnce(imported);
     const paged = await api.getRecruitingCorrespondence(f.prisma, actor, target, "contacts");
@@ -336,7 +339,7 @@ describe("saved recruiting correspondence", () => {
         mimeType: "application/pdf",
         size: 50,
       };
-      vi.mocked(db.readRecruitingImportedCorrespondence).mockResolvedValueOnce({
+      vi.mocked(rolesOperations.readRecruitingImportedCorrespondence).mockResolvedValueOnce({
         checkedAt: "2026-10-24T00:00:00.000Z",
         events: [],
         history: [],
@@ -559,7 +562,7 @@ describe("saved recruiting correspondence", () => {
           },
         ],
       };
-      vi.mocked(db.readRecruitingNativeCorrespondence).mockResolvedValue(evidence as never);
+      vi.mocked(rolesOperations.readRecruitingNativeCorrespondence).mockResolvedValue(evidence as never);
       const output = await api.getRecruitingCorrespondence(
         f.prisma,
         actor,
@@ -688,7 +691,7 @@ describe("saved recruiting correspondence", () => {
     };
     state.client.mcpServer.findMany.mockResolvedValue([server] as never);
     const binding = { roleId: "role", bindingEffectId: "binding", target: crmTarget };
-    vi.mocked(db.getRecruitingCrmTarget).mockReset().mockResolvedValue(binding);
+    vi.mocked(rolesOperations.getRecruitingCrmTarget).mockReset().mockResolvedValue(binding);
     const sync = {
       effectId: "import",
       bindingEffectId: "binding",
@@ -696,8 +699,8 @@ describe("saved recruiting correspondence", () => {
       status: "synced",
       receipt: { organization_id: email.organization_id, candidate_id: crmCandidate },
     };
-    vi.mocked(db.listRecruitingCandidateSources).mockReset();
-    vi.mocked(db.getRecruitingCrmCandidateSyncs)
+    vi.mocked(rolesOperations.listRecruitingCandidateSources).mockReset();
+    vi.mocked(rolesOperations.getRecruitingCrmCandidateSyncs)
       .mockReset()
       .mockResolvedValue([sync] as never);
     const imports = {
@@ -777,7 +780,7 @@ describe("saved recruiting correspondence", () => {
         emails: [{ body: state.message.body_text }],
       });
       expect(state.imports.findFirst).not.toHaveBeenCalled();
-      expect(db.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
+      expect(rolesOperations.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
       expect(state.client.thread.findFirst).toHaveBeenCalledWith({
         where: {
           id: "role-thread",
@@ -842,7 +845,7 @@ describe("saved recruiting correspondence", () => {
       expect(result.emails).toEqual([]);
       expect(JSON.stringify(result)).not.toContain(state.message.body_text);
       expect(state.imports.findFirst).not.toHaveBeenCalled();
-      expect(db.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
+      expect(rolesOperations.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
     },
   );
   it.each(["valid", "revision", "missing-subject"])(
@@ -869,7 +872,7 @@ describe("saved recruiting correspondence", () => {
         emails: [],
         connections: [{ status: "needs_access", checkIssue: null }],
       });
-      expect(db.getRecruitingCrmTarget).not.toHaveBeenCalled();
+      expect(rolesOperations.getRecruitingCrmTarget).not.toHaveBeenCalled();
     },
   );
   it.each(["missing", "exact"])(
@@ -911,7 +914,7 @@ describe("saved recruiting correspondence", () => {
       expect(result.partial).toBe(true);
       expect(result.emails).toHaveLength(proof === "exact" ? 1 : 0);
       expect(state.imports.findFirst).not.toHaveBeenCalled();
-      expect(db.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
+      expect(rolesOperations.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
     },
   );
   it("projects CRM full stored bodies using the historical run's current binding and exact verified candidate import", async () => {
@@ -933,7 +936,7 @@ describe("saved recruiting correspondence", () => {
       ],
     });
     expect(result.emails[0]!.body.length).toBeGreaterThan(50_000);
-    expect(db.getRecruitingCrmTarget).toHaveBeenCalledWith(state.prisma, actor, {
+    expect(rolesOperations.getRecruitingCrmTarget).toHaveBeenCalledWith(state.prisma, actor, {
       runId: "historical-completed-run",
       roleId: "role",
     });
@@ -945,11 +948,11 @@ describe("saved recruiting correspondence", () => {
     expect(state.imports.findFirst.mock.calls[0]![0].where.effect.AND).toContainEqual({
       result: { path: ["structuredContent", "data", "candidate_id"], equals: crmCandidate },
     });
-    expect(db.getRecruitingCrmCandidateSyncs).toHaveBeenCalledWith(state.prisma, actor, {
+    expect(rolesOperations.getRecruitingCrmCandidateSyncs).toHaveBeenCalledWith(state.prisma, actor, {
       roleId: "role",
       effectIds: ["import"],
     });
-    expect(db.listRecruitingCandidateSources).not.toHaveBeenCalled();
+    expect(rolesOperations.listRecruitingCandidateSources).not.toHaveBeenCalled();
     expect(state.client.thread.findFirst.mock.calls[0]![0].where).toMatchObject({
       activeRecruitingRole: { crmBindingEffectId: "binding" },
     });
@@ -978,7 +981,7 @@ describe("saved recruiting correspondence", () => {
   });
   it("preserves the native CRM source ownership rejection without returning a saved body", async () => {
     const state = crmFixture();
-    vi.mocked(db.getRecruitingCrmCandidateSyncs).mockRejectedValueOnce(new IsolationError());
+    vi.mocked(rolesOperations.getRecruitingCrmCandidateSyncs).mockRejectedValueOnce(new IsolationError());
     await expect(
       api.getRecruitingCorrespondence(state.prisma, actor, target, "inbox", crmIdentity),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -1000,8 +1003,8 @@ describe("saved recruiting correspondence", () => {
         crmIdentity,
       );
       expect(result.emails).toEqual([]);
-      expect(db.listRecruitingCandidateSources).not.toHaveBeenCalled();
-      expect(db.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
+      expect(rolesOperations.listRecruitingCandidateSources).not.toHaveBeenCalled();
+      expect(rolesOperations.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
     },
   );
   it("describes reconnect honestly while retaining the caller's authorized saved CRM observation", async () => {
@@ -1124,7 +1127,7 @@ describe("saved recruiting correspondence", () => {
         effectId: "second-import",
         occurrence: { candidateKey: "second-person" },
       });
-    vi.mocked(db.getRecruitingCrmCandidateSyncs).mockResolvedValue([
+    vi.mocked(rolesOperations.getRecruitingCrmCandidateSyncs).mockResolvedValue([
       { ...state.sync, sourceEffectId: "shared-provider-page" },
       {
         ...state.sync,
@@ -1142,12 +1145,12 @@ describe("saved recruiting correspondence", () => {
     );
     expect(result.status).toBe("ready");
     expect(result.emails).toHaveLength(2);
-    expect(db.getRecruitingCrmCandidateSyncs).toHaveBeenCalledExactlyOnceWith(state.prisma, actor, {
+    expect(rolesOperations.getRecruitingCrmCandidateSyncs).toHaveBeenCalledExactlyOnceWith(state.prisma, actor, {
       roleId: "role",
       effectIds: ["import", "second-import"],
     });
-    expect(db.listRecruitingCandidateSources).not.toHaveBeenCalled();
-    expect(db.getRecruitingCrmTarget).toHaveBeenCalledTimes(1);
+    expect(rolesOperations.listRecruitingCandidateSources).not.toHaveBeenCalled();
+    expect(rolesOperations.getRecruitingCrmTarget).toHaveBeenCalledTimes(1);
   });
   it.each(["p_org", "p_candidate"])(
     "fails closed on a missing CRM %s before semantic deduplication",
@@ -1159,7 +1162,7 @@ describe("saved recruiting correspondence", () => {
         await api.getRecruitingCorrespondence(state.prisma, actor, target, "inbox", crmIdentity),
       ).toMatchObject({ status: "unsupported", emails: [] });
       expect(state.imports.findFirst).not.toHaveBeenCalled();
-      expect(db.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
+      expect(rolesOperations.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
     },
   );
   it.each(["envelope-org", "envelope-candidate", "row-org", "row-candidate", "body", "cursor"])(
@@ -1183,7 +1186,7 @@ describe("saved recruiting correspondence", () => {
         await api.getRecruitingCorrespondence(state.prisma, actor, target, "inbox", crmIdentity),
       ).toMatchObject({ status: "unsupported", emails: [] });
       expect(state.imports.findFirst).not.toHaveBeenCalled();
-      expect(db.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
+      expect(rolesOperations.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
     },
   );
   it.each(["more", "last", "empty", "failed", "failed-effect"])(
@@ -1240,7 +1243,7 @@ describe("saved recruiting correspondence", () => {
       expect(JSON.stringify(result)).not.toContain("stale original");
       if (page === "empty" || page.startsWith("failed")) {
         expect(state.imports.findFirst).not.toHaveBeenCalled();
-        expect(db.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
+        expect(rolesOperations.getRecruitingCrmCandidateSyncs).not.toHaveBeenCalled();
       }
     },
   );
@@ -2331,7 +2334,7 @@ describe("saved recruiting correspondence", () => {
       );
     const receipt = (await get()).emails[0]!;
     const saved = { ...receipt, eaccount: "team@example.test", direction: "received" as const };
-    vi.mocked(db.readObservedRoleMail).mockResolvedValueOnce([
+    vi.mocked(mailOperations.readObservedRoleMail).mockResolvedValueOnce([
       { email: saved, checkedAt: gmailMessage.date },
     ]);
     expect((await get()).emails).toEqual([saved]);
@@ -2342,9 +2345,9 @@ describe("saved recruiting correspondence", () => {
     const get = () => gmailObservation("get_thread", { threadId: gmailMessage.threadId }, {
       id: gmailMessage.threadId, messages: [gmailMessage],
     });
-    vi.mocked(db.readObservedRoleMail).mockResolvedValueOnce([{ email: archived, checkedAt: gmailMessage.date }]);
+    vi.mocked(mailOperations.readObservedRoleMail).mockResolvedValueOnce([{ email: archived, checkedAt: gmailMessage.date }]);
     expect((await get()).emails).toEqual([expect.objectContaining({ eaccount: archived.eaccount, direction: archived.direction, body: archived.body })]);
-    vi.mocked(db.readObservedRoleMail).mockResolvedValueOnce([
+    vi.mocked(mailOperations.readObservedRoleMail).mockResolvedValueOnce([
       { email: archived, checkedAt: gmailMessage.date },
       { email: { ...archived, eaccount: "other@example.test" }, checkedAt: gmailMessage.date },
     ]);
@@ -2609,13 +2612,13 @@ describe("saved recruiting correspondence", () => {
     "refuses malformed correspondence cursor %s before reading data",
     async (cursor) => {
       const { prisma } = fixture();
-      vi.mocked(db.getRecruitingWorkspace).mockClear();
+      vi.mocked(rolesOperations.getRecruitingWorkspace).mockClear();
       await expect(
         api.getRecruitingCorrespondence(prisma, actor, target, "interview", undefined, undefined, {
           cursor,
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-      expect(db.getRecruitingWorkspace).not.toHaveBeenCalled();
+      expect(rolesOperations.getRecruitingWorkspace).not.toHaveBeenCalled();
     },
   );
   it.each(["https://mcp.instantly.ai/mcp", "https://custom.example.test/mcp"])(
@@ -2742,7 +2745,7 @@ describe("saved recruiting correspondence", () => {
         botMcpServer: { findFirst: vi.fn(async () => calendar.assignments[0]) },
       });
       const plans = vi
-        .spyOn(db, "listRecruitingSchedulingPlans")
+        .spyOn(interviewOperations, "listRecruitingSchedulingPlans")
         .mockResolvedValue({ plans: [], slots: [], partial: false });
       const execute = vi.fn(async function* (_call: ConnectorCall) {
         yield {
@@ -3091,11 +3094,11 @@ describe("saved recruiting correspondence", () => {
 
 it("reads feedback through the owned role boundary and rejects unauthenticated requests", async () => {
   const client = createRouterClient(createRouter({ prisma } as RouterDeps), { context: { actor } });
-  vi.mocked(db.listRecruitingFeedback).mockResolvedValueOnce({ feedback: [], nextCursor: null });
+  vi.mocked(rolesOperations.listRecruitingFeedback).mockResolvedValueOnce({ feedback: [], nextCursor: null });
   expect(
     await client.recruiting.listFeedback({ roleId: "role", candidateKey: "candidate", limit: 5 }),
   ).toEqual({ feedback: [], nextCursor: null });
-  expect(db.listRecruitingFeedback).toHaveBeenCalledWith(prisma, actor, {
+  expect(rolesOperations.listRecruitingFeedback).toHaveBeenCalledWith(prisma, actor, {
     roleId: "role",
     candidateKey: "candidate",
     limit: 5,
@@ -3154,7 +3157,7 @@ describe("readable recruiting sources", () => {
       prisma: { artifact: { findFirst } } as unknown as PrismaClient,
       artifacts: { get } as unknown as ArtifactStore,
     };
-    vi.mocked(db.getRecruitingWorkspace).mockResolvedValue({
+    vi.mocked(rolesOperations.getRecruitingWorkspace).mockResolvedValue({
       revision: { id: "revision", sourceRefs: [savedSource], criteria: [] },
     } as never);
     return { deps, get, findFirst, source: savedSource };
@@ -3171,7 +3174,7 @@ describe("readable recruiting sources", () => {
     expect(JSON.stringify(value)).not.toMatch(
       /hidden-routing|contentBase64|artifactId|sha256|storageKey/,
     );
-    expect(db.getRecruitingWorkspace).toHaveBeenLastCalledWith(f.deps.prisma, actor, {
+    expect(rolesOperations.getRecruitingWorkspace).toHaveBeenLastCalledWith(f.deps.prisma, actor, {
       threadId: "thread",
     });
     expect(f.findFirst).toHaveBeenCalledWith({
@@ -3194,7 +3197,7 @@ describe("readable recruiting sources", () => {
         criteria: [{ sourceRefs: [{ ...source, quote: "Second line" }] }],
       },
     ]) {
-      vi.mocked(db.getRecruitingWorkspace).mockResolvedValueOnce({ revision } as never);
+      vi.mocked(rolesOperations.getRecruitingWorkspace).mockResolvedValueOnce({ revision } as never);
       await expect(api.readRecruitingSource(f.deps, actor, roleInput)).rejects.toMatchObject({
         code: "NOT_FOUND",
       });
@@ -3208,7 +3211,7 @@ describe("readable recruiting sources", () => {
       code: "NOT_FOUND",
       message: "Resource not found",
     });
-    vi.mocked(db.getRecruitingWorkspace).mockResolvedValueOnce({
+    vi.mocked(rolesOperations.getRecruitingWorkspace).mockResolvedValueOnce({
       revision: {
         id: "revision",
         sourceRefs: [
@@ -3249,7 +3252,7 @@ describe("readable recruiting sources", () => {
     await expect(unauthenticated.recruiting.readSource(roleInput)).rejects.toMatchObject({
       code: "UNAUTHORIZED",
     });
-    vi.mocked(db.getRecruitingWorkspace).mockRejectedValueOnce(new IsolationError("Private role"));
+    vi.mocked(rolesOperations.getRecruitingWorkspace).mockRejectedValueOnce(new IsolationError("Private role"));
     await expect(client.recruiting.readSource(roleInput)).rejects.toMatchObject({
       code: "NOT_FOUND",
       message: "Resource not found",
@@ -3282,7 +3285,7 @@ describe("readable recruiting sources", () => {
             ? { anchor: { ...f.source.anchor, artifact: { artifactId: "material", sha256: hash } } }
             : {}),
         };
-        vi.mocked(db.getRecruitingWorkspace).mockResolvedValue({
+        vi.mocked(rolesOperations.getRecruitingWorkspace).mockResolvedValue({
           revision: { id: "revision", sourceRefs: [saved], criteria: [] },
         } as never);
         await expect(api.readRecruitingSource(f.deps, actor, roleInput)).rejects.toMatchObject({
@@ -3296,7 +3299,7 @@ describe("readable recruiting sources", () => {
 
     it("shows the file without a highlight when the saved quote is not its wording", async () => {
       const f = fixture(pdf, "application/pdf");
-      vi.mocked(db.getRecruitingWorkspace).mockResolvedValue({
+      vi.mocked(rolesOperations.getRecruitingWorkspace).mockResolvedValue({
         revision: {
           id: "revision",
           sourceRefs: [{ ...f.source, quote: "The agent's own copy" }],
@@ -3326,27 +3329,27 @@ describe("readable recruiting sources", () => {
 describe("authenticated recruiting API", () => {
   it("forwards native RPC inputs and trusted actors to the one shared domain implementation", async () => {
     for (const [domain, wrapper] of [
-      [db.createRecruitingRole, api.createRecruitingRole],
-      [db.bindRecruitingRole, api.bindRecruitingRole],
-      [db.getRecruitingWorkspace, api.getRecruitingWorkspace],
-      [db.reviseRecruitingRole, api.reviseRecruitingRole],
-      [db.listRecruitingResearch, api.listRecruitingResearch],
-      [db.listRecruitingCandidates, api.listRecruitingCandidates],
-      [db.setRecruitingCandidateShortlist, api.setRecruitingCandidateShortlist],
+      [rolesOperations.createRecruitingRole, api.createRecruitingRole],
+      [rolesOperations.bindRecruitingRole, api.bindRecruitingRole],
+      [rolesOperations.getRecruitingWorkspace, api.getRecruitingWorkspace],
+      [rolesOperations.reviseRecruitingRole, api.reviseRecruitingRole],
+      [rolesOperations.listRecruitingResearch, api.listRecruitingResearch],
+      [rolesOperations.listRecruitingCandidates, api.listRecruitingCandidates],
+      [rolesOperations.setRecruitingCandidateShortlist, api.setRecruitingCandidateShortlist],
     ] as const) {
       const output = {
         synthetic: true,
-        ...(domain === db.listRecruitingCandidates ? { items: [] } : {}),
+        ...(domain === rolesOperations.listRecruitingCandidates ? { items: [] } : {}),
       };
       vi.mocked(domain).mockResolvedValueOnce(output as never);
       const input = { roleId: "role", threadId: "thread" } as never;
-      const deps = domain === db.listRecruitingCandidates ? { prisma, artifacts: {} } : prisma;
+      const deps = domain === rolesOperations.listRecruitingCandidates ? { prisma, artifacts: {} } : prisma;
       expect(await wrapper(deps as never, actor, input)).toEqual(output);
       expect(domain).toHaveBeenLastCalledWith(prisma, actor, input);
     }
   });
   it("maps missing scoped resources to a generic not-found response", async () => {
-    vi.mocked(db.getRecruitingWorkspace).mockRejectedValueOnce(
+    vi.mocked(rolesOperations.getRecruitingWorkspace).mockRejectedValueOnce(
       new IsolationError("Private title and text"),
     );
     await expect(
@@ -3355,8 +3358,8 @@ describe("authenticated recruiting API", () => {
   });
   it("maps a role save's refused source to the generic not-found response", async () => {
     for (const [domain, wrapper] of [
-      [db.createRecruitingRole, api.createRecruitingRole],
-      [db.reviseRecruitingRole, api.reviseRecruitingRole],
+      [rolesOperations.createRecruitingRole, api.createRecruitingRole],
+      [rolesOperations.reviseRecruitingRole, api.reviseRecruitingRole],
     ] as const) {
       vi.mocked(domain).mockRejectedValueOnce(new IsolationError("Private source details"));
       await expect(wrapper(prisma, actor, {} as never)).rejects.toMatchObject({
@@ -3366,13 +3369,13 @@ describe("authenticated recruiting API", () => {
     }
   });
   it("maps CAS conflicts to CONFLICT and validation failures without echoing input", async () => {
-    vi.mocked(db.reviseRecruitingRole).mockRejectedValueOnce(new RecruitingConflictError());
+    vi.mocked(rolesOperations.reviseRecruitingRole).mockRejectedValueOnce(new RecruitingConflictError());
     await expect(api.reviseRecruitingRole(prisma, actor, {} as never)).rejects.toMatchObject({
       code: "CONFLICT",
     });
     const error = new Error("Private submitted source");
     error.name = "ZodError";
-    vi.mocked(db.createRecruitingRole).mockRejectedValueOnce(error);
+    vi.mocked(rolesOperations.createRecruitingRole).mockRejectedValueOnce(error);
     await expect(api.createRecruitingRole(prisma, actor, {} as never)).rejects.toMatchObject({
       code: "BAD_REQUEST",
       message: "Invalid recruiting input",
@@ -3393,7 +3396,7 @@ describe("native recruiting RPC", () => {
       );
       const saved = { roleId: "role", candidateKey: "candidate", shortlisted: true, revision: 1 };
       let finish!: () => void;
-      vi.mocked(db.setRecruitingCandidateShortlist).mockImplementationOnce(
+      vi.mocked(rolesOperations.setRecruitingCandidateShortlist).mockImplementationOnce(
         () =>
           new Promise((resolve, reject) => {
             finish = () => (failed ? reject(new IsolationError()) : resolve(saved));
@@ -3434,14 +3437,14 @@ describe("native recruiting RPC", () => {
     const client = createRouterClient(createRouter({ prisma } as RouterDeps), {
       context: { actor },
     });
-    vi.mocked(db.getRecruitingWorkspace).mockResolvedValueOnce(null);
+    vi.mocked(rolesOperations.getRecruitingWorkspace).mockResolvedValueOnce(null);
     expect(await client.recruiting.getWorkspace({ threadId: "thread" })).toBeNull();
-    expect(db.getRecruitingWorkspace).toHaveBeenLastCalledWith(prisma, actor, {
+    expect(rolesOperations.getRecruitingWorkspace).toHaveBeenLastCalledWith(prisma, actor, {
       threadId: "thread",
     });
-    vi.mocked(db.bindRecruitingRole).mockResolvedValueOnce(null);
+    vi.mocked(rolesOperations.bindRecruitingRole).mockResolvedValueOnce(null);
     expect(await client.recruiting.bindRole({ threadId: "thread", roleId: null })).toBeNull();
-    expect(db.bindRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, {
+    expect(rolesOperations.bindRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, {
       threadId: "thread",
       roleId: null,
     });
@@ -3460,7 +3463,7 @@ describe("native recruiting RPC", () => {
         shortlisted: 0,
       },
     };
-    vi.mocked(db.listRecruitingCandidates).mockResolvedValueOnce(candidatePage);
+    vi.mocked(rolesOperations.listRecruitingCandidates).mockResolvedValueOnce(candidatePage);
     expect(
       await client.recruiting.listCandidates({
         roleId: "role",
@@ -3469,7 +3472,7 @@ describe("native recruiting RPC", () => {
         sourceEffectId: "native-read",
       }),
     ).toEqual({ ...candidatePage, people: expect.any(Object) });
-    expect(db.listRecruitingCandidates).toHaveBeenLastCalledWith(prisma, actor, {
+    expect(rolesOperations.listRecruitingCandidates).toHaveBeenLastCalledWith(prisma, actor, {
       roleId: "role",
       query: "Engineer",
       limit: 20,
@@ -3483,12 +3486,12 @@ describe("native recruiting RPC", () => {
       nextCursor: null,
       total: 0,
     };
-    vi.mocked(db.listRecruitingCandidateSources).mockResolvedValueOnce(sources);
+    vi.mocked(rolesOperations.listRecruitingCandidateSources).mockResolvedValueOnce(sources);
     expect(
       await client.recruiting.listCandidateSources({ roleId: "role", candidateKey: "candidate" }),
     ).toEqual(sources);
     const shortlist = { roleId: "role", candidateKey: "candidate", shortlisted: true, revision: 1 };
-    vi.mocked(db.setRecruitingCandidateShortlist).mockResolvedValueOnce(shortlist);
+    vi.mocked(rolesOperations.setRecruitingCandidateShortlist).mockResolvedValueOnce(shortlist);
     expect(
       await client.recruiting.setCandidateShortlist({
         threadId: "thread",
@@ -3498,7 +3501,7 @@ describe("native recruiting RPC", () => {
         shortlisted: true,
       }),
     ).toEqual(shortlist);
-    vi.mocked(db.listRecruitingResearch).mockResolvedValueOnce({ observations: [] });
+    vi.mocked(rolesOperations.listRecruitingResearch).mockResolvedValueOnce({ observations: [] });
     expect(await client.recruiting.listResearch({ roleId: "role" })).toEqual({ observations: [] });
   });
   it("passes the authenticated actor to both role writes", async () => {
@@ -3542,13 +3545,13 @@ describe("native recruiting RPC", () => {
       },
     };
     const input = { ...definition, sourceThreadId: "thread", expectedRevision: 0 as const };
-    vi.mocked(db.createRecruitingRole).mockResolvedValueOnce(saved);
+    vi.mocked(rolesOperations.createRecruitingRole).mockResolvedValueOnce(saved);
     await client.recruiting.createRole(input);
-    expect(db.createRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, input);
+    expect(rolesOperations.createRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, input);
     const revision = { ...definition, roleId: "role", expectedRevision: 1 };
-    vi.mocked(db.reviseRecruitingRole).mockResolvedValueOnce(saved);
+    vi.mocked(rolesOperations.reviseRecruitingRole).mockResolvedValueOnce(saved);
     await client.recruiting.reviseRole(revision);
-    expect(db.reviseRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, revision);
+    expect(rolesOperations.reviseRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, revision);
   });
   it("rejects unauthenticated reads and model-supplied identity before storage", async () => {
     const authenticated = createRouterClient(createRouter({ prisma } as RouterDeps), {
@@ -3557,12 +3560,12 @@ describe("native recruiting RPC", () => {
     const unauthenticated = createRouterClient(createRouter({ prisma } as RouterDeps), {
       context: {},
     });
-    const readsBefore = vi.mocked(db.getRecruitingWorkspace).mock.calls.length;
+    const readsBefore = vi.mocked(rolesOperations.getRecruitingWorkspace).mock.calls.length;
     await expect(
       unauthenticated.recruiting.getWorkspace({ threadId: "thread" }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-    expect(db.getRecruitingWorkspace).toHaveBeenCalledTimes(readsBefore);
-    const writesBefore = vi.mocked(db.createRecruitingRole).mock.calls.length;
+    expect(rolesOperations.getRecruitingWorkspace).toHaveBeenCalledTimes(readsBefore);
+    const writesBefore = vi.mocked(rolesOperations.createRecruitingRole).mock.calls.length;
     await expect(
       authenticated.recruiting.createRole({
         sourceThreadId: "thread",
@@ -3584,7 +3587,7 @@ describe("native recruiting RPC", () => {
         runId: "forged",
       } as never),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    expect(db.createRecruitingRole).toHaveBeenCalledTimes(writesBefore);
+    expect(rolesOperations.createRecruitingRole).toHaveBeenCalledTimes(writesBefore);
   });
 });
 
@@ -3605,14 +3608,14 @@ it("uses trusted RPC identity for closed human criterion edits", async () => {
       },
     ],
   };
-  vi.mocked(db.editRecruitingCriteria).mockRejectedValueOnce(
+  vi.mocked(rolesOperations.editRecruitingCriteria).mockRejectedValueOnce(
     new IsolationError("Private source details"),
   );
   await expect(client.recruiting.editCriteria(input)).rejects.toMatchObject({
     code: "NOT_FOUND",
     message: "Resource not found",
   });
-  expect(db.editRecruitingCriteria).toHaveBeenLastCalledWith(prisma, actor, input);
+  expect(rolesOperations.editRecruitingCriteria).toHaveBeenLastCalledWith(prisma, actor, input);
   const typedAtom = {
     atomId: "atom",
     employmentRule: {
@@ -3623,12 +3626,12 @@ it("uses trusted RPC identity for closed human criterion edits", async () => {
     },
   };
   const typedInput = { ...input, criteria: [{ ...input.criteria[0]!, atoms: [typedAtom] }] };
-  vi.mocked(db.editRecruitingCriteria).mockRejectedValueOnce(new RecruitingConflictError());
+  vi.mocked(rolesOperations.editRecruitingCriteria).mockRejectedValueOnce(new RecruitingConflictError());
   await expect(client.recruiting.editCriteria(typedInput)).rejects.toMatchObject({
     code: "CONFLICT",
   });
-  expect(db.editRecruitingCriteria).toHaveBeenLastCalledWith(prisma, actor, typedInput);
-  const writesBefore = vi.mocked(db.editRecruitingCriteria).mock.calls.length;
+  expect(rolesOperations.editRecruitingCriteria).toHaveBeenLastCalledWith(prisma, actor, typedInput);
+  const writesBefore = vi.mocked(rolesOperations.editRecruitingCriteria).mock.calls.length;
   for (const extra of [
     { actor: { userId: "foreign" } },
     { sourceRefs: [] },
@@ -3650,7 +3653,7 @@ it("uses trusted RPC identity for closed human criterion edits", async () => {
         criteria: [{ ...input.criteria[0], atoms: [atom] }],
       } as never),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-  expect(db.editRecruitingCriteria).toHaveBeenCalledTimes(writesBefore);
+  expect(rolesOperations.editRecruitingCriteria).toHaveBeenCalledTimes(writesBefore);
 });
 
 it("retains the existing safe mappings for criterion conflict and input failures", async () => {
@@ -3658,7 +3661,7 @@ it("retains the existing safe mappings for criterion conflict and input failures
     [new RecruitingConflictError(), "CONFLICT"],
     [Object.assign(new Error("Private input"), { name: "ZodError" }), "BAD_REQUEST"],
   ] as const) {
-    vi.mocked(db.editRecruitingCriteria).mockRejectedValueOnce(error);
+    vi.mocked(rolesOperations.editRecruitingCriteria).mockRejectedValueOnce(error);
     await expect(api.editRecruitingCriteria(prisma, actor, {})).rejects.toMatchObject({ code });
   }
 });
@@ -3735,7 +3738,7 @@ describe("retained candidate report API", () => {
       observedAt: "2026-10-17T00:00:00.000Z",
     };
     const page = { ...input, roleRevisionId: "revision", items: [occurrence], nextCursor: null, total: 1 };
-    vi.mocked(db.listRecruitingCandidateSources).mockResolvedValue(page);
+    vi.mocked(rolesOperations.listRecruitingCandidateSources).mockResolvedValue(page);
     const get = vi.fn(async () => bytes);
     const findFirst = vi.fn(async () => ({
       id: artifactRef.artifactId,
@@ -3758,8 +3761,8 @@ describe("retained candidate report API", () => {
     return { deps, get, findFirst, page, occurrence, bytes, snapshot };
   }
   beforeEach(() => {
-    vi.mocked(db.listRecruitingCandidateSources).mockReset();
-    vi.mocked(db.listRecruitingResearch).mockReset();
+    vi.mocked(rolesOperations.listRecruitingCandidateSources).mockReset();
+    vi.mocked(rolesOperations.listRecruitingResearch).mockReset();
   });
   it.each([false, true])(
     "projects only the exact person from a %s historical-task snapshot",
@@ -3789,8 +3792,8 @@ describe("retained candidate report API", () => {
         /Neighbor|private-|source_id|structuredContent|request/,
       );
       expect(f.get).toHaveBeenCalledOnce();
-      expect(db.listRecruitingResearch).not.toHaveBeenCalled();
-      expect(db.listRecruitingCandidateSources).toHaveBeenCalledWith(f.deps.prisma, actor, input);
+      expect(rolesOperations.listRecruitingResearch).not.toHaveBeenCalled();
+      expect(rolesOperations.listRecruitingCandidateSources).toHaveBeenCalledWith(f.deps.prisma, actor, input);
       expect(result.items[0]?.roleRevisionId).toBe("old-revision");
     },
   );
@@ -3837,7 +3840,7 @@ describe("retained candidate report API", () => {
           ...(latestSource ? { latestSource } : {}),
         }),
       );
-      vi.mocked(db.listRecruitingCandidates).mockResolvedValue({
+      vi.mocked(rolesOperations.listRecruitingCandidates).mockResolvedValue({
         sortAvailability: { rank: false, tier: false, score: false },
         roleId: "role",
         roleRevisionId: "revision",
@@ -3884,7 +3887,7 @@ describe("retained candidate report API", () => {
         expect(result.items[1]?.latestSource?.report).toBeUndefined();
         if (boundary === "artifact-access") expect(f.get).not.toHaveBeenCalled();
       }
-      expect(db.listRecruitingCandidates).toHaveBeenCalledWith(f.deps.prisma, actor, {
+      expect(rolesOperations.listRecruitingCandidates).toHaveBeenCalledWith(f.deps.prisma, actor, {
         roleId: "role",
         limit: 3,
       });
@@ -3902,7 +3905,7 @@ describe("retained candidate report API", () => {
     });
     const result = await api.listRecruitingCandidateSources(f.deps, actor, input);
     expect(result.items[0]?.report?.fields[0]?.value).toBe("Selected Person");
-    expect(db.listRecruitingResearch).not.toHaveBeenCalled();
+    expect(rolesOperations.listRecruitingResearch).not.toHaveBeenCalled();
   });
   it.each([false, true])(
     "parses a shared saved page once across its candidate rows (%s)",
@@ -4024,7 +4027,7 @@ describe("retained candidate report API", () => {
     f.page.items = [];
     expect(await api.listRecruitingCandidateSources(f.deps, actor, input)).toEqual(f.page);
     expect(f.get).not.toHaveBeenCalled();
-    expect(db.listRecruitingResearch).not.toHaveBeenCalled();
+    expect(rolesOperations.listRecruitingResearch).not.toHaveBeenCalled();
   });
   it.each([
     "foreign-actor",
@@ -4047,7 +4050,7 @@ describe("retained candidate report API", () => {
     });
     if (boundary === "foreign-actor") f.findFirst.mockResolvedValueOnce(null as never);
     if (boundary === "missing-occurrence")
-      vi.mocked(db.listRecruitingCandidateSources).mockRejectedValueOnce(new IsolationError());
+      vi.mocked(rolesOperations.listRecruitingCandidateSources).mockRejectedValueOnce(new IsolationError());
     if (boundary === "hash") f.occurrence.artifactRef.sha256 = "0".repeat(64);
     if (boundary === "bytes") f.get.mockResolvedValueOnce(Buffer.from("changed"));
     if (boundary === "row") f.occurrence.rowIndex = 99;
@@ -4112,7 +4115,7 @@ describe("live CRM browser reads", () => {
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
     };
     const reauthorize = vi.fn(async () => target);
-    vi.mocked(db.readSyncedRecruitingCrmRole).mockResolvedValue({
+    vi.mocked(crmOperations.readSyncedRecruitingCrmRole).mockResolvedValue({
       crmRoleId: roleId,
       clientId,
       clientLabel: "Actual client",
@@ -4120,8 +4123,8 @@ describe("live CRM browser reads", () => {
       summary: null,
       archived: false,
     });
-    vi.mocked(db.listSyncedRecruitingCrmRoleCampaigns).mockResolvedValue(null);
-    vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockResolvedValue(null);
+    vi.mocked(crmOperations.listSyncedRecruitingCrmRoleCampaigns).mockResolvedValue(null);
+    vi.mocked(crmOperations.listSyncedRecruitingCrmScopeRoles).mockResolvedValue(null);
     const deps = {
       prisma: mockPrisma as unknown as PrismaClient,
       connectors: { execute },
@@ -4142,16 +4145,16 @@ describe("live CRM browser reads", () => {
       clientLabel: "Actual client",
       roleLabel: "Actual role",
     };
-    vi.mocked(db.getRecruitingWorkspaceRoleId).mockResolvedValue("role");
-    vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockResolvedValue(binding);
-    vi.mocked(db.listRecruitingCandidates).mockResolvedValue({
+    vi.mocked(rolesOperations.getRecruitingWorkspaceRoleId).mockResolvedValue("role");
+    vi.mocked(rolesOperations.getRecruitingWorkspaceCrmTarget).mockResolvedValue(binding);
+    vi.mocked(rolesOperations.listRecruitingCandidates).mockResolvedValue({
       items: [{ candidateKey: "source", email: "observed@example.test" }],
       counts: { shortlisted: 0 },
       total: 1,
       nextCursor: null,
       crmTarget: { target: binding },
     } as never);
-    vi.mocked(db.listRecruitingRoleCandidateIdentities).mockResolvedValue([
+    vi.mocked(candidatesOperations.listRecruitingRoleCandidateIdentities).mockResolvedValue([
       { key: "source", crmCandidateIds: [candidateId] },
     ] as never);
     const listed = f.results.list_crm_candidates as {
@@ -4183,7 +4186,7 @@ describe("live CRM browser reads", () => {
       { threadId: target.threadId },
     );
     expect(page.crmStatus).toBe("ok");
-    expect(db.listRecruitingRoleCandidateIdentities).toHaveBeenCalledWith(
+    expect(candidatesOperations.listRecruitingRoleCandidateIdentities).toHaveBeenCalledWith(
       database,
       actor,
       "role",
@@ -4202,14 +4205,14 @@ describe("live CRM browser reads", () => {
   });
   it("reports no optional CRM sources when the product role has no CRM configured", async () => {
     const f = browserFixture();
-    vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockResolvedValue(null);
+    vi.mocked(rolesOperations.getRecruitingWorkspaceCrmTarget).mockResolvedValue(null);
     await expect(
       api.getRecruitingCrmData({ ...f.deps, firstPartyMcpUrl: undefined }, actor, target, {
         operation: "memberships",
       }),
     ).resolves.toMatchObject({ operation: "memberships", sources: [] });
     expect(f.reauthorize).toHaveBeenCalledTimes(1);
-    expect(db.getRecruitingWorkspaceCrmTarget).toHaveBeenLastCalledWith(f.deps.prisma, actor, {
+    expect(rolesOperations.getRecruitingWorkspaceCrmTarget).toHaveBeenLastCalledWith(f.deps.prisma, actor, {
       threadId: target.threadId,
     });
     expect(f.mockPrisma.mcpServer.findMany).not.toHaveBeenCalled();
@@ -4217,7 +4220,7 @@ describe("live CRM browser reads", () => {
   });
   it("does not hide a missing CRM endpoint for a bound role or an explicit source", async () => {
     const f = browserFixture();
-    vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockResolvedValue({
+    vi.mocked(rolesOperations.getRecruitingWorkspaceCrmTarget).mockResolvedValue({
       mcpServerId: "crm",
       serverRevision: 3,
       organizationId: org,
@@ -4231,7 +4234,7 @@ describe("live CRM browser reads", () => {
         operation: "memberships",
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockResolvedValue(null);
+    vi.mocked(rolesOperations.getRecruitingWorkspaceCrmTarget).mockResolvedValue(null);
     await expect(
       api.getRecruitingCrmData({ ...f.deps, firstPartyMcpUrl: undefined }, actor, target, {
         operation: "memberships",
@@ -4278,11 +4281,11 @@ describe("live CRM browser reads", () => {
       clientLabel: "Actual client",
       roleLabel: "Actual role",
     };
-    vi.mocked(db.getRecruitingWorkspace).mockResolvedValue({
+    vi.mocked(rolesOperations.getRecruitingWorkspace).mockResolvedValue({
       role: { id: "native-role" },
       crmTarget: { ...selected, bindingEffectId: null },
     } as never);
-    vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockResolvedValue(selected);
+    vi.mocked(rolesOperations.getRecruitingWorkspaceCrmTarget).mockResolvedValue(selected);
     const campaignId = "50000000-0000-4000-8000-000000000005";
     f.results.get_crm_role = {
       organization_id: org,
@@ -4426,7 +4429,7 @@ describe("live CRM browser reads", () => {
       legacyClientLabel: "Actual client",
       legacyRoleLabel: "Actual role",
     };
-    vi.mocked(db.listSyncedRecruitingCrmRoleContacts).mockResolvedValue([stored]);
+    vi.mocked(crmOperations.listSyncedRecruitingCrmRoleContacts).mockResolvedValue([stored]);
     const result = await api.getRecruitingCrmData(
       f.deps,
       actor,
@@ -4447,7 +4450,7 @@ describe("live CRM browser reads", () => {
       total: 1,
       nextOffset: null,
     });
-    expect(db.listSyncedRecruitingCrmRoleContacts).toHaveBeenLastCalledWith(
+    expect(crmOperations.listSyncedRecruitingCrmRoleContacts).toHaveBeenLastCalledWith(
       f.deps.prisma,
       actor,
       { mcpServerId: "crm", organizationId: org },
@@ -4470,18 +4473,18 @@ describe("live CRM browser reads", () => {
       serverRevision: 3,
       organizationId: org,
     };
-    vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockResolvedValueOnce(synced);
+    vi.mocked(crmOperations.listSyncedRecruitingCrmScopeRoles).mockResolvedValueOnce(synced);
     const page = await api.getRecruitingCrmData(f.deps, actor, target, input, { source: "projection" });
     expect(page).toMatchObject({ operation: "roles", items: synced });
     expect(f.execute.mock.calls.map(([call]) => call.route?.toolName)).toEqual(["list_crm_memberships"]);
     f.execute.mockClear();
-    vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockResolvedValueOnce(null);
+    vi.mocked(crmOperations.listSyncedRecruitingCrmScopeRoles).mockResolvedValueOnce(null);
     await api.getRecruitingCrmData(f.deps, actor, target, input, { source: "projection" });
     expect(f.execute.mock.calls.map(([call]) => call.route?.toolName)).toContain("list_crm_roles");
     f.execute.mockClear();
-    vi.mocked(db.listSyncedRecruitingCrmScopeRoles).mockClear();
+    vi.mocked(crmOperations.listSyncedRecruitingCrmScopeRoles).mockClear();
     await api.getRecruitingCrmData(f.deps, actor, target, input);
-    expect(db.listSyncedRecruitingCrmScopeRoles).not.toHaveBeenCalled();
+    expect(crmOperations.listSyncedRecruitingCrmScopeRoles).not.toHaveBeenCalled();
     expect(f.execute.mock.calls.map(([call]) => call.route?.toolName)).toContain("list_crm_roles");
   });
   it("pages a role's campaigns from the synced copy without reading the CRM role", async () => {
@@ -4489,7 +4492,7 @@ describe("live CRM browser reads", () => {
     const items = [
       { id: "campaign-a", name: "Outreach", status: 1, syncedAt: "2026-12-12T00:00:00.000Z" },
     ];
-    vi.mocked(db.listSyncedRecruitingCrmRoleCampaigns).mockResolvedValue({ items, nextOffset: 25 });
+    vi.mocked(crmOperations.listSyncedRecruitingCrmRoleCampaigns).mockResolvedValue({ items, nextOffset: 25 });
     const result = await api.getRecruitingCrmData(f.deps, actor, target, {
       operation: "roleCampaigns",
       serverId: "crm",
@@ -4498,7 +4501,7 @@ describe("live CRM browser reads", () => {
       crmRoleId: roleId,
     });
     expect(result).toMatchObject({ scope: "stored_role_campaigns", items, offset: 0, nextOffset: 25 });
-    expect(db.listSyncedRecruitingCrmRoleCampaigns).toHaveBeenLastCalledWith(
+    expect(crmOperations.listSyncedRecruitingCrmRoleCampaigns).toHaveBeenLastCalledWith(
       f.deps.prisma,
       actor,
       { mcpServerId: "crm", organizationId: org },
@@ -4517,7 +4520,7 @@ describe("live CRM browser reads", () => {
     "archived-role",
   ])("scopes calendar interview contacts by CRM role identity: %s", async (identity) => {
     const f = browserFixture();
-    vi.mocked(db.listSyncedRecruitingCrmRoleContacts).mockClear();
+    vi.mocked(crmOperations.listSyncedRecruitingCrmRoleContacts).mockClear();
     const directory = f.results.list_crm_roles as {
       client_id: string;
       roles: { role_spec_id: string; role_label: string }[];
@@ -4535,10 +4538,10 @@ describe("live CRM browser reads", () => {
       ).rejects.toMatchObject({ code: "CONFLICT" });
     } else if (identity.startsWith("unsynced-role"))
       // The synced copy is the role's identity for stored contacts; without it they don't count.
-      vi.mocked(db.readSyncedRecruitingCrmRole).mockResolvedValue(null);
+      vi.mocked(crmOperations.readSyncedRecruitingCrmRole).mockResolvedValue(null);
     else if (identity === "archived-role")
       // The CRM archived (merged) the bound role: it holds no one for this role, which is known.
-      vi.mocked(db.readSyncedRecruitingCrmRole).mockResolvedValue({
+      vi.mocked(crmOperations.readSyncedRecruitingCrmRole).mockResolvedValue({
         crmRoleId: roleId,
         clientId,
         clientLabel: "Actual client",
@@ -4558,7 +4561,7 @@ describe("live CRM browser reads", () => {
       location: null,
       url: null,
     };
-    vi.mocked(db.readRecruitingImportedCorrespondence).mockResolvedValue({
+    vi.mocked(rolesOperations.readRecruitingImportedCorrespondence).mockResolvedValue({
       checkedAt: savedInterview.start,
       events: [savedInterview],
       emails: [],
@@ -4574,12 +4577,12 @@ describe("live CRM browser reads", () => {
       clientLabel: "Actual client",
       roleLabel: "Actual role",
     };
-    vi.mocked(db.getRecruitingWorkspace).mockResolvedValue({
+    vi.mocked(rolesOperations.getRecruitingWorkspace).mockResolvedValue({
       role: { id: "product-role" },
       crmTarget: { bindingEffectId: null, target: bound },
     } as never);
-    vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockResolvedValue(bound);
-    vi.mocked(db.listSyncedRecruitingCrmRoleContacts).mockResolvedValue([
+    vi.mocked(rolesOperations.getRecruitingWorkspaceCrmTarget).mockResolvedValue(bound);
+    vi.mocked(crmOperations.listSyncedRecruitingCrmRoleContacts).mockResolvedValue([
       {
         candidateId,
         name: "Stored person",
@@ -4619,7 +4622,7 @@ describe("live CRM browser reads", () => {
       thread: { findFirst: vi.fn(async () => ({ id: "thread" })) },
     });
     const plans = vi
-      .spyOn(db, "listRecruitingSchedulingPlans")
+      .spyOn(interviewOperations, "listRecruitingSchedulingPlans")
       .mockResolvedValue({ plans: [], slots: [], partial: identity === "unsynced-role-partial-plans" });
     const execute = vi.fn(async function* (call: ConnectorCall, context: AdapterContext) {
       if (call.route?.resourceId !== calendar.id) {
@@ -4662,7 +4665,7 @@ describe("live CRM browser reads", () => {
             roleAssociation: "contact",
           }),
         ]);
-        expect(db.listSyncedRecruitingCrmRoleContacts).toHaveBeenCalledWith(
+        expect(crmOperations.listSyncedRecruitingCrmRoleContacts).toHaveBeenCalledWith(
           f.deps.prisma,
           actor,
           { mcpServerId: "crm", organizationId: org },
@@ -4671,7 +4674,7 @@ describe("live CRM browser reads", () => {
       } else if (identity === "archived-role") {
         expect(result.incompleteInterviewSources).toEqual([]);
         expect(result.events).toEqual([savedInterview]);
-        expect(db.listSyncedRecruitingCrmRoleContacts).not.toHaveBeenCalled();
+        expect(crmOperations.listSyncedRecruitingCrmRoleContacts).not.toHaveBeenCalled();
       } else {
         expect(result.partial).toBe(true);
         expect(result.incompleteInterviewSources).toEqual(
@@ -4680,7 +4683,7 @@ describe("live CRM browser reads", () => {
             : ["role_contacts"],
         );
         expect(result.events).toEqual([savedInterview]);
-        expect(db.listSyncedRecruitingCrmRoleContacts).not.toHaveBeenCalled();
+        expect(crmOperations.listSyncedRecruitingCrmRoleContacts).not.toHaveBeenCalled();
       }
       expect(
         execute.mock.calls.some(([call]) => call.route?.toolName === "list_crm_candidates"),
@@ -4689,7 +4692,7 @@ describe("live CRM browser reads", () => {
         execute.mock.calls.every(([call]) => !/create|send|ensure/.test(call.route!.toolName)),
       ).toBe(true);
     } finally {
-      vi.mocked(db.readRecruitingImportedCorrespondence).mockReset().mockResolvedValue(null);
+      vi.mocked(rolesOperations.readRecruitingImportedCorrespondence).mockReset().mockResolvedValue(null);
       plans.mockRestore();
     }
   });
@@ -4764,7 +4767,7 @@ describe("live CRM browser reads", () => {
 
   it("does not substitute live candidates when the projection has not been synced", async () => {
     const f = browserFixture();
-    vi.mocked(db.listSyncedRecruitingCrmRoleContacts).mockResolvedValue(null);
+    vi.mocked(crmOperations.listSyncedRecruitingCrmRoleContacts).mockResolvedValue(null);
     await expect(
       api.getRecruitingCrmData(
         f.deps,
@@ -4787,7 +4790,7 @@ describe("live CRM browser reads", () => {
 
   it("requires the candidate tool assignment before reading projected contacts", async () => {
     const f = browserFixture();
-    vi.mocked(db.listSyncedRecruitingCrmRoleContacts).mockClear();
+    vi.mocked(crmOperations.listSyncedRecruitingCrmRoleContacts).mockClear();
     f.assignment.allowedTools = f.assignment.allowedTools.filter(
       (tool) => tool !== "list_crm_candidates",
     );
@@ -4806,12 +4809,12 @@ describe("live CRM browser reads", () => {
         { source: "projection" },
       ),
     ).rejects.toBeDefined();
-    expect(db.listSyncedRecruitingCrmRoleContacts).not.toHaveBeenCalled();
+    expect(crmOperations.listSyncedRecruitingCrmRoleContacts).not.toHaveBeenCalled();
   });
 
   it("rechecks the connection revision after loading projected contacts", async () => {
     const f = browserFixture();
-    vi.mocked(db.listSyncedRecruitingCrmRoleContacts).mockImplementationOnce(async () => {
+    vi.mocked(crmOperations.listSyncedRecruitingCrmRoleContacts).mockImplementationOnce(async () => {
       f.server.revision++;
       return [];
     });
@@ -5092,7 +5095,7 @@ describe("live CRM browser reads", () => {
       authorizations: [{ server: mailServer, botId: "main", tool: "get_email" }],
       records: [record, { ...record, scope: { candidateId: roleId } }],
     };
-    vi.mocked(db.readRecruitingNativeCorrespondence).mockResolvedValue(evidence as never);
+    vi.mocked(rolesOperations.readRecruitingNativeCorrespondence).mockResolvedValue(evidence as never);
     try {
       const result = await api.getRecruitingCrmData(f.deps, actor, target, {
         operation: "mail",
@@ -5111,7 +5114,7 @@ describe("live CRM browser reads", () => {
           { status: "unknown", candidateId, email: null },
         ],
       });
-      expect(db.readRecruitingNativeCorrespondence).toHaveBeenCalledWith(f.deps.prisma, actor, {
+      expect(rolesOperations.readRecruitingNativeCorrespondence).toHaveBeenCalledWith(f.deps.prisma, actor, {
         threadId: target.threadId,
         roleId: undefined,
         target: {
@@ -5126,7 +5129,7 @@ describe("live CRM browser reads", () => {
         "list_crm_role_correspondence",
       ]);
       let afterCapture = false;
-      vi.mocked(db.readRecruitingNativeCorrespondence).mockImplementation(async () => {
+      vi.mocked(rolesOperations.readRecruitingNativeCorrespondence).mockImplementation(async () => {
         afterCapture = true;
         return evidence as never;
       });
@@ -5154,7 +5157,7 @@ describe("live CRM browser reads", () => {
         }),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
     } finally {
-      vi.mocked(db.readRecruitingNativeCorrespondence).mockReset().mockResolvedValue(null);
+      vi.mocked(rolesOperations.readRecruitingNativeCorrespondence).mockReset().mockResolvedValue(null);
     }
   });
   it.each(["mail", "candidateDetails"] as const)(
@@ -5602,8 +5605,8 @@ describe("live CRM browser reads", () => {
     roleMail(f);
     (f.results.list_crm_role_correspondence as { next_offset: number | null }).next_offset = null;
     const workspace = { role: { id: "local-role" } };
-    vi.mocked(db.getRecruitingWorkspace).mockResolvedValue(workspace as never);
-    vi.mocked(db.readRecruitingNativeCorrespondence).mockResolvedValue(null);
+    vi.mocked(rolesOperations.getRecruitingWorkspace).mockResolvedValue(workspace as never);
+    vi.mocked(rolesOperations.readRecruitingNativeCorrespondence).mockResolvedValue(null);
     const attached = {
       mcpServerId: "crm",
       serverRevision: 3,
@@ -5613,7 +5616,7 @@ describe("live CRM browser reads", () => {
       clientLabel: "Actual client",
       roleLabel: "Actual role",
     };
-    vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockReset().mockResolvedValue(attached);
+    vi.mocked(rolesOperations.getRecruitingWorkspaceCrmTarget).mockReset().mockResolvedValue(attached);
     const prisma = {
       ...f.mockPrisma,
       externalEffect: { findMany: vi.fn(async () => []) },
@@ -5686,7 +5689,7 @@ describe("live CRM browser reads", () => {
   });
   it("does not guess a CRM role for an unbound legacy workspace", async () => {
     const f = inboxBridgeFixture();
-    vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockResolvedValue(null);
+    vi.mocked(rolesOperations.getRecruitingWorkspaceCrmTarget).mockResolvedValue(null);
     expect((await f.read()).emails).toEqual([]);
     expect(f.execute).not.toHaveBeenCalled();
   });
@@ -5716,7 +5719,7 @@ describe("live CRM browser reads", () => {
   });
   it("does not mix history after attachment changes during the read", async () => {
     const f = inboxBridgeFixture();
-    vi.mocked(db.getRecruitingWorkspaceCrmTarget)
+    vi.mocked(rolesOperations.getRecruitingWorkspaceCrmTarget)
       .mockResolvedValueOnce(f.attached)
       .mockResolvedValue({ ...f.attached, crmRoleId: clientId });
     await expect(f.read()).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -5785,7 +5788,7 @@ describe("live CRM browser reads", () => {
   });
   it("fails closed when multiple attachments cannot resolve to one exact CRM target", async () => {
     const f = inboxBridgeFixture();
-    vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockRejectedValue(new IsolationError());
+    vi.mocked(rolesOperations.getRecruitingWorkspaceCrmTarget).mockRejectedValue(new IsolationError());
     await expect(f.read()).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(f.execute).not.toHaveBeenCalled();
   });
@@ -6685,7 +6688,7 @@ describe("role campaign read", () => {
     return { deps, calls, findUnique };
   }
   beforeEach(() =>
-    vi.mocked(db.getRecruitingWorkspace).mockResolvedValue({ role: { id: "role" } } as never),
+    vi.mocked(rolesOperations.getRecruitingWorkspace).mockResolvedValue({ role: { id: "role" } } as never),
   );
 
   it("reads the bound campaign and its leads only through read-only native tools", async () => {
@@ -6798,18 +6801,18 @@ describe("role campaign read", () => {
         leads: {},
       },
     });
-    vi.mocked(db.getRecruitingWorkspace).mockResolvedValue({
+    vi.mocked(rolesOperations.getRecruitingWorkspace).mockResolvedValue({
       role: { id: "role" },
       crmTarget: { bindingEffectId: null },
     } as never);
-    vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockClear();
+    vi.mocked(rolesOperations.getRecruitingWorkspaceCrmTarget).mockClear();
     const result = await api.getRecruitingRoleCampaign(f.deps, actor, target, {
       serverId: "instantly",
       campaignId: CAMPAIGN,
     });
     expect(result.campaign?.id).toBe(CAMPAIGN);
     expect(f.calls).toHaveLength(3);
-    expect(db.getRecruitingWorkspaceCrmTarget).not.toHaveBeenCalled();
+    expect(rolesOperations.getRecruitingWorkspaceCrmTarget).not.toHaveBeenCalled();
   });
 
   it.each(["failed", "malformed", "full-page", "last-page-cursor", "empty"])(
@@ -6902,7 +6905,7 @@ describe("role candidates (search results + CRM merged list)", () => {
       firstDiscoveredAt: null,
       lastDiscoveredAt: null,
       ...extra,
-    }) as unknown as db.RecruitingCandidate;
+    }) as unknown as RecruitingCandidate;
   const contact = (n: number, fields: Record<string, unknown>) => ({
     candidateId: uuid(n),
     name: `Contact ${n}`,
@@ -6935,7 +6938,7 @@ describe("role candidates (search results + CRM merged list)", () => {
   };
   // Search-result fake paging its list by an index cursor, like listCandidates' opaque cursor.
   const sources = (
-    sourced: db.RecruitingCandidate[],
+    sourced: RecruitingCandidate[],
     crm: ReturnType<typeof contact>[] | "unavailable" | "unbound",
   ): api.RoleCandidatesSources => ({
     async sourced(cursor, limit) {
@@ -7152,8 +7155,8 @@ describe("role candidates (search results + CRM merged list)", () => {
   });
 
   it("wires the existing listCandidates read and reports an unbound CRM without CRM calls", async () => {
-    vi.mocked(db.getRecruitingWorkspaceRoleId).mockResolvedValue("role");
-    vi.mocked(db.listRecruitingCandidates).mockResolvedValue({
+    vi.mocked(rolesOperations.getRecruitingWorkspaceRoleId).mockResolvedValue("role");
+    vi.mocked(rolesOperations.listRecruitingCandidates).mockResolvedValue({
       ...(await sources([person("a", null)], "unbound").sourced(undefined, 25)),
       sortAvailability: { rank: true, tier: false, score: true },
       roleId: "role",
@@ -7182,7 +7185,7 @@ describe("role candidates (search results + CRM merged list)", () => {
       target,
       { threadId: "thread", query: "a", shortlistedOnly: true },
     );
-    expect(db.listRecruitingCandidates).toHaveBeenCalledWith(candidateDb, actor, {
+    expect(rolesOperations.listRecruitingCandidates).toHaveBeenCalledWith(candidateDb, actor, {
       roleId: "role",
       limit: 25,
       sort: "ranking",

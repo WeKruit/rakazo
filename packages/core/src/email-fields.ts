@@ -53,3 +53,33 @@ export function emailMarkersToFields(text: string): string {
     text,
   );
 }
+
+export type EmailRecipient = EmailPersonFields & {
+  email: string;
+  emailType?: "work" | "personal";
+};
+
+/** "Ada Chen <ada@x.test>", the usual way to write a person with their address, or one value. */
+export function recipientParts(entry: string): { value: string; name?: string } {
+  const named = /^\s*"?([^"<>]*?)"?\s*<([^<>\s]+@[^<>\s]+)>\s*$/.exec(entry);
+  return named?.[1]
+    ? { value: named[2]!.toLowerCase(), name: named[1] }
+    : { value: (named?.[2] ?? entry).trim().toLowerCase() };
+}
+
+export const recipientName = (person: EmailPersonFields) =>
+  [person.first_name, person.last_name].filter((part) => typeof part === "string" && part.trim()).join(" ");
+
+/** Resolve a unique address or name, preserving the original person for the send card. */
+export function matchRecipient<T extends EmailRecipient>(people: T[], wanted: string) {
+  const value = recipientParts(wanted).value;
+  for (const pick of [
+    (person: T) => person.email.toLowerCase() === value,
+    (person: T) =>
+      recipientName(person).toLowerCase() === value || person.first_name?.toLowerCase() === value,
+  ]) {
+    const hits = people.filter(pick);
+    if (hits.length) return hits.length === 1 ? hits[0] : undefined;
+  }
+  return undefined;
+}

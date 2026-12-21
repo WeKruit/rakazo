@@ -145,11 +145,3 @@ export async function untypedAddressRefusal(
   const closest = near[0] && near[1]?.distance !== near[0].distance ? near[0] : undefined;
   return `Nothing was saved: ${address} is not an address anyone wrote in this conversation or a saved email of this role's candidates.${closest ? ` The closest saved address is ${closest.email}.` : ""}`;
 }
-
-/** "Ada Chen <ada@x.test>", the usual way to write a person with their address, or one value. */
-export function recipientParts(entry: string): { value: string; name?: string } {
-  const named = /^\s*"?([^"<>]*?)"?\s*<([^<>\s]+@[^<>\s]+)>\s*$/.exec(entry);
-  return named?.[1]
-    ? { value: named[2]!.toLowerCase(), name: named[1] }
-    : { value: (named?.[2] ?? entry).trim().toLowerCase() };
-}

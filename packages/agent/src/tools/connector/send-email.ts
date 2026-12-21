@@ -1,4 +1,4 @@
-import { matchRecipient, type Person } from "@rakazo/adapters/modules/instantly-native-writes";
+import { matchRecipient, type EmailRecipient } from "@rakazo/core";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { SendToolDefinition, ToolCall, ToolOutput } from "../../../tools/_kit/contract.js";
@@ -110,7 +110,7 @@ export function sendEmailDefinition(
         });
         if (!ready.length)
           return { settled: { sent: false, skippedMissingEmail: [...skipped], missingEmailNames: rest.missingEmailNames ?? [] } };
-        const adding = preview.wouldAdd as Person[];
+        const adding = preview.wouldAdd as EmailRecipient[];
         const explicit = Array.isArray(rest.recipients) ? rest.recipients : undefined;
         const selected = new Set(explicit
           ? explicit.map((entry) => matchRecipient(adding, entry))

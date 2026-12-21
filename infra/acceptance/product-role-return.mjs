@@ -217,7 +217,7 @@ const server = createServer(async (req, res) => {
   } else if (mode === "double") {
     const cardId = isRole ? "toolu_role_card" : "toolu_kruit_card";
     if (!isRole && !made)
-      block = call("toolu_new", "mcp__recruiting__new_role", { title: "Platform Product" });
+      block = call("toolu_new", "mcp__recruiting__new_role", { title: "Platform Product", client: null, peopleWanted: 10 });
     else if (!calls.some((c) => c.id === cardId))
       block = call(cardId, "mcp__recruiting__ask_user", {
         question: "Which schedule?",
@@ -258,7 +258,7 @@ const server = createServer(async (req, res) => {
   else if (isRole && (mode === "refuse" || (!returnFeedback && !resuming)))
     block = textBlock(decision);
   else if (!isRole && !made)
-    block = call("toolu_new", "mcp__recruiting__new_role", { title: "Platform Product" });
+    block = call("toolu_new", "mcp__recruiting__new_role", { title: "Platform Product", client: null, peopleWanted: 10 });
   else if (!isRole && returned) block = textBlock(answer);
   else if (isRole && !calls.some((c) => c.name === "mcp__recruiting__open_recruiting_chat"))
     block = call("toolu_warm_" + isRole, "mcp__recruiting__open_recruiting_chat", { address: to });

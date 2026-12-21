@@ -11,7 +11,7 @@ awk '
   section && /^```bash/ { code=1; next }
   code && /^```/ { exit }
   code { print }
-' "$root/../../docs/self-host-restricted-network.md" |
+' "$root/README.md" |
   sed -e "s/<trusted-postgres-digest>/$(printf '%064d' 1)/g" \
       -e "s/<trusted-busybox-digest>/$(printf '%064d' 2)/g" >"$scratch/start.sh"
 [[ -s "$scratch/start.sh" ]] || fail "missing documented startup"

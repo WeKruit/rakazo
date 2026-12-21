@@ -13,14 +13,13 @@ import {
   inlineHtml,
   label,
   liveSteps,
-  matchRecipient,
   missingFields,
   nameFrom,
   saveBinding,
   stagedPeople,
   variablesOf,
 } from "./instantly-native-writes.js";
-import { recipientParts } from "./named-address.js";
+import { matchRecipient, recipientParts } from "@rakazo/core";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 /**
