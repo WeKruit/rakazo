@@ -6,7 +6,7 @@ import {
 import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, recruitingBotKey, recruitingMailSourceRead } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db"
 import type { ThreadEvents } from "@rakazo/domain/conversations";
-import { candidateMailDispatchLock, projectRecruitingInboxInTransaction } from "@rakazo/domain/mail"
+import { lockCandidateMailDispatch, projectRecruitingInboxInTransaction } from "@rakazo/domain/mail"
 import { recruitingGlobalGroupId } from "@rakazo/domain/roles"
 import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import addressparser from "nodemailer/lib/addressparser";
@@ -169,7 +169,7 @@ export async function admitCandidateArrival(
   let sessionId: string | undefined;
   await prisma.$transaction(async (tx) => {
     // Serialize mailbox arrivals with dispatch.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(candidateMailDispatchLock(owner))}, 0))`;
+    await lockCandidateMailDispatch(tx, owner);
     const [role] = await matchingCandidateMailRoles(tx, actor, mail);
     if (!role) return;
     if (mail.snippet) throw Error("The provider has not returned the full candidate email");

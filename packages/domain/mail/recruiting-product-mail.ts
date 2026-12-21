@@ -2,6 +2,14 @@ import type { Actor } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { Prisma } from "@rakazo/db";
 
+type MailOwner = Pick<Actor, "userId" | "spaceId">;
+export const candidateMailDispatchLock = (scope: MailOwner) => ["candidate-mail", scope.spaceId, scope.userId];
+
+/** Take this before thread and run locks, in the same order as dispatch. */
+export async function lockCandidateMailDispatch(tx: Prisma.TransactionClient, owner: MailOwner) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(candidateMailDispatchLock(owner))}, 0))`;
+}
+
 /** The original effect owns its compact, rebuilt recipient evidence and its access policy. */
 export function nativeCampaignReceiptsSql(spaces: Prisma.Sql) {
   return Prisma.sql`SELECT e."runId",e."spaceId",e."campaignContactReceipt" FROM external_effects e

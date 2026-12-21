@@ -52,7 +52,8 @@ import {
 } from "@rakazo/db";
 import { blocksToAgentHistoryText } from "@rakazo/core";
 import { setApprovalRule } from "../approvals/approval-rules.js";
-import { authorizeRecruitingCandidateSelection, authorizeRecruitingFeedbackMessage, lockCandidateDecisionMail } from "../roles/recruiting.js";
+import { lockCandidateMailDispatch } from "../mail/recruiting-product-mail.js";
+import { authorizeRecruitingCandidateSelection, authorizeRecruitingFeedbackMessage } from "../roles/recruiting.js";
 import { IsolationError } from "@rakazo/db";
 import { submitConversationInput, wakeSessions } from "./session-inputs.js";
 import { withTransactionRetry } from "@rakazo/db";
@@ -464,7 +465,7 @@ export async function sendUserMessage(
   const commit = () =>
     prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       if (input.blocks.some(block => block.kind === "text" && isCandidateDecision(block.recruitingFeedback)))
-        await lockCandidateDecisionMail(tx, input);
+        await lockCandidateMailDispatch(tx, input);
       let modelPin = input.modelPin;
       if (input.routineEvent) {
         const routineEvent = input.routineEvent;

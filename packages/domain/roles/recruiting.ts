@@ -1,4 +1,4 @@
-import { candidateMailDispatchLock } from "../mail/candidate-mail-approval.js";
+import { lockCandidateMailDispatch } from "../mail/recruiting-product-mail.js";
 import { registerStageRoleContacts } from "./recruiting-stage-contacts.js";
 import { roleSearchClause, roleSearches, selectRoleSearch } from "../search/recruiting-role-searches.js";
 import { readRoleReport } from "./role-report.js";
@@ -2243,11 +2243,6 @@ async function lockNativeFeedbackEffect(
   return { authorized, run, effect };
 }
 
-// Take this before thread and run locks, in the same order as candidate dispatch.
-export async function lockCandidateDecisionMail(tx: Tx, actor: Pick<Actor, "spaceId" | "userId">) {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(candidateMailDispatchLock(actor))}, 0))`;
-}
-
 export type RoleRemovalReceipt = {
   effectId: string;
   sourceMessageId: string;
@@ -2303,7 +2298,7 @@ export async function executeNativeRecruitingCandidateDecision(
   const decision = input.operation;
   const remove = decision === "pass" && input.removeFromRole === true;
   return prisma.$transaction(async (tx) => {
-    await lockCandidateDecisionMail(tx, actor);
+    await lockCandidateMailDispatch(tx, actor);
     const { authorized, run, effect } = await lockNativeFeedbackEffect(tx, actor, trusted, input);
     if (effect.status === "completed") {
       const result = effect.result as {

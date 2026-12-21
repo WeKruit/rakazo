@@ -7,9 +7,9 @@ import type { Auth } from "@rakazo/auth";
 import type { ProductEvent } from "@rakazo/contracts";
 import { CALL_CLIENT_NONCE_PREFIX, promptTextForAttachments, resolveGroupTargetBotIds } from "@rakazo/core";
 import { createThreadMessageInTransaction, IsolationError } from "@rakazo/db";
-import { authorizeRecruitingCandidateSelection, authorizeRecruitingCrmRoleReference, authorizeRecruitingFeedbackMessage, lockCandidateDecisionMail } from "@rakazo/domain/roles";
+import { authorizeRecruitingCandidateSelection, authorizeRecruitingCrmRoleReference, authorizeRecruitingFeedbackMessage } from "@rakazo/domain/roles";
 import { appendEventInTransaction, changeCanvas, isCandidateDecision, lockOwnedGroup, queueUserMessageFlag, submitConversationInput, touchGroupUpdatedAt, votePoll } from "@rakazo/domain/conversations";
-import { CandidateMailReviewPending } from "@rakazo/domain/mail";
+import { CandidateMailReviewPending, lockCandidateMailDispatch } from "@rakazo/domain/mail";
 import { seesOperatorSpend } from "@rakazo/domain/billing";
 import { getLogger } from "@rakazo/logging";
 import { buildUserMessageBlocks, resolveGroupSendAttachments, resolveSendAttachments } from "../../artifacts.js";
@@ -348,7 +348,7 @@ export function conversations_threadsRoutes(host: any) {
           return { ok: true as const };
         }
         const committed = await deps.prisma.$transaction(async (tx) => {
-          if (isCandidateDecision(input.recruitingFeedback)) await lockCandidateDecisionMail(tx, context.actor);
+          if (isCandidateDecision(input.recruitingFeedback)) await lockCandidateMailDispatch(tx, context.actor);
           await lockOwnedGroup(tx, context.actor, target.groupId);
           if (input.recruitingContext?.materialReview)
             await authorizeResumeReview(

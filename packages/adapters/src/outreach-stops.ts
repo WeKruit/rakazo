@@ -1,7 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient, RoleCampaignBinding } from "@rakazo/db";
 import { findRoleCampaign, IsolationError, listRoleCampaigns, Prisma, roleCampaignKey, saveRoleCampaign } from "@rakazo/db"
-import { cancelStoppedMailApprovals, candidateMailDispatchLock } from "@rakazo/domain/mail"
+import { cancelStoppedMailApprovals, candidateMailDispatchLock, lockCandidateMailDispatch } from "@rakazo/domain/mail"
 import { isRoleCrmDecisionKey, readRoleCrmDecisionPeople } from "@rakazo/domain/candidates";
 import { z } from "zod";
 import { oneAtATime } from "./one-at-a-time.js";
@@ -32,7 +32,7 @@ export async function recordContactStop(
   roleId?: string,
 ) {
   return prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(candidateMailDispatchLock(context))}, 0))::text`;
+    await lockCandidateMailDispatch(tx, context);
     return saveLockedContactStop(tx, context, email, campaignId, roleId);
   });
 }

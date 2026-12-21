@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { ArchiveMailMaterial } from "@rakazo/contracts";
 import { ArchivedMailMaterialSchema, readArchiveSource } from "@rakazo/contracts";
 import { IsolationError } from "@rakazo/db"
-import { candidateMailDispatchLock } from "@rakazo/domain/mail"
+import { lockCandidateMailDispatch } from "@rakazo/domain/mail"
 import { roleMaterialCandidateIdentities } from "@rakazo/domain/candidates";
 import type { ToolCall } from "@rakazo/agent/tools/contract";
 import { effectKey } from "@rakazo/domain/approvals";
@@ -112,7 +112,7 @@ export async function archiveMailMaterial(
 
   const winner = await prisma.$transaction(async (tx) => {
     if (category === "sharing_permission")
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(candidateMailDispatchLock(actor))}, 0))`;
+      await lockCandidateMailDispatch(tx, actor);
     await lockMailDisposition(tx, inboxId);
     call.signal.throwIfAborted();
     const latest =

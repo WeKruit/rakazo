@@ -6,12 +6,6 @@ import { IsolationError, type Prisma } from "@rakazo/db";
 
 type Scope = { spaceId: string; userId: string; roleId: string | null };
 
-export const candidateMailDispatchLock = (scope: Pick<Scope, "userId" | "spaceId">) => [
-  "candidate-mail",
-  scope.spaceId,
-  scope.userId,
-];
-
 export class CandidateMailReviewPending extends Error {
   constructor() {
     super("A recipient has a new message awaiting review. This approval remains open.");
