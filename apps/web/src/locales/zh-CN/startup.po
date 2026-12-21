@@ -6174,9 +6174,13 @@ msgstr "何时使用"
 msgid "Won"
 msgstr "已成交"
 
-#: src/pages/recruiting/CandidateContactStop.tsx
-msgid "Won't be contacted again."
-msgstr "不会再联系此人。"
+#: src/features/recruiting/CandidateContactStop.tsx
+msgid "New email from this account is blocked."
+msgstr ""
+
+#: src/features/recruiting/CandidateContactStop.tsx
+msgid "We couldn't confirm that all queued emails were canceled."
+msgstr ""
 
 #: src/pages/recruiting/KruitWorkMenu.tsx
 msgid "Work"

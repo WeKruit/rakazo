@@ -26,6 +26,7 @@ it("stops a person's email for good from the page and takes it back", async () =
   });
   contact
     .mockResolvedValueOnce(state(false))
+    .mockResolvedValueOnce({ ...state(true), stopped: false })
     .mockResolvedValueOnce(state(true))
     .mockResolvedValueOnce(state(false));
   const host = document.createElement("div");
@@ -42,11 +43,16 @@ it("stops a person's email for good from the page and takes it back", async () =
     await act(async () => button!.click());
   };
   await press("Don't contact again");
-  expect(host.textContent).toContain("Won't be contacted again.");
+  expect(host.textContent).toContain("ada@x.test · New email from this account is blocked.");
+  expect(host.querySelector('[role="status"]')?.textContent).toContain("queued emails");
+  await press("Don't contact again");
+  expect(host.textContent).toContain("ada@x.test · New email from this account is blocked.");
+  expect(host.querySelector('[role="status"]')).toBeNull();
   await press("Allow contact again");
   expect(host.textContent).toContain("ada@x.test · Email contact allowed");
   expect(contact.mock.calls.map(([input]) => input.command.action)).toEqual([
     "read",
+    "stop",
     "stop",
     "allow_again",
   ]);
@@ -84,9 +90,10 @@ it("shows each address's permission when the selected person has both permitted 
   });
   expect([...host.querySelectorAll("li")].map(item => item.textContent)).toEqual([
     "ada@x.test · Email contact allowed",
-    "other@x.test · Won't be contacted again.",
+    "other@x.test · New email from this account is blocked.",
     "paused@x.test · Outreach stopped for this role.",
   ]);
   expect(host.querySelectorAll("button")).toHaveLength(2);
+  expect(host.querySelector('[role="status"]')).toBeNull();
   await act(async () => root.unmount());
 });

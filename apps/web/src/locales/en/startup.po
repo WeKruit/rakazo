@@ -6174,9 +6174,13 @@ msgstr "When to use"
 msgid "Won"
 msgstr "Won"
 
-#: src/pages/recruiting/CandidateContactStop.tsx
-msgid "Won't be contacted again."
-msgstr "Won't be contacted again."
+#: src/features/recruiting/CandidateContactStop.tsx
+msgid "New email from this account is blocked."
+msgstr "New email from this account is blocked."
+
+#: src/features/recruiting/CandidateContactStop.tsx
+msgid "We couldn't confirm that all queued emails were canceled."
+msgstr "We couldn't confirm that all queued emails were canceled."
 
 #: src/pages/recruiting/KruitWorkMenu.tsx
 msgid "Work"

@@ -44,7 +44,7 @@ export function CandidateContactStop(props: {
         {state.addresses.map(address => (
           <li className="break-all" key={address}>
             {address} · {state.stoppedAddresses.includes(address) ? (
-              <Trans>Won't be contacted again.</Trans>
+              <Trans>New email from this account is blocked.</Trans>
             ) : state.roleStoppedAddresses?.includes(address) ? (
               <Trans>Outreach stopped for this role.</Trans>
             ) : (
@@ -53,6 +53,11 @@ export function CandidateContactStop(props: {
           </li>
         ))}
       </ul>
+      {!state.stopped && state.stoppedAddresses.length === state.addresses.length ? (
+        <span role="status">
+          <Trans>We couldn't confirm that all queued emails were canceled.</Trans>
+        </span>
+      ) : null}
       {!state.stopped ? (
         <Button size="sm" variant="outline" disabled={pending} onClick={() => change("stop")}>
           <Trans>Don't contact again</Trans>

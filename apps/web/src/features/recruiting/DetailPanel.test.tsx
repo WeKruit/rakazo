@@ -361,7 +361,7 @@ it("stops and reallows outreach from the open contact without altering their rol
     await settle();
   };
   await click("Don't contact again");
-  expect(panel(view)?.textContent).toContain("Won't be contacted again.");
+  expect(panel(view)?.textContent).toContain("New email from this account is blocked.");
   await click("Allow contact again");
   await act(async () => button(panel(view)!, "Close")!.click());
   await settle();
