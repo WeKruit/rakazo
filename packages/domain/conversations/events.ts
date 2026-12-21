@@ -1939,6 +1939,7 @@ export const SIDEBAR_EVENT_TYPES: ReadonlySet<ProductEvent["type"]> = new Set<Pr
     "run.failed",
     "run.cancelled",
     "thread.message.created",
+    "thread.message.updated",
     "thread.message.deleted",
     "bot.spawned",
     "bot.updated",

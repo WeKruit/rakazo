@@ -2798,6 +2798,16 @@ describe("sidebar signal", () => {
     );
     expect(f.fanout.published).toHaveLength(4);
     expect(f.fanout.published[3]?.[0]).toBe("thread:thread-1");
+    // A held-open question can be answered after the run has already ended.
+    await appendEvent(f.prisma, {
+      ...started,
+      type: "thread.message.updated",
+      payload: { messageId: "question", role: "bot", blocks: [{ kind: "ask", status: "answered" }] },
+    }, f.fanout);
+    expect(f.fanout.published.at(-1)).toEqual([
+      "space:workspace-1:user:user-1",
+      JSON.stringify({ botId: "bot-1", type: "thread.message.updated" }),
+    ]);
   });
 
   it("wakes the owning user's follower and never another user's in the same space", async () => {
