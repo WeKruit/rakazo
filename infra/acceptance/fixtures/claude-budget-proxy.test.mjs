@@ -350,6 +350,24 @@ test("a Tab lease reserves a full context and rejects provider services before f
   assert.equal(gateway.ledger.denied, 1);
 });
 
+test("a bounded profile check is charged once even if the response is lost", async t => {
+  const gateway = await startTestModelBudget("unused", 0.012);
+  t.after(gateway.close);
+  let requests = 0;
+  const check = async () => {
+    requests++;
+    throw new Error("Response lost");
+  };
+  const url = "https://api.typesafe.ai/v1/systemone";
+  const init = { method: "POST" };
+  assert.equal((await gateway.profileCheck(check, url + "/other", init)).status, 403);
+  await assert.rejects(gateway.profileCheck(check, url, init), /Response lost/);
+  assert.equal((await gateway.profileCheck(check, url, init)).status, 402);
+  assert.equal(requests, 1);
+  assert.equal(gateway.ledger.estimatedUsd, 0.012);
+  assert.equal(gateway.ledger.profileChecks, 1);
+});
+
 test("a reply check consumes a permanent reservation from the same Tab budget", async () => {
   const gateway = await startTestModelBudget("unused", 0.012, false, undefined, "actor", { tab: true });
   const reserve = (key) => fetch(gateway.endpoint + "/lease-reply-check", {

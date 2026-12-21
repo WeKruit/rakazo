@@ -202,7 +202,7 @@ export async function startTestModelBudget(
     held = 0;
   const waiting = new Set();
   const ledger = {
-    ...(tab ? { replyChecks: 0 } : {}),
+    ...(tab ? { replyChecks: 0 } : { profileChecks: 0 }),
     requested: 0,
     denied: 0,
     responseModels: {},
@@ -233,6 +233,17 @@ export async function startTestModelBudget(
     });
   }
   const stop = new AbortController();
+  // https://docs.typesafe.ai/models — at most 263k tokens per check at $0.042/M.
+  // A lost response is still a billable request.
+  function chargeCheck(signal) {
+    const amount = 120_000;
+    if (signal?.aborted || stop.signal.aborted || settled + held + amount > limit) {
+      ledger.denied++;
+      return false;
+    }
+    settled += amount;
+    return true;
+  }
   const protocolFrames = [];
   const server = createServer(async (req, res) => {
     let phase = "read-request";
@@ -256,15 +267,10 @@ export async function startTestModelBudget(
         return;
       }
       if (tab && clientToken && req.method === "POST" && path === "/lease-reply-check") {
-        // https://docs.typesafe.ai/models — one Jev text check, < 263k input tokens
-        // even with long context. At $0.042/M, retain $0.012 including on lost replies.
-        const amount = 120_000;
-        if (signal.aborted || settled + held + amount > limit) {
-          ledger.denied++;
+        if (!chargeCheck(signal)) {
           res.writeHead(402).end();
           return;
         }
-        settled += amount;
         ledger.replyChecks++;
         res.writeHead(204).end();
         return;
@@ -455,6 +461,14 @@ export async function startTestModelBudget(
   return {
     endpoint: `http://127.0.0.1:${server.address().port}`,
     ledger,
+    async profileCheck(upstream, input, init) {
+      const request = new Request(input, init);
+      if (tab || request.method !== "POST" || request.url !== "https://api.typesafe.ai/v1/systemone")
+        return new Response(null, { status: 403 });
+      if (!chargeCheck(request.signal)) return new Response(null, { status: 402 });
+      ledger.profileChecks++;
+      return upstream(request, { redirect: "error" });
+    },
     messages: protocolFrames,
     close: () => {
       stop.abort();
@@ -492,6 +506,10 @@ if (import.meta.main) {
     const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
     if (process.env.RAKAZO_LAUNCH_TOTAL_TARGETS) {
+      if (url.hostname === "api.typesafe.ai")
+        return process.env.RAKAZO_LAUNCH_PROFILE_JUDGE === "1"
+          ? budget.profileCheck(providerFetch, input, init)
+          : new Response(null, { status: 403 });
       if (!authDb && costLimit !== undefined && Number.isSafeInteger(Number(costLimit)) &&
           Number(costLimit) >= 1 && process.env.RAKAZO_LAUNCH_QUICK_PEOPLE === "1" &&
           url.href === "https://api.exa.ai/search" && method === "POST") {

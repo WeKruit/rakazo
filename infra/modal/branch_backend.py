@@ -70,19 +70,30 @@ PLAYS = ",".join([
 ])
 
 
+def search_access(settings, enabled, runtime):
+    if not enabled:
+        return (), []
+    if "RAKAZO_LAUNCH_TOTAL_TARGETS" not in settings:
+        return SEARCH_ENV, SEARCH_HOSTS + language_hosts(settings)
+    # Only the Claude budget proxy accounts for the optional per-profile evaluator.
+    hosts = ["mcp.exa.ai", "api.exa.ai"]
+    if runtime == "claude" and settings.get("RAKAZO_LAUNCH_PROFILE_JUDGE") == "1":
+        return SEARCH_ENV, hosts + ["api.typesafe.ai"]
+    return ("EXA_API_KEY",), hosts
+
+
 def inside():
     """In the sandbox: start the harness with the model setting and the caller's RAKAZO_* only."""
     search = os.environ.get("BRANCH_SEARCH") == "1"
-    bounded = search and "RAKAZO_LAUNCH_TOTAL_TARGETS" in os.environ
     runtime = os.environ["BRANCH_AGENT_RUNTIME"]
+    search_env, search_hosts = search_access(os.environ, search, runtime)
     keep = {"PATH", "HOME", "LANG", "NODE_VERSION", "SIGNUP_ALLOWLIST", "FAULT_INJECTION", *MODEL_ENV,
-            *(("ANTHROPIC_API_KEY",) if runtime == "claude" else ()),
-            *(("EXA_API_KEY",) if bounded else SEARCH_ENV if search else ())}
+            *(("ANTHROPIC_API_KEY",) if runtime == "claude" else ()), *search_env}
     env = {k: v for k, v in os.environ.items() if k in keep or k.startswith("RAKAZO_")}
     env.update(INTEGRATION_DATABASE_URL=DATABASE_URL, API_PORT=str(PORT), HARNESS_HOST="0.0.0.0",
                WEB_PORT=str(WEB_PORT))
     if search:
-        env["HARNESS_LIVE_HOSTS"] = ",".join(["mcp.exa.ai", "api.exa.ai"] if bounded else SEARCH_HOSTS + language_hosts(os.environ))
+        env["HARNESS_LIVE_HOSTS"] = ",".join(search_hosts)
     os.chdir("/app")
     if os.environ.get("BRANCH_WEB") == "1":
         # The caller writes the web tunnel's URL once the Sandbox is up; sign-in checks that origin.
@@ -426,6 +437,7 @@ def main(argv):
     runtime = own[own.index("--runtime") + 1] if "--runtime" in own else "pi"
     if runtime not in ("claude", "pi"):
         sys.exit("--runtime requires claude or pi")
+    search_env, search_hosts = search_access(extra, search, runtime)
     # --exa-record/--exa-replay <file>: one play's paid search answers are recorded to, or replayed
     # from, a cassette (infra/acceptance/fixtures/exa-cassette.mjs). Calls are matched by kind and
     # order within the play, so a cassette holds exactly one play.
@@ -454,12 +466,12 @@ def main(argv):
         app=app, image=image(web),
         secrets=[modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT),
                  *([modal.Secret.from_dict({"ANTHROPIC_API_KEY": claude_key})] if claude_key else []),
-                 *([modal.Secret.from_name(JUDGE_SECRET, environment_name=ENVIRONMENT)] if search and not qualified_search else []),
+                 *([modal.Secret.from_name(JUDGE_SECRET, environment_name=ENVIRONMENT)] if "TYPESAFE_API_KEY" in search_env else []),
                  modal.Secret.from_dict({**extra, "SIGNUP_ALLOWLIST": "@example.com",
                                          "BRANCH_AGENT_RUNTIME": runtime,
                                          "BRANCH_SEARCH": "1" if search else "0", "BRANCH_WEB": "1" if web else "0"})],
         outbound_domain_allowlist=MODEL_HOSTS + (["api.anthropic.com"] if runtime == "claude" else [])
-        + (["mcp.exa.ai", "api.exa.ai"] if qualified_search else SEARCH_HOSTS + language_hosts(extra) if search else []),
+        + search_hosts,
         encrypted_ports=[PORT, *([WEB_PORT] if web else [])],
         timeout=minutes * 60, cpu=2.0, memory=4096,
     )
@@ -481,12 +493,17 @@ def main(argv):
         report_dir.mkdir(parents=True, exist_ok=True)
         log_path = report_dir / "rakazo-branch-backend.log"
         log = open(log_path, "w")
+        needs_judge = extra.get("RAKAZO_LAUNCH_PROFILE_JUDGE") == "1"
         for line in sandbox.stdout:
             log.write(line)
+            if line.strip() == "judge saved":
+                needs_judge = False
             if "SERVING" in line:
                 break
         else:
             sys.exit(f"the branch backend stopped before serving; see {log_path}\n{sandbox.stderr.read()[-2000:]}")
+        if needs_judge:
+            sys.exit("The requested profile evaluator did not verify. No search was started.")
         # Keep the backend's own log for the rest of the run, to see why a play failed.
         def keep_log():
             try:
