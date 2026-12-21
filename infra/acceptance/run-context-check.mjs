@@ -36,7 +36,7 @@ export function requiredItems(session, personRun) {
 export function stageRunContext(groupIds, since, { url = process.env.RAKAZO_URL ?? "", sandbox = process.env.RAKAZO_SIM_REVIEW_SANDBOX, exec = spawnSync } = {}) {
   if (!groupIds.length) return { notRun: "no chats" };
   const markers = CHECKED.map((item) => item.marker);
-  const sql = `select e.timestamp::bigint at, t."activeRecruitingRoleId" is not null as role, s.id sid,
+  const sql = `select e.timestamp::bigint at, e.seq, e.body->>'timestamp' "sdkAt", t."activeRecruitingRoleId" is not null as role, s.id sid,
       case when t."activeRecruitingRoleId" is null and e.body->>'type' = 'user' and e.body#>>'{origin,kind}' = 'peer'
         then (
           select json_build_object('title', role.title, 'savedAt', floor(extract(epoch from f."updatedAt") * 1000))
@@ -57,6 +57,27 @@ export function stageRunContext(groupIds, since, { url = process.env.RAKAZO_URL 
             and extract(epoch from f."updatedAt") * 1000 <= e.timestamp
           order by f."updatedAt" desc limit 1
         ) end as "savedRole",
+      case when t."activeRecruitingRoleId" is null and e.body->>'type' = 'assistant'
+        then (
+          -- The one public reply bound to the peer input this generation answered, with the same text.
+          select floor(extract(epoch from bound."createdAt") * 1000) from (
+            select m."createdAt", m.blocks, count(*) over () n
+            from session_entries u
+            join session_inputs i on i."sessionId" = s.id and i.kind = 'followUp' and i.payload->>'internal' = 'true'
+              and i.payload#>>'{nativePeer,id}' = u.body#>>'{origin,msg_id}'
+              and i.payload#>>'{nativePeer,promptId}' = u.body->>'promptId'
+            join messages m on m."threadId" = t.id and m.role = 'bot'
+              and m."runId" = i."operationId" and m."piEntryId" = i."piEntryId"
+            where u."sessionId" = s.id and u.body#>>'{origin,kind}' = 'peer' and u.seq = (
+              select max(p.seq) from session_entries p where p."sessionId" = s.id and p.seq < e.seq
+                and p.body->>'type' = 'user' and not (p.body#>'{message,content}' @> '[{"type":"tool_result"}]'::jsonb))
+          ) bound
+          where bound.n = 1 and
+            (select jsonb_agg(b->>'text' order by n) from jsonb_array_elements(bound.blocks) with ordinality v(b,n)
+              where b->>'kind' = 'text' and b->>'text' <> '') =
+            (select jsonb_agg(c->>'text' order by n) from jsonb_array_elements(e.body#>'{message,content}') with ordinality v(c,n)
+              where c->>'type' = 'text' and c->>'text' <> '')
+        ) end as "publishedAt",
       (e.body::text like '%"subtype": "compact_boundary"%' or e.body::text like '%"subtype":"compact_boundary"%') compact,
       (e.body->>'type') = 'assistant' assistant,
       (e.body->>'type') in ('user', 'attachment') and position('<run_facts>' in e.body::text) > 0 facts,
@@ -95,14 +116,23 @@ export function stageRunContext(groupIds, since, { url = process.env.RAKAZO_URL 
 export function checkEntries(rows) {
   const result = { runs: 0, compactions: 0, missing: [], afterCompaction: [] };
   const roleUpdates = [];
+  const replies = new Map();
   let pending;
   let session;
   for (const row of rows) {
+    // SDK order, not storage time: a batch is stored after later entries were already generated.
     if (row.savedRole) roleUpdates.push({
+      sid: row.sid,
       role: row.savedRole.title,
       savedAt: new Date(row.savedRole.savedAt).toISOString(),
-      receivedAt: new Date(Number(row.at)).toISOString(),
+      seq: Number(row.seq),
+      receivedAt: row.sdkAt ? new Date(row.sdkAt).toISOString() : null,
     });
+    if (row.publishedAt != null && row.sdkAt) replies.set(row.sid, [...(replies.get(row.sid) ?? []), {
+      seq: Number(row.seq),
+      generatedAt: new Date(row.sdkAt).toISOString(),
+      publishedAt: new Date(Number(row.publishedAt)).toISOString(),
+    }]);
     if (row.sid !== session) {
       if (pending) result.afterCompaction.push({ at: pending });
       pending = undefined;
@@ -126,7 +156,10 @@ export function checkEntries(rows) {
       pending = undefined;
     }
   }
-  return roleUpdates.length ? { ...result, roleUpdates } : result;
+  // Replies are shown only for a session that already holds a verified receipt.
+  return roleUpdates.length
+    ? { ...result, roleUpdates: roleUpdates.map(({ sid, ...update }) => ({ ...update, replies: replies.get(sid) ?? [] })) }
+    : result;
 }
 
 function pgString(value) {

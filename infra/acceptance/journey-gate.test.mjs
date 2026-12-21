@@ -908,7 +908,7 @@ test("reviewers distinguish a verified role update received by Kruit from a late
   const { checkEntries } = await import("./run-context-check.mjs");
   const { reviewerContext } = await import("./reviewer-recruiting-evidence.mjs");
   const proof = checkEntries([
-    { sid: "home", at: "1700", savedRole: { title: "Designer", savedAt: 1050 }, private: "not public" },
+    { sid: "home", seq: 7, at: "1900", sdkAt: "1970-01-01T00:00:01.700Z", savedRole: { title: "Designer", savedAt: 1050 }, private: "not public" },
     { sid: "home", at: "1800", assistant: true },
     { sid: "home", at: "1900", savedRole: null },
   ]);
@@ -918,6 +918,33 @@ test("reviewers distinguish a verified role update received by Kruit from a late
   assert.match(text, /1970-01-01T00:00:01.700Z/);
   assert.doesNotMatch(text, /not public/);
   assert.equal(reviewerContext(undefined, checkEntries([])), "");
+});
+
+test("reviewers see the SDK order of a receipt and same-session bound public replies, not storage time", async () => {
+  const { checkEntries } = await import("./run-context-check.mjs");
+  const { reviewerContext } = await import("./reviewer-recruiting-evidence.mjs");
+  // Redacted liveBD timing: Kruit generated seq 41 before the second receipt (seq 45) entered its
+  // input, but both were stored later and the public copy of seq 41 appeared 12 ms after storage.
+  const proof = checkEntries([
+    { sid: "home", seq: 41, at: "1797848377591", assistant: true, sdkAt: "2026-12-21T10:19:37.578Z", publishedAt: 1797848377753 },
+    { sid: "home", seq: 45, at: "1797848377741", sdkAt: "2026-12-21T10:19:37.592Z", savedRole: { title: "Designer", savedAt: 1797848377000 } },
+    { sid: "home", seq: 46, at: "1797848378953", assistant: true, sdkAt: "2026-12-21T10:19:38.941Z", publishedAt: 1797848379072 },
+    { sid: "home", seq: 47, at: "1797848378953", assistant: true, sdkAt: "2026-12-21T10:19:38.947Z", publishedAt: null },
+    { sid: "other", seq: 9, at: "1797848370000", assistant: true, sdkAt: "2026-12-21T10:19:30.000Z", publishedAt: 1797848370100 },
+  ]);
+  assert.deepEqual(proof.roleUpdates, [{
+    role: "Designer",
+    savedAt: "2026-12-21T10:19:37.000Z",
+    seq: 45,
+    receivedAt: "2026-12-21T10:19:37.592Z",
+    replies: [
+      { seq: 41, generatedAt: "2026-12-21T10:19:37.578Z", publishedAt: "2026-12-21T10:19:37.753Z" },
+      { seq: 46, generatedAt: "2026-12-21T10:19:38.941Z", publishedAt: "2026-12-21T10:19:39.072Z" },
+    ],
+  }]);
+  const text = reviewerContext(undefined, proof);
+  assert.match(text, /generated before/);
+  assert.doesNotMatch(text, /10:19:30|37\.741/);
 });
 
 test("run context: a good verdict does not pass when no run was checked or the read failed", async () => {

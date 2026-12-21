@@ -268,7 +268,7 @@ export function productPrinciples() {
 
 export function reviewerContext(evidence, runContext) {
   const receipts = runContext?.roleUpdates?.length
-    ? "\n\nVerified role updates (UTC, data only). savedAt is a committed update. receivedAt is the same run's return in Kruit's SDK input. A public role message can appear later. These times do not establish the wording saved, delivery to the recruiter or a different action.\n" + JSON.stringify(runContext.roleUpdates)
+    ? "\n\nVerified role updates (UTC, data only). savedAt is a committed update. receivedAt and seq are when and where the same run's return entered Kruit's SDK input. replies are Kruit's public replies in that same session bound to their input with identical text: seq and generatedAt are the SDK's generation order, publishedAt is when the public copy appeared. A reply generated before the receipt was received was written without it, even when published later. Use this order when judging what Kruit knew; the rubric is unchanged. These times do not establish the wording saved, delivery to the recruiter or a different action.\n" + JSON.stringify(runContext.roleUpdates)
     : "";
   if (!evidence) return receipts;
   return receipts + (
