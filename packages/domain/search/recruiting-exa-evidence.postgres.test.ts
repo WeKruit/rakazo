@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSendConfirmation } from "@rakazo/agent/tools/confirmation";
 import { connectorDefinitions } from "@rakazo/agent/tools/connector/catalog";
 import { createEffectLedger, effectKey } from "@rakazo/domain/approvals";
+import { submitConversationWakeOnce } from "@rakazo/domain/conversations";
 import { feedbackTool } from "@rakazo/agent/tools/recruiting/feedback";
 import {
   peopleSearchReturned,
@@ -345,6 +346,43 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       hardCriteria: [finding("experience", "At least seven years", "confirmed"), finding("team", "Led ten nurses", "confirmed")],
     });
     expect(await recruiting.shownPeopleNeedingRecheck(prisma, roleId)).toEqual([]);
+  });
+
+  it("ends a saved-profile recheck once its notice is delivered, even without an end save", async () => {
+    const f = await roleRunFixture();
+    const roleId = f.role.role.id;
+    const ref = source(f.message.id);
+    const hard = (id: string, statement: string) => ({
+      id, priority: "hard" as const, verificationMethod: "profile" as const,
+      expression: { kind: "atom" as const, id, statement }, sourceRefs: [ref], definitionQuestions: [],
+    });
+    const key = `linkedin:/in/unanswered-${suffix}`;
+    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: key } });
+    await recruiting.saveExaAssessment(prisma, roleId, key, 1, {
+      creationKey: `first-${suffix}`, runId: "agent_run_first", sourceEffectId: "effect-first",
+      createdAt: new Date().toISOString(), requestId: f.message.id, sourceUrls: ["https://example.test/profile"],
+      hardCriteria: [{ id: "experience", statement: "At least seven years", status: "confirmed", evidence: "Seven years",
+        sourceUrls: ["https://example.test/profile"] }],
+    });
+    await recruiting.reviseRecruitingRole(prisma, actor, {
+      roleId, expectedRevision: 1, title: f.role.role.title, sourceRefs: [ref], preferences: [], definitionQuestions: [],
+      criteria: [hard("experience", "At least seven years"), hard("team", "Led ten nurses")],
+    });
+    const scope = { ...actor, roleId };
+    const { revision } = await recruiting.roleSearchRequirementsSnapshot(prisma, scope);
+    expect(await recruiting.shownPeopleRecheck(prisma, scope)).toEqual({ notStarted: [key], running: [], finishedWithoutResult: [] });
+    await prisma.run.update({ where: { id: f.run.id }, data: { status: "completed" } });
+    const creationKey = `rejudge:${roleId}:${revision}:${suffix}`;
+    await prisma.externalEffect.create({ data: {
+      spaceId, runId: f.run.id, kind: "mcp", idempotencyKey: `${creationKey}:grades:0`, request: {}, status: "completed",
+      result: { recruitingQuickSearch: { binding: { roleId, requirementsRevision: revision, candidateKeys: [key], creationKey },
+        assessments: {}, grades: {} } },
+    }});
+    expect(await recruiting.shownPeopleRecheck(prisma, scope)).toEqual({ notStarted: [], running: [key], finishedWithoutResult: [] });
+    await prisma.$transaction((tx) => submitConversationWakeOnce(tx, {
+      spaceId, userId: actor.userId, threadId: f.thread.id, botId,
+    }, { kind: "followUp", trigger: "recruiting_research", payload: { text: "finished", internal: true, wakeKey: `recruiting-rejudge:${creationKey}` } }));
+    expect(await recruiting.shownPeopleRecheck(prisma, scope)).toEqual({ notStarted: [], running: [], finishedWithoutResult: [key] });
   });
 
   it("carries an explicit chat correction through its saved role brief into the next provider POST", async () => {

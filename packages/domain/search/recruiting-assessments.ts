@@ -758,13 +758,16 @@ export async function shownPeopleRecheck(
     -- A re-check runs until its provider run ends, not only while it is being dispatched (stage
     -- PM14 12-14: five people read as "re-checked without a result" 20 s before it answered).
     -- A saved-profile re-check names its people in each grade save and runs until its end save
-    -- (saveJudgedPeople); a stopped run's re-check has ended.
+    -- (saveJudgedPeople). A stop or the same check's completion notice also proves it ended.
     SELECT k.key, bool_or(e.status='executing' OR EXISTS (SELECT 1 FROM external_effects w
       WHERE w."runId"=e."runId" AND w.kind='work_estimate' AND w.status='running'
         AND w."idempotencyKey"=concat('work_estimate:', bound.b->>'runId'))
       OR (e.result->'recruitingQuickSearch' IS NOT NULL AND r.status<>'cancelled'
         AND NOT EXISTS (SELECT 1 FROM external_effects t
-          WHERE t."idempotencyKey"=concat(bound.b->>'creationKey', ':grades:end')))) AS running
+          WHERE t."idempotencyKey"=concat(bound.b->>'creationKey', ':grades:end'))
+        AND NOT EXISTS (SELECT 1 FROM conversation_sessions s JOIN session_inputs i ON i."sessionId"=s.id
+          WHERE s."threadId"=r."threadId" AND s."botId"=r."botId"
+            AND i.payload->>'wakeKey'=concat('recruiting-rejudge:', bound.b->>'creationKey')))) AS running
     FROM external_effects e
     JOIN runs r ON r.id=e."runId" AND r."userId"=${scope.userId}
     CROSS JOIN LATERAL (SELECT COALESCE(e.result->'recruitingSearchBinding',
