@@ -5103,6 +5103,36 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(JSON.stringify(create?.body)).toContain("America/Detroit");
   });
 
+  it.each(["ready", "pending", "reassigned"])("only checks and uses the approved test mailbox when it is %s", async (state) => {
+    const f = fixture();
+    const from = "team@example.test";
+    const test = { from, emails: [{ step: 1, subject: "[Test] Hi", html: "<p>Hello</p>" }] };
+    f.senders.seed({ email: from, spaceId: "w1", userId: state === "reassigned" ? "u2" : "u1", mcpServerId: SERVER.id });
+    f.state.setupPending = state === "pending";
+    f.state.accounts.unshift("other@example.test");
+    Object.assign(f.prisma.sendingMailboxAssignment, {
+      findMany: async () => [{ email: "other@example.test", displayName: "Other" }],
+    });
+    vi.stubEnv("INSTANTLY_API_KEY", f.state.key);
+    try {
+      const result = await f.run("send_test_email", { to: ["me@example.test"], test });
+      const read = { method: "GET", path: "/api/v2/accounts/team%40example.test" };
+      if (state === "ready") {
+        expect(f.state.requests).toEqual([
+          read,
+          { method: "POST", path: "/api/v2/emails/test", body: expect.objectContaining({ eaccount: from }) },
+        ]);
+        expect(f.result(result)).toMatchObject({ from, sent: [{ step: 1 }] });
+      } else {
+        expect(f.state.requests).toEqual(state === "pending" ? [read] : []);
+        expect(result).toMatchObject([{ type: "error" }]);
+      }
+      expect(f.senders.rows).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([0, 2])("sends a confirmed test from the role's mailbox without changing campaign status %i", async (status) => {
     const f = fixture();
     await f.run("ensure_role_campaign", { role_id: "role-1" });
