@@ -30,7 +30,7 @@ import { reserveSessionSeqs, type QuestionResolution } from "@rakazo/domain/conv
 import { formatAgentSkillsListing, skillAtLocation, skillNameAtLocation, skillsForAgent } from "@rakazo/adapters/modules/agent-skills";
 import { pausedApprovalEffectId } from "@rakazo/adapters/modules/approval-effect";
 import { parseConnectorToolArgs } from "@rakazo/adapters/modules/lazy-tool-catalog";
-import type { openClaudePeer } from "./claude-peers.js";
+import { RoleMaterialConflict, type openClaudePeer } from "./claude-peers.js";
 import type { ApprovedCallOutcome } from "./session-host.js";
 import type { NativeRecruitingConfig } from "./session-load.js";
 import { senderNames } from "../tools/card-sender-names.js";
@@ -493,13 +493,17 @@ export function createClaudeToolServer(
           const role = await peer.openRole(title, request, run.showRole, client, search);
           if (!prepared.needsAssignment(role)) return role;
           const assignment = { ...request, materialRef: role.materialRef };
-          const delivered = await peer.deliverOpening(role, assignment, run.signal).catch((error: unknown) => {
+          let delivery;
+          try {
+            delivery = await peer.deliverOpening(role, assignment, run.signal);
+          } catch (error) {
+            if (error instanceof RoleMaterialConflict)
+              return { ...role, assignmentDispatched: false, reason: error.message };
             getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) });
-            return undefined;
-          });
-          bindSource?.(run.id, role.address, assignment, true, delivered);
-          if (!delivered) void peer.prepareSend(role.address, run.signal).catch(() => undefined);
-          return { ...role, assignmentDispatched: Boolean(delivered) };
+          }
+          bindSource?.(run.id, role.address, assignment, true, delivery?.inputId);
+          if (!delivery) void peer.prepareSend(role.address, run.signal).catch(() => undefined);
+          return { ...role, assignmentDispatched: Boolean(delivery), ...(delivery?.submitted === false && { alreadyDelivered: true }) };
         }),
       });
       return decision("allow");
@@ -724,7 +728,7 @@ export function createClaudeToolServer(
           }) }],
         };
       }
-      let delivered: string | undefined;
+      let delivery;
       let forwarded: RoleSource | undefined;
       if (peer.title === "kruit") {
         const chosen = recruiterMessageId !== undefined || priorMaterialMessageIds !== undefined;
@@ -738,25 +742,28 @@ export function createClaudeToolServer(
           // forwards answered 10.6–13.5 s after the message).
           try {
             const body = await peer.sourceFor(to, "Kruit forwarded the recruiter's message below to this role.", forwarded);
-            delivered = (await peer.deliverRecruiterMessage(to, body, forwarded, item.run.signal))?.inputId;
+            delivery = await peer.deliverRecruiterMessage(to, body, forwarded, item.run.signal);
           } catch (error) {
             getLogger().warn("recruiting.forward.failed", { address: to, error: String(error) });
             return { isError: true, content: [{ type: "text", text: JSON.stringify({
-              address: to, recruiterMessageId: forwarded.messageId, delivery: "unconfirmed",
+              address: to, recruiterMessageId: forwarded.messageId,
+              ...(error instanceof RoleMaterialConflict
+                ? { assignmentDispatched: false, reason: error.message }
+                : { delivery: "unconfirmed" }),
             }) }] };
           }
           // The forward's result is answered in the role's conversation: its card opens that exact
           // role, as delegate_work shows one after giving work (AGENTS.md: acknowledge and open
           // that role's full conversation; stage 12-15: 4 roles shared one name).
-          if (delivered && target.groupId)
-            await item.run.showRole({ groupId: target.groupId, title: target.label }, `forward-role:${delivered}`);
+          if (delivery?.submitted && target.groupId)
+            await item.run.showRole({ groupId: target.groupId, title: target.label }, `forward-role:${delivery.inputId}`);
         }
       }
       // A copied user input is durable and wakes its own session. Only a native
       // SendMessage needs the receiving process online before the call returns.
-      if (!delivered && !(await peer.prepareSend(to, item.run.signal)))
+      if (!delivery && !(await peer.prepareSend(to, item.run.signal)))
         throw new Error("The chosen recruiting conversation is unavailable.");
-      if (forwarded) bindSource?.(item.run.id, to, forwarded, false, delivered);
+      if (forwarded) bindSource?.(item.run.id, to, forwarded, false, delivery?.inputId);
       return {
         content: [
           {
@@ -766,8 +773,9 @@ export function createClaudeToolServer(
             // while both reads said searching:false).
             text: JSON.stringify({
               address: to,
-              ...(delivered ? { deliveryId: delivered } : { ready: true }),
-              assignmentDispatched: Boolean(delivered),
+              ...(delivery ? { deliveryId: delivery.inputId } : { ready: true }),
+              assignmentDispatched: Boolean(delivery),
+              ...(delivery?.submitted === false && { alreadyDelivered: true }),
               ...(peer.title === "kruit" ? { roleRequestNow: (await peer.roleNow(to).catch(() => undefined)) ?? null } : {}),
             }),
           },

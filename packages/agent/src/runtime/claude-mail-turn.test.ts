@@ -5,7 +5,7 @@ import { recordTypedCardAnswers } from "@rakazo/domain/conversations";
 import { afterEach, expect, it, vi } from "vitest";
 import * as attachments from "../input/message-attachments.js";
 import { driveClaudeRecruitingSession } from "./claude-driver.js";
-import { openClaudePeer } from "./claude-peers.js";
+import { openClaudePeer, RoleMaterialConflict } from "./claude-peers.js";
 import { createClaudeToolServer } from "./claude-tool-server.js";
 
 const native = vi.hoisted(() => ({
@@ -837,14 +837,36 @@ it("keeps the agent's notes after a tool result out of the chat, showing its ope
   expect(posted).not.toContain("Try adding as a lead directly.");
 });
 
-it("tells Kruit that a second SendMessage for a delivered request did not forward the new note", async () => {
+it("points Kruit to role discovery when there is no recipient for the handoff", async () => {
+  native.title = "kruit";
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    const hooks = native.query.mock.lastCall![0].options.hooks;
+    const send = hooks.PreToolUse.find((rule: { matcher: string }) => rule.matcher === "SendMessage");
+    const result = await send.hooks[0]({
+      hook_event_name: "PreToolUse", session_id: "native", tool_name: "SendMessage",
+      tool_use_id: "missing", tool_input: { to: "Outreach", message: "Review the draft." },
+    });
+    expect(result.hookSpecificOutput).toMatchObject({
+      permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("recruiting_candidates"),
+    });
+    expect(native.sourceFor).not.toHaveBeenCalled();
+    yield success(id);
+  });
+});
+
+it.each([false, true])("reports a repeat SendMessage without sending again (material changed: %s)", async (changed) => {
   native.title = "kruit";
   const input = { ...human, messageId: "typed" };
   await worker([input], async function* (_stop, next) {
     const id = await next();
     const peer = await vi.mocked(openClaudePeer).mock.results.at(-1)!.value;
     peer.prepareSend = async () => true;
-    peer.deliverRecruiterMessage = async () => ({ inputId: "opening", submitted: false });
+    peer.deliverRecruiterMessage = async () => {
+      if (changed) throw new RoleMaterialConflict();
+      return { inputId: "opening", submitted: false };
+    };
     const hooks = native.query.mock.lastCall![0].options.hooks;
     const send = hooks.PreToolUse.find((rule: { matcher: string }) => rule.matcher === "SendMessage");
     const result = await send.hooks[0]({
@@ -852,7 +874,7 @@ it("tells Kruit that a second SendMessage for a delivered request did not forwar
       tool_use_id: "follow-up", tool_input: { to: "role-one", message: "Use the revised draft." },
     });
     expect(result.hookSpecificOutput).toMatchObject({
-      permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("note was not sent"),
+      permissionDecision: "deny", permissionDecisionReason: expect.stringContaining(changed ? "material was not sent" : "note was not sent"),
     });
     yield success(id);
   });

@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BUILTIN_AGENT_SKILLS } from "@rakazo/adapters/modules/builtin-skills";
 import { builtinAgentTools } from "../../tools/registry.js";
 import { claudeUserInput } from "./claude-driver.js";
+import { RoleMaterialConflict } from "./claude-peers.js";
 import {
   type ClaudeCardAnswer,
   claudeRecruitingSpecialists,
@@ -165,7 +166,7 @@ async function fixture(
   const selected = vi.fn((id?: string) => id && id !== "human" ? undefined : { messageId: "human" });
   const prepareSend = vi.fn(async (_address: string) => true);
   const deliverRecruiterMessage = vi.fn(async () => ({ inputId: "forward-1", submitted: true }));
-  const deliverOpening = vi.fn(async () => "delivery-1");
+  const deliverOpening = vi.fn(async () => ({ inputId: "delivery-1", submitted: true }));
   const endpoint = createClaudeToolServer(
     config,
     db as never,
@@ -690,6 +691,36 @@ describe("product tools on the Claude SDK", () => {
       expect(result.isError).not.toBe(true);
       expect(result.content).toMatchObject([{ text: expect.stringContaining('"assignmentDispatched":true') }]);
       expect(f.prepareSend).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it.each(["open_recruiting_chat", "new_role"])("distinguishes replay from a material conflict in %s", async (name) => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      const opening = name === "new_role";
+      const args = opening ? { title: "Engineer", client: null } : { address: "role-1" };
+      const deliver = opening ? f.deliverOpening : f.deliverRecruiterMessage;
+      const call = async (id: string, priorMaterialMessageIds: string[]) => {
+        const input = { ...args, priorMaterialMessageIds };
+        f.run.earlierMaterial.mockResolvedValueOnce(priorMaterialMessageIds);
+        await f.before(id, { tool_name: "mcp__recruiting__" + name, tool_input: input });
+        const result = await f.client.callTool({ name, arguments: input, _meta: { "claudecode/toolUseId": id } });
+        return JSON.parse((result.content as { text: string }[])[0]!.text);
+      };
+      deliver.mockRejectedValueOnce(new RoleMaterialConflict());
+      const conflict = await call("changed", ["draft", "revision"]);
+      expect(conflict).toMatchObject({
+        address: opening ? "role-new" : "role-1", assignmentDispatched: false,
+        reason: expect.stringContaining("different material"),
+      });
+      if (opening) expect(conflict).toMatchObject({ groupId: "new", title: "Engineer" });
+      expect(f.bindSource).not.toHaveBeenCalled();
+      expect(f.prepareSend).not.toHaveBeenCalled();
+      deliver.mockResolvedValueOnce({ inputId: "previous", submitted: false });
+      expect(await call("same", ["draft"])).toMatchObject({ assignmentDispatched: true, alreadyDelivered: true });
+      expect(f.run.showRole).not.toHaveBeenCalled();
     } finally {
       await f.client.close();
     }

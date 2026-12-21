@@ -254,7 +254,9 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           const body = await peer.sourceFor(role.address, "retry", source);
           return peer.deliverRecruiterMessage(role.address, body, source);
         };
-        const ids = role === attachment ? [(await retry())?.inputId] : await Promise.all([deliver(), deliver()]);
+        const deliveries = role === attachment ? [await retry()] : await Promise.all([deliver(), deliver()]);
+        expect(deliveries.filter(receipt => receipt?.submitted)).toHaveLength(1);
+        const ids = deliveries.map(receipt => receipt?.inputId);
         expect(ids[0]).toBeTruthy();
         expect(new Set(ids).size).toBe(1);
         expect(await retry()).toEqual({ inputId: ids[0], submitted: false });
@@ -271,7 +273,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         const cards = await p.message.findMany({ where: { threadId, clientNonce: "open-role:" + role.groupId } });
         expect(cards).toHaveLength(1);
         expect(cards[0]?.blocks).toMatchObject([{ assignmentDeliveryId: ids[0] }]);
-        expect(await deliver()).toBe(ids[0]);
+        expect(await deliver()).toEqual({ inputId: ids[0], submitted: false });
       }
       expect(notifications).toBe(3);
       expect(first.requirements).toMatchObject([{
@@ -321,6 +323,27 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       const delivered = await p.sessionInput.findUniqueOrThrow({ where: { id: result!.inputId } });
       expect(delivered.payload).toMatchObject({ text: expect.stringContaining("The first draft.\n\nReplace the ending.\n\nPrepare the updated version.") });
       expect(JSON.stringify(delivered.payload)).not.toContain("Another role's note.");
+
+      // The linked brief still identifies one role. Neither entrance can amend a delivered copy.
+      const again = await word(`Prepare another version for ${a}`);
+      const initial = { ...old, messageId: again.id };
+      const changed = { ...updated, messageId: again.id };
+      const linked = await peer.openRole("Designer", { ...initial, materialRef: a });
+      const original = await peer.deliverOpening(linked, initial);
+      expect(original?.submitted).toBe(true);
+      const reopened = await peer.openRole("Designer", { ...changed, materialRef: a });
+      expect(reopened.roleId).toBe(linked.roleId);
+      await expect(peer.deliverOpening(reopened, changed)).rejects.toThrow(/different material/i);
+      const forward = async (source: typeof initial) => peer.deliverRecruiterMessage(
+        linked.address, await peer.sourceFor(linked.address, "forward", source), source,
+      );
+      await expect(forward(changed)).rejects.toThrow(/different material/i);
+      expect(await forward(initial)).toEqual({ inputId: original!.inputId, submitted: false });
+      const [copy] = await p.message.findMany({ where: { threadId: linked.threadId, role: "user" } });
+      expect(copy?.blocks).toEqual([draft.blocks, again.blocks].flat());
+      expect(await p.sessionInput.findMany({ where: { session: { threadId: linked.threadId } } })).toMatchObject([
+        { id: original!.inputId, payload: { text: expect.not.stringContaining("Replace the ending.") } },
+      ]);
     } finally {
       await rm(dataDir, { recursive: true, force: true });
       await p.messagingIdentity.deleteMany({ where: { address } });

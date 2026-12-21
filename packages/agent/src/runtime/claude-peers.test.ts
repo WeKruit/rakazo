@@ -453,7 +453,7 @@ it("hands a newly opened role the recruiter's original request at once (round G 
     { address: "role-pl", threadId: "role-thread", groupId: "role-group" },
     { messageId: "some-message" },
   );
-  expect(delivered).toBe("in");
+  expect(delivered).toEqual({ inputId: "in", submitted: true });
   const [, scope, input] = vi.mocked(submitConversationInput).mock.calls[0] ?? [];
   expect(scope).toEqual({ spaceId: "space", userId: "recruiter", threadId: "role-thread", botId: "bot" });
   expect(input).toMatchObject({ kind: "message", trigger: "user", messageId: "copied-words" });

@@ -55,7 +55,7 @@ import {
   reservePeerReturn,
 } from "./claude-peer-return.js";
 import { earlierRoleMaterial, openingQuestionBrief, typedRoleQuestion } from "./claude-role-opening.js";
-import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
+import { openClaudePeer, RoleMaterialConflict, selectRecruiterSource } from "./claude-peers.js";
 import { currentClaudeSkills, writeClaudeSkills } from "./claude-skills.js";
 import { type DraftTarget, nativeDraftGrant, publishNativeDraft } from "../input/recruiter-reply.js";
 import { settledSpecialistResults } from "./claude-specialist-results.js";
@@ -2028,18 +2028,25 @@ async function runClaudeQuery(
                     : roleBody;
                   const delivered =
                     ok && !roleAgent && original && !intendedRun.signal.aborted
-                      ? await endpoint.deliverRecruiterMessage(target!, text!, original, intendedRun.signal)
+                      ? await endpoint.deliverRecruiterMessage(target!, text!, original, intendedRun.signal).catch((error: unknown) => {
+                          if (error instanceof RoleMaterialConflict) return error;
+                          throw error;
+                        })
                       : undefined;
                   if (delivered) {
-                    intendedRun?.handoffs?.submitting(target!, event.tool_use_id);
-                    intendedRun?.handoffs?.acknowledge(event.tool_use_id, delivered.inputId);
+                    if (!(delivered instanceof RoleMaterialConflict)) {
+                      intendedRun?.handoffs?.submitting(target!, event.tool_use_id);
+                      intendedRun?.handoffs?.acknowledge(event.tool_use_id, delivered.inputId);
+                    }
                     return {
                       hookSpecificOutput: {
                         hookEventName: "PreToolUse",
                         permissionDecision: "deny",
-                        permissionDecisionReason: delivered.submitted
-                          ? "The recruiter's message and your note were delivered to this role. No additional native message was sent."
-                          : "This role already received the recruiter's message. Your new note was not sent.",
+                        permissionDecisionReason: delivered instanceof RoleMaterialConflict
+                          ? delivered.message
+                          : delivered.submitted
+                            ? "The recruiter's message and your note were delivered to this role. No additional native message was sent."
+                            : "This role already received the recruiter's message. Your new note was not sent.",
                       },
                     };
                   }
@@ -2057,7 +2064,9 @@ async function runClaudeQuery(
                             permissionDecisionReason:
                               reason ??
                               sourceError ??
-                              "This recipient is unavailable or outside your assigned conversations.",
+                              (endpoint.title === "kruit"
+                                ? "No delivery to this address. Look up active role addresses with recruiting_candidates (roles), then use open_recruiting_chat. Use new_role for a new position the recruiter requested."
+                                : "This recipient is unavailable or outside your assigned conversations."),
                           }),
                     },
                   };

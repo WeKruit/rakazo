@@ -34,6 +34,12 @@ type PeerScope = {
 };
 
 type RecruiterSource = RoleSource & { words?: string };
+export class RoleMaterialConflict extends Error {
+  constructor() {
+    super("This role already received the recruiter's request with different material. The revised material was not sent.");
+  }
+}
+
 /** A card answer and the recruiter request that opened its card identify the same handoff. */
 export function selectRecruiterSource(
   current: RecruiterSource | undefined,
@@ -183,11 +189,11 @@ export async function openClaudePeer(scope: PeerScope) {
         where: { messageId: copied.id, session: { threadId: targetId, botId } },
         select: { id: true, sessionId: true },
       });
-      // The role copy can gain material while a handoff waits for this lock.
-      if (!earlier) {
-        const sources = await requestMessages(tx, threadId, source, 0, actor);
-        if (!isDeepStrictEqual(copied.blocks, sources.reverse().flatMap(row => row.blocks)))
-          throw new Error("The role's material changed before delivery.");
+      // A pending copy can gain material. A submitted input only covers the original copy.
+      const sources = await requestMessages(tx, threadId, source, 0, actor);
+      if (!isDeepStrictEqual(copied.blocks, sources.reverse().flatMap(row => row.blocks))) {
+        if (earlier) throw new RoleMaterialConflict();
+        throw new Error("The role's material changed before delivery.");
       }
       signal?.throwIfAborted();
       const delivery = earlier
@@ -424,7 +430,7 @@ export async function openClaudePeer(scope: PeerScope) {
      * copied into the role's conversation, instead of after Kruit's next model step writes a
      * native SendMessage (round G 12-09: that step sat on the path of every new role's start).
      * Agent SDK handoffs pass the conversation itself to the receiving agent (OpenAI Agents SDK
-     * handoffs; Claude Code teammates receive the original task). Returns the delivery id.
+     * handoffs; Claude Code teammates receive the original task).
      */
     async deliverOpening(
       opened: { address: string; threadId: string; groupId: string; materialRef?: string },
@@ -432,12 +438,11 @@ export async function openClaudePeer(scope: PeerScope) {
       signal?: AbortSignal,
     ) {
       if (!home || !source?.messageId) return undefined;
-      const delivery = await deliverCopied(opened, { ...source, materialRef: opened.materialRef }, () => this.sourceFor(
+      return deliverCopied(opened, { ...source, materialRef: opened.materialRef }, () => this.sourceFor(
         opened.address,
         "Kruit assigned you this role's part of the complete request below.",
         source,
       ), signal);
-      return delivery?.inputId;
     },
     async recordOpeningReceipt(
       tx: Prisma.TransactionClient,
