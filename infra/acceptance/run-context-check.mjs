@@ -37,6 +37,26 @@ export function stageRunContext(groupIds, since, { url = process.env.RAKAZO_URL 
   if (!groupIds.length) return { notRun: "no chats" };
   const markers = CHECKED.map((item) => item.marker);
   const sql = `select e.timestamp::bigint at, t."activeRecruitingRoleId" is not null as role, s.id sid,
+      case when t."activeRecruitingRoleId" is null and e.body->>'type' = 'user' and e.body#>>'{origin,kind}' = 'peer'
+        then (
+          select json_build_object('title', role.title, 'savedAt', floor(extract(epoch from f."updatedAt") * 1000))
+          from session_inputs i
+          join conversation_sessions src on src.id = i.payload#>>'{nativePeer,sourceSession}'
+          join threads st on st.id = src."threadId" and st."userId" = t."userId" and st."spaceId" = t."spaceId"
+          join runs r on r.id = i.payload#>>'{nativePeer,sourceRun}' and r."threadId" = st.id
+          join recruiting_roles role on role.id = st."activeRecruitingRoleId"
+            and role."userId" = t."userId" and role."spaceId" = t."spaceId"
+          join external_effects f on f."runId" = r.id and f."spaceId" = t."spaceId"
+          where i."sessionId" = s.id and i.kind = 'followUp' and i.payload->>'internal' = 'true'
+            and i.payload#>>'{nativePeer,id}' = e.body#>>'{origin,msg_id}'
+            and i.payload#>>'{nativePeer,promptId}' = e.body->>'promptId'
+            and i.payload#>>'{nativePeer,sender}' = 'role-' || role.id
+            and r."userId" = t."userId" and r."spaceId" = t."spaceId"
+            and f.kind = 'recruiting_role' and f.status = 'completed' and f.result->>'status' = 'saved'
+            and f.result->>'roleId' = role.id and f."updatedAt" <= i."createdAt"
+            and extract(epoch from f."updatedAt") * 1000 <= e.timestamp
+          order by f."updatedAt" desc limit 1
+        ) end as "savedRole",
       (e.body::text like '%"subtype": "compact_boundary"%' or e.body::text like '%"subtype":"compact_boundary"%') compact,
       (e.body->>'type') = 'assistant' assistant,
       (e.body->>'type') in ('user', 'attachment') and position('<run_facts>' in e.body::text) > 0 facts,
@@ -74,9 +94,15 @@ export function stageRunContext(groupIds, since, { url = process.env.RAKAZO_URL 
 /** The check itself, over rows in session and time order (exported for its unit test). */
 export function checkEntries(rows) {
   const result = { runs: 0, compactions: 0, missing: [], afterCompaction: [] };
+  const roleUpdates = [];
   let pending;
   let session;
   for (const row of rows) {
+    if (row.savedRole) roleUpdates.push({
+      role: row.savedRole.title,
+      savedAt: new Date(row.savedRole.savedAt).toISOString(),
+      receivedAt: new Date(Number(row.at)).toISOString(),
+    });
     if (row.sid !== session) {
       if (pending) result.afterCompaction.push({ at: pending });
       pending = undefined;
@@ -100,7 +126,7 @@ export function checkEntries(rows) {
       pending = undefined;
     }
   }
-  return result;
+  return roleUpdates.length ? { ...result, roleUpdates } : result;
 }
 
 function pgString(value) {

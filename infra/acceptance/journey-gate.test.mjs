@@ -904,6 +904,22 @@ test("run context: a run without a listed item, or a step after a compaction wit
   assert.ok(gate.checks.some((check) => check.includes("went without: role state and count")));
 });
 
+test("reviewers distinguish a verified role update received by Kruit from a later public reply", async () => {
+  const { checkEntries } = await import("./run-context-check.mjs");
+  const { reviewerContext } = await import("./reviewer-recruiting-evidence.mjs");
+  const proof = checkEntries([
+    { sid: "home", at: "1700", savedRole: { title: "Designer", savedAt: 1050 }, private: "not public" },
+    { sid: "home", at: "1800", assistant: true },
+    { sid: "home", at: "1900", savedRole: null },
+  ]);
+  const text = reviewerContext(undefined, proof);
+  assert.match(text, /Designer/);
+  assert.match(text, /1970-01-01T00:00:01.050Z/);
+  assert.match(text, /1970-01-01T00:00:01.700Z/);
+  assert.doesNotMatch(text, /not public/);
+  assert.equal(reviewerContext(undefined, checkEntries([])), "");
+});
+
 test("run context: a good verdict does not pass when no run was checked or the read failed", async () => {
   const { strictJourneyBar: bar } = await import("./journey-gate.mjs");
   const journey = { goals: ["Draft a reply"] };
