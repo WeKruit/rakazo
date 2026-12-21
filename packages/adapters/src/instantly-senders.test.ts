@@ -1012,13 +1012,41 @@ it("never adopts an assigned mailbox another account already holds", async () =>
   expect(f.accounts.get(email)?.first_name).toBe("Other");
 });
 
-it("registers the empty pool request without turning a wait failure into a failed read", async () => {
+it("a sender read for a preview takes no pool mailbox and opens no order", async () => {
+  // Orca-Pursue L25: a preview may not trigger a send or a hidden mailbox order.
   const f = fixture(1, false);
-  Object.assign(f.prisma.accountMailboxOrder, { createMany: async () => ({ count: 1 }) });
-  const onFreeAddressRequest = vi.fn(async () => { throw new Error("queue unavailable"); });
+  plan.pool.push("pool1@product.test");
+  const created = vi.fn(async () => ({ count: 1 }));
+  Object.assign(f.prisma.accountMailboxOrder, { createMany: created });
+  const onFreeAddressRequest = vi.fn();
+  // Since 12-07 Gmail is not a user connection, so no own-mail route either.
+  gmailListed.value = false;
   const read = await ensureSendingIdentity(f.prisma, f.rest, { ...context, onFreeAddressRequest },
-    "source", { operation: "read" });
-  expect(read).toMatchObject({ senders: [] });
+    "source", { operation: "read" }).finally(() => {
+    gmailListed.value = true;
+  });
+  expect(plan.pool).toEqual(["pool1@product.test"]);
+  expect(f.assignments).toEqual([]);
+  expect(created).not.toHaveBeenCalled();
+  expect(onFreeAddressRequest).not.toHaveBeenCalled();
+  // The platform sets this plan account up on its first real request: no support notice.
+  expect(read).not.toHaveProperty("missingSender");
+});
+
+it("registers the empty pool request without turning a wait failure into a failed proposal", async () => {
+  const f = fixture(1, false);
+  let placed = false;
+  Object.assign(f.prisma.accountMailboxOrder, {
+    findUnique: async () => (placed ? { status: "pending" } : null),
+    createMany: async () => {
+      placed = true;
+      return { count: 1 };
+    },
+  });
+  const onFreeAddressRequest = vi.fn(async () => { throw new Error("queue unavailable"); });
+  const proposed = await ensureSendingIdentity(f.prisma, f.rest, { ...context, onFreeAddressRequest },
+    "source", { operation: "propose", display_name: "Pat Owner" });
+  expect(proposed).toMatchObject({ state: "setup_pending" });
   expect(onFreeAddressRequest).toHaveBeenCalledOnce();
   expect(f.orders()).toBe(0);
 });
@@ -1136,6 +1164,8 @@ it("returns a pool mailbox the mail service does not have and takes the next one
   await claimPlanPoolMailboxes(f.prisma, context);
   await ensureSendingIdentity(f.prisma, f.rest, context, "source", { operation: "read" });
   expect(f.assignments.map((row) => row.email)).toEqual([]);
+  // The next real request (not a read) takes the next one.
+  expect(await claimPlanPoolMailboxes(f.prisma, context)).toEqual([email]);
   const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
     operation: "read",
   });

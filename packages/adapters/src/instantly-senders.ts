@@ -765,9 +765,12 @@ export async function ensureSendingIdentity(
   // Mailboxes are added for an account by us; a recruiter sets one up only where the deployment allows it.
   const selfSetup = settings?.senderSelfSetup === true;
   const polling = mailboxPoll in context;
-  // An exact-address confirmation must not first claim or order another address.
+  // An exact-address confirmation must not first claim or order another address, and a read (a
+  // preview) takes nothing from the pool and opens no order: only a proposal does.
   if (!polling)
-    await adoptAssignedSenders(prisma, rest, context, serverId, { claimPool: input.operation !== "confirm" });
+    await adoptAssignedSenders(prisma, rest, context, serverId, {
+      claimPool: input.operation !== "confirm" && input.operation !== "read",
+    });
   // The account's plan sets how many sending addresses it may hold (null: no limit).
   const plan = await accountPlan(prisma, context.userId);
   const limit = plan?.limits.mailboxes ?? null;
@@ -827,7 +830,10 @@ export async function ensureSendingIdentity(
           !selfSetup && !pending.length
           ? (await ownMailboxSendingAllowed(prisma, context))
             ? { sendsFrom: "own_gmail" }
-            : { sendsFrom: "none", missingSender: true }
+            : // A plan account gets its address on its first real mail request, not from a read.
+              plan
+              ? {}
+              : { sendsFrom: "none", missingSender: true }
           : {}),
     };
   }

@@ -1070,6 +1070,45 @@ it.each([false, true])(
   },
 );
 
+it.each(["native_instantly_get_email", "native_instantly_ensure_role_campaign"])(
+  "takes a pool mailbox for a new plan account only on a real mail request (%s)",
+  async (toolName) => {
+    // Orca-Pursue L25: a preview may not open a hidden mailbox order. A read on an account with no
+    // sender claims nothing from the pool; a real request still does, on its first call.
+    const sql: string[] = [];
+    const prisma: Record<string, any> = {
+      sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
+      recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
+      recruitingRoleCampaign: { findFirst: vi.fn(async () => null) },
+      externalEffect: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
+      accountMailboxOrder: { findUnique: vi.fn(async () => null) },
+      $executeRaw: vi.fn(async () => 0),
+      $queryRaw: vi.fn(async (parts: TemplateStringsArray) => {
+        const text = parts.join("?");
+        sql.push(text);
+        if (text.includes("rakazo_account_operator")) return [{ exempt: false }];
+        if (text.includes("rakazo_account_plan"))
+          return [{ planId: "free", planName: "Free", mailboxLimit: 1, mailboxes: 0, purchasedMailboxes: 0,
+            contactedPeople: 0, shortlistedPeople: 0, emailLookups: 0 }];
+        return [];
+      }),
+    };
+    prisma.$transaction = vi.fn(async (run: (tx: unknown) => unknown) => run(prisma));
+    const rest = vi.fn(async () => ORIGINAL);
+    await runInstantlyWrite(
+      prisma as never,
+      rest as never,
+      { spaceId: "s", userId: "u", botId: "b", runId: "run-preview" } as never,
+      "source",
+      toolName,
+      toolName === "native_instantly_get_email" ? { id: ORIGINAL.id } : {},
+      { campaigns: new Set(), mailboxes: new Set() },
+    ).catch(() => undefined);
+    const claimed = sql.some((text) => text.includes("rakazo_claim_pool_mailbox"));
+    expect(claimed).toBe(toolName !== "native_instantly_get_email");
+  },
+);
+
 it("requires positive read-only sender proof and does not echo an unsupported sender error", async () => {
   const read = vi.fn(async () => ({
     ...ORIGINAL,
