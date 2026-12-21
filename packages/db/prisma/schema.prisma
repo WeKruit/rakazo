@@ -2554,6 +2554,7 @@ model RecruitingClientCompany {
   updatedAt   DateTime    @default(now()) @updatedAt
 
   @@index([spaceId, userId])
+  @@index([userId])
   @@map("recruiting_client_companies")
 }
 
