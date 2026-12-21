@@ -15,9 +15,9 @@ const input = z.strictObject({
   recruiterMessageId: nonblank.describe("The recruiter message requesting this role when multiple requests are active.").optional(),
   peopleWanted: z.int().min(1).max(RECRUITING_SEARCH_TARGET_MAX).describe("Number of people the recruiter explicitly wants found. Omit when unstated or search is on hold.").optional(),
   notYet: z.strictObject({
-    quote: nonblank.describe("The recruiter's exact words holding back the search, copied from their message. Opening or saving the role's requirements is not that."),
+    quote: nonblank.describe("Quote the recruiter's search hold or the limited purpose of a manual workspace verbatim. Opening or saving a hiring brief alone is not a hold."),
     roleOnly: z.boolean().describe("true when the opened role is the whole request: the role gets no assignment. false when the role has anything else to save, note or do: it gets the request, without a search."),
-  }).describe("Only when the recruiter's words hold back the search.").optional(),
+  }).describe("Omitting this records a sourcing target. Supply it when search is deferred or the role is solely for other work such as a private mail test.").optional(),
 });
 
 export const newRole = {
