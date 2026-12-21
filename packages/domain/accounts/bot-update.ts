@@ -1,5 +1,5 @@
-import { type Prisma, type PrismaClient } from "@rakazo/db"
-import { appendEventInTransaction } from "@rakazo/domain/conversations";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import { appendEventInTransaction } from "../conversations/events.js";
 import { getLogger } from "@rakazo/logging";
 
 type AppendEvent = typeof appendEventInTransaction;
@@ -18,27 +18,31 @@ export async function commitBotUpdate(
     botId: string;
     data: Prisma.BotUncheckedUpdateInput;
     emitBotUpdated: boolean;
+    runId?: string;
   },
   appendEvent: AppendEvent = appendEventInTransaction,
-): Promise<{ id: string; name: string; title: string; description: string }> {
-  if (!options.emitBotUpdated) {
-    return options.prisma.bot.update({
-      where: { id: options.botId },
-      data: options.data,
-      select: { id: true, name: true, title: true, description: true },
-    });
-  }
+) {
+  const update = {
+    where: { id: options.botId },
+    data: options.data,
+    select: {
+      id: true,
+      name: true,
+      title: true,
+      description: true,
+      color: true,
+      notifyOnFinish: true,
+    },
+  } as const;
+  if (!options.emitBotUpdated) return options.prisma.bot.update(update);
 
   const committed = await options.prisma.$transaction(async (tx) => {
-    const updated = await tx.bot.update({
-      where: { id: options.botId },
-      data: options.data,
-      select: { id: true, name: true, title: true, description: true },
-    });
+    const updated = await tx.bot.update(update);
     const event = await appendEvent(tx, {
       spaceId: options.spaceId,
       threadId: options.threadId,
       botId: options.botId,
+      runId: options.runId,
       type: "bot.updated",
       payload: {
         botId: updated.id,

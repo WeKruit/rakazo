@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@rakazo/domain/conversations", async (original) => ({
-  ...(await original<typeof import("@rakazo/domain/conversations")>()),
-  appendEventInTransaction: vi.fn(),
-}));
-
 import { botProfileLabelsChanged, commitBotUpdate } from "./bot-update.js";
 
 describe("botProfileLabelsChanged", () => {

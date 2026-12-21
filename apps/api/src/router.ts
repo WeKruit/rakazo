@@ -229,7 +229,6 @@ import {
   resolveSendAttachments,
 } from "./artifacts.js";
 import type { BillingService } from "./billing.js";
-import { botProfileLabelsChanged, commitBotUpdate } from "./bot-update.js";
 import { logClientError } from "./client-errors.js";
 import { answerClosedAsks } from "./closed-ask-answers.js";
 import {

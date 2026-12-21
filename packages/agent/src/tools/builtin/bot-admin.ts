@@ -5,6 +5,7 @@ import {
   BOT_TITLE_MAX_LENGTH,
   isAttachmentImageMimeType,
 } from "@rakazo/contracts";
+import { commitBotUpdate } from "@rakazo/domain/accounts";
 import { createSpaceForMember, InvalidSpaceNameError, SpaceLimitError } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "@rakazo/adapters/modules/bot-avatar";
@@ -149,35 +150,16 @@ export function botAdminTools(services: BuiltinServices): ToolDefinition[] {
             "Provide at least one of name, title, description, notifyOnFinish, color, artifact_id, or use_attached_image.",
         };
       }
-      const updated = await deps.prisma.bot.update({
-        where: { id: bot.id },
+      const updated = await commitBotUpdate({
+        prisma: deps.prisma,
+        notify: (threadId, seq) => deps.events.notify(threadId, seq),
+        spaceId: run.spaceId,
+        threadId: thread.id,
+        botId: bot.id,
+        runId: run.id,
         data: patch,
-        select: {
-          id: true,
-          name: true,
-          title: true,
-          description: true,
-          color: true,
-          notifyOnFinish: true,
-        },
+        emitBotUpdated: true,
       });
-      try {
-        await deps.events.append({
-          spaceId: run.spaceId,
-          threadId: thread.id,
-          botId: bot.id,
-          runId: run.id,
-          type: "bot.updated",
-          payload: {
-            botId: updated.id,
-            name: updated.name,
-            title: updated.title,
-            description: updated.description,
-          },
-        });
-      } catch (error) {
-        getLogger().error("bot.updated notification", error);
-      }
       return {
         ok: true,
         botId: updated.id,

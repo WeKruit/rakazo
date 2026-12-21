@@ -7,7 +7,7 @@ import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import { BotSectionNameConflictError, findModelCredential, IsolationError, Prisma, restoreBotUnderComputerQuota } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { botProfileLabelsChanged, commitBotUpdate } from "../../bot-update.js";
+import { botProfileLabelsChanged, commitBotUpdate } from "@rakazo/domain/accounts";
 import { assertRecruiterBotUpdate } from "../../developer-access.js";
 
 export function accounts_botsRoutes(host: any) {

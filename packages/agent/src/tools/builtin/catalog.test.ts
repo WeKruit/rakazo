@@ -107,6 +107,44 @@ const offeredToday = [...builtinAgentTools, completionEmailTool]
   .filter((name) => !name.startsWith("recruiting_"));
 
 describe("builtin and coordination catalogs", () => {
+  it("requires a durable update_bot event even for notifyOnFinish alone", async () => {
+    const updated = { id: "bot", name: "Kruit", title: "", description: "", color: "blue", notifyOnFinish: false };
+    const create = vi.fn().mockRejectedValueOnce(new Error("event unavailable")).mockResolvedValue({ seq: 4 });
+    const tx = {
+      bot: { update: vi.fn().mockResolvedValue(updated) },
+      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 5, userId: "user" }) },
+      run: { findUnique: vi.fn().mockResolvedValue({ status: "running" }) },
+      event: { create },
+    };
+    const prisma = {
+      bot: { update: vi.fn().mockResolvedValue(updated) },
+      $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx),
+    };
+    const events = { append: vi.fn().mockRejectedValue(new Error("event unavailable")), notify: vi.fn().mockResolvedValue(undefined) };
+    const definition = builtinDefinitions(builtinServices({ prisma, events })).find((entry) => entry.name === "update_bot")!;
+    if (definition.effect === "send") throw new Error("update_bot is not a send");
+    const call = {
+      scope, invocationId: "inv-1", operationId: "run-1", signal: new AbortController().signal,
+      progress: () => undefined, memo: invocation, services: toolServices,
+    };
+    await expect(definition.run({ notifyOnFinish: false }, call)).rejects.toThrow("event unavailable");
+    expect(tx.bot.update).toHaveBeenCalledWith({
+      where: { id: "bot" },
+      data: { notifyOnFinish: false },
+      select: expect.objectContaining({ color: true, notifyOnFinish: true }),
+    });
+    expect(prisma.bot.update).not.toHaveBeenCalled();
+    expect(events.notify).not.toHaveBeenCalled();
+    await expect(definition.run({ notifyOnFinish: false }, call)).resolves.toMatchObject({
+      ok: true, avatar: "blue", notifyOnFinish: false,
+    });
+    expect(create).toHaveBeenCalledWith({ data: {
+      spaceId: "space", threadId: "thread", botId: "bot", runId: "run-1", seq: 4,
+      type: "bot.updated", payload: { botId: "bot", name: "Kruit", title: "", description: "" },
+    } });
+    expect(events.notify).toHaveBeenCalledWith("thread", 4);
+  });
+
   it("leaves skill publication to the recruiting manager and pins ordinary file updates", async () => {
     const call = {
       scope, invocationId: "inv-1", operationId: "run-1", signal: new AbortController().signal,
