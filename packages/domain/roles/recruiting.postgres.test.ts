@@ -23,6 +23,7 @@ import { createDb, Prisma as PrismaSql } from "../../db/src/client.js";
 import * as recruiting from "../index.js";
 import { createThreadMessage } from "../../db/src/messages.js";
 import { recordLegacyResearchPage } from "../search/recruiting-legacy-research.test-support.js";
+import { candidateDecisionTests } from "./recruiting-decisions.test-support.js";
 import { IsolationError } from "../../db/src/scope.js";
 
 /** Contacts reads the account's read model; in production the job queue rebuilds it. */
@@ -152,139 +153,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       ...(await runAdmission({ roleId: role.role.id }, { runId: run.id, threadId: thread.id })),
     };
   }
-  it("resolves selected namesakes only in the active role owned by the actor", async () => {
-    const { thread, role } = await roleRunFixture("Compare the selected candidates");
-    const roleId = role.role.id;
-    const keys = ["linkedin:/in/b", "linkedin:/in/a"];
-    await prisma.recruitingCandidate.createMany({
-      data: keys.map(candidateKey => ({ roleId, candidateKey, contactName: "Avery" })),
-    });
-    const check = (candidateKeys: string[], owner = actor, roleScope = roleId) =>
-      prisma.$transaction(tx => recruiting.authorizeRecruitingCandidateSelection(
-        tx, owner, thread.id, { roleId: roleScope, candidateKeys },
-      ));
-    await check(keys);
-    await check(keys.slice(0, 1));
-    await expect(check([...keys, "unknown"])).rejects.toThrow(IsolationError);
-    await expect(check([keys[0]!, "sourced:" + keys[0]])).rejects.toThrow(IsolationError);
-    await expect(check(keys, { ...actor, userId: otherUserId })).rejects.toThrow(IsolationError);
-    await expect(check(keys, actor, "other-role")).rejects.toThrow(IsolationError);
-  });
-
-  it("shares shortlist revisions and receipts between page and agent without undoing later choices", async () => {
-    const { recordTools } = await import("../../agent/src/tools/recruiting/records.js");
-    const { createEffectLedger } = await import("../approvals/index.js");
-    const { thread, role, run } = await roleRunFixture("Shortlist Ada");
-    const roleId = role.role.id;
-    const candidateKey = "linkedin:/in/ada";
-    const threadId = thread.id;
-    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey, contactName: "Ada" } });
-    const tool = recordTools({ prisma } as never, new Set()).find((t) => t.name === "recruiting_shortlist")!;
-    const agent = (expectedRevision: number | "batch", shortlisted: boolean, key = candidateKey, targetRole = roleId) => {
-      const call = {
-        scope: { spaceId, userId, threadId, botId }, operationId: run.id, invocationId: crypto.randomUUID(),
-        signal: new AbortController().signal, services: { effects: createEffectLedger(prisma) },
-      } as never;
-      const selection = expectedRevision === "batch" ? { candidateKeys: [key] } : { candidateKey: key, expectedRevision };
-      return () => tool.run({ roleId: targetRole, ...selection, expectedRoleRevision: role.role.revision, shortlisted }, call);
-    };
-    const page = (expectedRevision: number, shortlisted: boolean) =>
-      recruiting.setRecruitingCandidateShortlist(prisma, actor, { threadId, roleId, candidateKey, expectedRevision, shortlisted });
-    const check = async (revision: number, shortlisted: boolean) => {
-      const total = Number(shortlisted);
-      const list = await recruiting.listRecruitingCandidates(prisma, actor, { roleId, shortlisted: true });
-      expect(list.total).toBe(total);
-      expect(list.counts.shortlisted).toBe(total);
-      expect(list.items.map((row) => row.candidateKey)).toEqual(shortlisted ? [candidateKey] : []);
-      expect((await recruiting.listRecruitingShortlistDates(prisma, actor, roleId)).total).toBe(total);
-      expect(await prisma.recruitingCandidate.findFirst({ where: { roleId, candidateKey } })).toMatchObject({
-        revision, shortlisted, shortlistedAt: shortlisted ? expect.any(Date) : null,
-      });
-    };
-    const stale = agent(0, true);
-    expect(await page(0, true)).toMatchObject({ revision: 1, shortlisted: true });
-    await check(1, true);
-    const remove = agent(1, false);
-    const receipt = await remove();
-    expect(receipt).toMatchObject({ kind: "saved", revision: 2, shortlisted: false });
-    await check(2, false);
-    await expect(stale()).rejects.toThrow("Recruiting revision changed");
-    await expect(page(1, true)).rejects.toThrow(recruiting.RecruitingConflictError);
-    // The directory qualifies sourced keys. The same person must resolve for a batch.
-    const add = agent("batch", true, "sourced:" + candidateKey);
-    const added = await add();
-    expect(added).toMatchObject({ results: [{ candidateKey, revision: 3, shortlisted: true }], notChanged: [] });
-    expect(await remove()).toEqual(receipt);
-    await check(3, true);
-    await page(3, false);
-    expect(await add()).toEqual(added);
-    await check(4, false);
-    await expect(agent("batch", true, candidateKey, "another-role")()).rejects.toThrow(/role/i);
-    expect(await prisma.message.count({ where: { threadId, clientNonce: { startsWith: "recruiting-shortlist:" } } })).toBe(2);
-    expect(await prisma.externalEffect.count({ where: { runId: run.id, kind: "recruiting_shortlist", status: "completed" } })).toBe(2);
-    const quote = "Remove Ada from this role";
-    const human = await createThreadMessage(prisma, { threadId, role: "user", blocks: [{ kind: "text", text: quote }] });
-    await prisma.$transaction((tx) => recruiting.setCandidateDecisionInTransaction(
-      tx, actor, roleId, [candidateKey], [{ candidateKey, expectedRevision: 4 }], "pass",
-      { ...human, externalTranscriptFor: null }, quote, false, true,
-    ));
-    expect(await agent("batch", true)()).toMatchObject({ results: [], notChanged: [{ candidateKey }] });
-    await expect(page(5, true)).rejects.toThrow(recruiting.RecruitingConflictError);
-    await check(5, false);
-  });
-
-  it.each(["direct", "upgrade"])("removes and restores a merged contact by its decision owner (%s)", async (mode) => {
-    const { role, message, thread, run } = await roleRunFixture("Remove Ada");
-    const roleId = role.role.id;
-    const other = (await roleRunFixture()).role.role.id;
-    const email = "ada@example.test";
-    const alias = `contact:${email}`;
-    const key = "linkedin:/in/ada";
-    await prisma.recruitingCandidate.createMany({ data: [
-      ...[roleId, other].map(id => ({
-        roleId: id, candidateKey: alias, contactName: "Ada", contactEmail: email,
-        revision: 1, shortlisted: true, shortlistedAt: new Date(),
-      })),
-      { roleId, candidateKey: key },
-    ] });
-    const { id: effectId } = await prisma.externalEffect.create({ data: {
-      runId: run.id, spaceId, kind: "recruiting_research", status: "completed",
-      idempotencyKey: crypto.randomUUID(), request: { operation: "save_search", expectedRoleRevision: 1 },
-    } });
-    await prisma.recruitingCandidatePage.create({ data: {
-      effectId, roleId, roleRevisionId: role.revision.id, observedAt: new Date(),
-      artifactId, artifactHash: hash, rowCount: 1,
-    } });
-    await prisma.recruitingCandidateOccurrence.create({ data: {
-      roleId, candidateKey: key, pageId: effectId, rowIndex: 0, issues: [], name: "Ada", email,
-    } });
-    const decide = (candidateKey: string, expectedRevision: number, remove: boolean, restore?: typeof message) =>
-      prisma.$transaction(tx => recruiting.setCandidateDecisionInTransaction(
-        tx, actor, roleId, [candidateKey], [{ candidateKey, expectedRevision }], restore ? "resume" : "pass",
-        { ...(restore ?? message), externalTranscriptFor: null }, restore ? "Restore Ada" : "Remove Ada", true, remove,
-      ));
-    const list = () => recruiting.listRecruitingCandidates(prisma, actor, { roleId });
-    expect(await list()).toMatchObject({ total: 1, counts: { shortlisted: 1 } });
-    if (mode === "upgrade") {
-      expect(await decide(alias, 1, false)).toBe("recorded");
-      expect(await list()).toMatchObject({ total: 1, counts: { shortlisted: 1 } });
-      await expect(decide(key, 1, true)).rejects.toThrow(recruiting.RecruitingConflictError);
-    }
-    const revision = mode === "upgrade" ? 2 : 1;
-    expect(await decide("sourced:" + key, revision, true)).toBe("recorded");
-    expect(await decide(alias, revision, true)).toBe("already_recorded");
-    expect(await list()).toMatchObject({ items: [], total: 0, counts: { shortlisted: 0 } });
-    expect(await prisma.recruitingCandidate.findFirst({ where: { roleId, candidateKey: alias } }))
-      .toMatchObject({ revision: revision + 1, removedAt: expect.any(Date), shortlisted: false, shortlistedAt: null });
-    expect(await recruiting.listRecruitingCandidates(prisma, actor, { roleId: other }))
-      .toMatchObject({ total: 1, counts: { shortlisted: 1 } });
-    const restore = await createThreadMessage(prisma, {
-      threadId: thread.id, role: "user", blocks: [{ kind: "text", text: "Restore Ada" }],
-    });
-    expect(await decide(key, revision + 1, false, restore)).toBe("recorded");
-    expect(await list()).toMatchObject({ items: [{ candidateKey: key }], total: 1, counts: { shortlisted: 0 } });
-    await expect(decide(alias, revision + 2, true)).rejects.toThrow(recruiting.RecruitingConflictError);
-  });
+  candidateDecisionTests(() => ({ prisma, actor, otherUserId, botId, artifactId, hash, roleRunFixture }));
 
   it("keeps automatic roster batches in Results after the first calibration sample", async () => {
     const { thread, run, role, message } = await roleRunFixture("Find 410 engineers");
