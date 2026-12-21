@@ -17,6 +17,15 @@ export function runSecretKind(runId: string): string {
   return `run-secret:${runId}`;
 }
 
+export async function findRunSecret(
+  prisma: PrismaClient,
+  run: { id: string; spaceId: string; userId: string },
+) {
+  return prisma.secret.findFirst({
+    where: { spaceId: run.spaceId, userId: run.userId, kind: runSecretKind(run.id) },
+  });
+}
+
 export function normalizeSecretAskPurpose(purpose: string | undefined): SecretAskPurpose {
   return SecretAskPurpose.safeParse(purpose).data ?? "otp";
 }
@@ -37,12 +46,13 @@ export function secretPausedToolResult(): ApprovalPausedToolResult {
  * the secret is already gone on retry.
  */
 export async function commitConsumedRunSecret<TResult, TFailed>(input: {
-  deleteSecret: () => Promise<void>;
+  prisma: PrismaClient;
+  secretId: string;
   afterSecretTaken: () => Promise<TResult>;
   persist: (result: TResult) => Promise<boolean>;
   onPersistFailed: TFailed;
 }): Promise<TResult | TFailed> {
-  await input.deleteSecret();
+  await input.prisma.secret.delete({ where: { id: input.secretId } });
   const result = await input.afterSecretTaken();
   if (!(await input.persist(result))) return input.onPersistFailed;
   return result;

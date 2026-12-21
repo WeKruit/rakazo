@@ -13,9 +13,9 @@ import {
 } from "@rakazo/adapters/modules/secrets/bot-secrets";
 import {
   commitConsumedRunSecret,
+  findRunSecret,
   normalizeSecretAskPurpose,
   reconcileManagedConnection,
-  runSecretKind,
   secretPausedToolResult,
   tryCompleteConnectionWithCode,
 } from "@rakazo/adapters/modules/secrets/run-secret";
@@ -224,9 +224,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
           if (existing && args.replace !== true)
             return { saved: true, ...botSecretToolView(existing) };
         }
-        const storedSecret = await deps.prisma.secret.findFirst({
-          where: { spaceId: run.spaceId, userId: run.userId, kind: runSecretKind(run.id) },
-        });
+        const storedSecret = await findRunSecret(deps.prisma, run);
         if (storedSecret) {
           const plaintext = await deps.secretStore.load(storedSecret.ciphertext, storedSecret.id);
           secrets.register([plaintext]);
@@ -234,9 +232,8 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
           // The stored value is deleted before the connection uses it, so a retry never resubmits
           // a single-use code.
           return commitConsumedRunSecret({
-            deleteSecret: async () => {
-              await deps.prisma.secret.delete({ where: { id: storedSecret.id } });
-            },
+            prisma: deps.prisma,
+            secretId: storedSecret.id,
             afterSecretTaken: async () => {
               const connectionResult = connectionId
                 ? await tryCompleteConnectionWithCode(

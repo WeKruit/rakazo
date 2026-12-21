@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   commitConsumedRunSecret,
   createRunSecretWriter,
+  findRunSecret,
   normalizeSecretAskPurpose,
   reconcileManagedConnection,
   runSecretKind,
@@ -65,6 +66,37 @@ describe("secretPausedToolResult", () => {
 });
 
 describe("commitConsumedRunSecret", () => {
+  it("looks up only the current account and run", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    await expect(
+      findRunSecret({ secret: { findFirst } } as never, {
+        spaceId: "space-1",
+        userId: "user-1",
+        id: "run-1",
+      }),
+    ).resolves.toBeNull();
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { spaceId: "space-1", userId: "user-1", kind: "run-secret:run-1" },
+    });
+  });
+
+  it("stops before submission if another consumer already deleted the row", async () => {
+    const deleted = new Error("already deleted");
+    const afterSecretTaken = vi.fn();
+    const persist = vi.fn();
+    await expect(
+      commitConsumedRunSecret({
+        prisma: { secret: { delete: vi.fn().mockRejectedValue(deleted) } } as never,
+        secretId: "ask-1",
+        afterSecretTaken,
+        persist,
+        onPersistFailed: undefined,
+      }),
+    ).rejects.toBe(deleted);
+    expect(afterSecretTaken).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
+  });
+
   it("deletes the stored secret before connector side effects, then persists", async () => {
     const order: string[] = [];
     const result = { ok: true, submitted: true };
@@ -72,9 +104,8 @@ describe("commitConsumedRunSecret", () => {
 
     await expect(
       commitConsumedRunSecret({
-        deleteSecret: async () => {
-          order.push("delete");
-        },
+        prisma: { secret: { delete: async () => order.push("delete") } } as never,
+        secretId: "ask-1",
         afterSecretTaken: async () => {
           order.push("side-effect");
           return result;
@@ -96,7 +127,8 @@ describe("commitConsumedRunSecret", () => {
 
     await expect(
       commitConsumedRunSecret({
-        deleteSecret,
+        prisma: { secret: { delete: deleteSecret } } as never,
+        secretId: "ask-1",
         afterSecretTaken: async () => ({ ok: true, submitted: true }),
         persist: async () => false,
         onPersistFailed,
@@ -104,6 +136,7 @@ describe("commitConsumedRunSecret", () => {
     ).resolves.toBe(onPersistFailed);
 
     expect(deleteSecret).toHaveBeenCalledOnce();
+    expect(deleteSecret).toHaveBeenCalledWith({ where: { id: "ask-1" } });
   });
 });
 
