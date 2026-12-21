@@ -1798,6 +1798,80 @@ it("does not bind a direct answer or its compaction to a queued forward", async 
   }, state);
 });
 
+it.each(["forward", "direct", "restart", "combined", "unconfirmed", "prefetched", "folded"])("reports late SDK consumption without replay (%s)", async (mode) => {
+  const restart = mode === "restart";
+  const combined = mode === "combined" || mode === "folded";
+  const prefetched = mode === "prefetched";
+  const fromKruit = mode === "forward";
+  const rows = ["a", "b", "c"].map(id => ({
+    ...human, id, messageId: "copy-" + id, payload: { text: id, forwarded: fromKruit || id !== "a" },
+  }));
+  const state = new Map<string, unknown>();
+  if (combined || prefetched)
+    rows.push({ ...human, id: "d", messageId: "copy-d", payload: { text: "and tomorrow?", forwarded: mode === "folded" } });
+  if (restart) state.set("peerReturn", {
+    runId: "a", replyAddress: "kruit", sourceMessageId: "copy-b",
+    consumed: [{ inputId: "a" }, { inputId: "b", reportMessageId: "copy-b" }, { inputId: "c", reportMessageId: "copy-c" }],
+  });
+  await worker(rows, async function* (stop, next) {
+    const hooks = native.query.mock.lastCall![0].options.hooks;
+    const send = async (id: string) => {
+      const event = {
+        session_id: "native", tool_name: "SendMessage", tool_use_id: id,
+        tool_input: { to: "kruit", message: id },
+      };
+      const pre = hooks.PreToolUse.find((rule: { matcher: string }) => rule.matcher === "SendMessage");
+      const post = hooks.PostToolUse.find((rule: { matcher: string }) => rule.matcher === "^SendMessage$");
+      await pre.hooks[0]({ ...event, hook_event_name: "PreToolUse" });
+      await post.hooks[0]({ ...event, hook_event_name: "PostToolUse",
+        tool_response: { success: true, msg_id: "receipt-" + id } });
+    };
+    if (!restart) {
+      for (const row of rows) expect(await next()).toBe(row.id);
+      yield {
+        type: "assistant", uuid: "first", session_id: "native", parent_tool_use_id: null,
+        user_message_uuids: ["a"], message: { content: [] },
+      };
+      if (fromKruit) await send("first");
+      expect(await stop()).toEqual({});
+      yield { ...success("a"), user_message_uuids: ["a", "b", "c"] };
+    }
+    expect(state.get("peerReturn")).toMatchObject({ sourceMessageId: "copy-b" });
+    const receipt = await next();
+    expect(native.capturedInput.mock.lastCall?.[0].origin.kind).toBe("coordinator");
+    if (prefetched) {
+      yield { ...success("d"), result: "Tomorrow works." };
+      expect(native.finish).not.toHaveBeenCalled();
+    }
+    if (mode === "folded") yield {
+      type: "assistant", uuid: "follow", session_id: "native", parent_tool_use_id: null,
+      user_message_uuids: [receipt, "d"], message: { content: [] },
+    };
+    if (mode === "unconfirmed") {
+      expect(await stop({ stop_hook_active: true })).toEqual({});
+      yield { ...success(receipt), result: "NO_RESPONSE" };
+      expect(state.get("peerReturn")).toMatchObject({ sourceMessageId: "copy-b" });
+      expect(state.get("peerReturn")).not.toHaveProperty("receipt");
+      expect(native.finish.mock.calls.at(-1)?.[1]).toBeInstanceOf(Error);
+      return;
+    }
+    await send("remaining");
+    expect(native.sourceFor.mock.lastCall).toEqual([
+      "kruit", "remaining", { messageId: "copy-b" }, mode === "folded" ? ["copy-b", "copy-c", "copy-d"] : ["copy-b", "copy-c"],
+    ]);
+    const text = combined ? "Tomorrow works." : "I passed that to Kruit.";
+    const ids = combined ? [receipt, "d"] : [receipt];
+    yield { type: "assistant", uuid: "coord-answer", user_message_uuids: ids,
+      message: { content: [{ type: "text", text }] } };
+    yield { ...success(receipt), user_message_uuids: ids, result: text };
+  }, state);
+  expect(native.capturedInput).toHaveBeenCalledTimes(restart ? 1 : rows.length + 1);
+  expect(new Set(native.delivered.mock.calls.map((call) => call[2]))).toEqual(new Set(rows.map(row => row.id)));
+  const visible = restart ? [] : combined || prefetched ? ["Done", "Tomorrow works."] : ["Done"];
+  expect(native.post.mock.calls.map((call) => call[1])).toEqual(visible);
+  expect(native.finish).toHaveBeenCalledTimes(1);
+});
+
 it("keeps the return for a forwarded steer consumed after Kruit's first receipt", async () => {
   const state = new Map<string, unknown>();
   const rows = ["a", "b"].map(id => ({

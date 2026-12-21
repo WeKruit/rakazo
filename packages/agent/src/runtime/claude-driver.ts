@@ -49,6 +49,8 @@ import {
 import {
   acknowledgePeerReturn,
   currentReturnReceipt,
+  forwardedMessageId,
+  latePeerReturn,
   type PeerReturn,
   peerSends,
   reservePeerReturn,
@@ -189,6 +191,10 @@ type Run = {
   results?: ReturnType<typeof roleResults>;
   answer?: ClaudeCardAnswer;
 };
+function promptIds(frame: { user_message_uuid?: string; user_message_uuids?: string[] }) {
+  return frame.user_message_uuids ?? (frame.user_message_uuid ? [frame.user_message_uuid] : []);
+}
+
 function isRecruiterMessage(input: Input | undefined) {
   return (
     input?.kind === "message" &&
@@ -200,10 +206,6 @@ function isRecruiterMessage(input: Input | undefined) {
   );
 }
 
-function forwardedMessageId(input?: Input) {
-  return input?.kind === "message" && input.trigger === "user" &&
-    input.payload.forwarded && !input.payload.internal ? input.messageId : undefined;
-}
 
 function roleMailInputId(input: Input | undefined) {
   if (
@@ -750,10 +752,12 @@ async function runClaudeQuery(
       return prompts.filter(input => accepted(input) || recorded.includes(input));
     };
     const pendingForwards = async (current: NonNullable<typeof run>) => {
+      const prior = owed?.runId === current.id ? owed : undefined;
       const pending = (await turnPrompts(current)).filter(i =>
-        forwardedMessageId(i) && !current.forwardedForReturn?.has(i.id));
+        forwardedMessageId(i) && !current.forwardedForReturn?.has(i.id) &&
+        !prior?.consumed?.some(row => row.inputId === i.id));
       const next = pending[0];
-      if (next && !current.signal.aborted && (owed?.runId !== current.id || currentReturnReceipt(owed)))
+      if (next && !current.signal.aborted && !prior?.consumed && (!prior || currentReturnReceipt(prior)))
         await forwardedReturn(next, current.id);
       return pending;
     };
@@ -836,7 +840,31 @@ async function runClaudeQuery(
       if (event.stop_hook_active || !reasons.length) return {};
       return { decision: "block" as const, reason: reasons.join(" ") };
     };
-    let recoveringReturn = false;
+    let recoveringReturn: string | undefined;
+    // The first result was already shown. A coordinator-only report has no new public answer.
+    const reportOnly = (ids: readonly string[]) => Boolean(
+      recoveringReturn && owed?.consumed && ids.every(id => id === recoveringReturn),
+    );
+    const resumeReturn = (pending: PeerReturn) => {
+      const uuid = randomUUID();
+      recoveringReturn = uuid;
+      queue.push({
+        type: "user",
+        uuid,
+        session_id: endpoint.nativeSessionId,
+        parent_tool_use_id: null,
+        origin: { kind: "coordinator" },
+        client_composed: true,
+        message: {
+          role: "user",
+          content: [
+            "Kruit has not received this result. Report the outcome from the session history without repeating the work.",
+            JSON.stringify({ originalPeerRequest: pending.request }),
+          ].join("\n"),
+        },
+      });
+      wake?.();
+    };
     const readFacts = (input: Input, afterCompaction = false) =>
       config.runFacts(
         [inputMessage(input)], allSignals,
@@ -899,7 +927,10 @@ async function runClaudeQuery(
     // its files). Never enqueue an additional coordinator prompt for that copy.
     const queuedForward = owed?.sourceMessageId && queued.find((input) =>
       input.payload.forwarded && input.messageId === owed?.sourceMessageId);
-    if (queuedForward && !deferred && owed && !owed.callId &&
+    const returnInputs = (pending: PeerReturn) => pending.consumed
+      ? pending.consumed.flatMap(({ inputId }) => submitted.get(inputId) ?? queued.find(i => i.id === inputId) ?? [])
+      : queuedForward ? [queuedForward] : [];
+    if (queuedForward && !deferred && owed && !owed.callId && !owed.consumed &&
         !(await inTranscript([queuedForward])).length) await saveReturn(null);
     // A receipt created in this worker is already being processed by the SDK. Only
     // redrive receipts left by a previous worker; never send the peer message a second time.
@@ -1552,7 +1583,7 @@ async function runClaudeQuery(
             pumping: Boolean(pumping),
             settling,
             closing,
-            recoveringReturn,
+            recoveringReturn: !!recoveringReturn,
             resumeInput: resumeInput?.id ?? null,
             parked,
           });
@@ -1915,9 +1946,11 @@ async function runClaudeQuery(
                   let forwarded: Input[] = [];
                   if (online && !recorded && roleAgent && target === "kruit") {
                     forwarded = await pendingForwards(intendedRun);
-                    const sourceId = owed?.runId === intendedRun.id ? owed.sourceMessageId : undefined;
+                    const current = owed?.runId === intendedRun.id ? owed : undefined;
+                    const sourceId = current?.sourceMessageId;
                     const source = sourceId ? { messageId: sourceId } : handoffSource();
-                    const ids = forwarded.map(input => input.messageId!);
+                    const ids = current?.consumed?.flatMap(i => i.reportMessageId ? [i.reportMessageId] : []) ?? [];
+                    ids.push(...forwarded.map(input => input.messageId!));
                     if (!ids.length && source) ids.push(source.messageId);
                     roleBody = intendedRun.results?.report(raw.message!, ids) ?? raw.message;
                     roleBody = await endpoint.sourceFor(target, roleBody!, source, ids);
@@ -2065,9 +2098,12 @@ async function runClaudeQuery(
         if (allSignals.aborted) break;
         lastActivity = Date.now();
         if (run && (m.type === "assistant" || m.type === "stream_event") &&
-            m.session_id === endpoint.nativeSessionId && !m.parent_tool_use_id && m.user_message_uuid) {
-          run.promptIds ??= new Set();
-          for (const uuid of m.user_message_uuids ?? [m.user_message_uuid]) run.promptIds.add(uuid);
+          m.session_id === endpoint.nativeSessionId && !m.parent_tool_use_id) {
+          const ids = promptIds(m);
+          if (ids.length) {
+            run.promptIds ??= new Set();
+            for (const uuid of ids) run.promptIds.add(uuid);
+          }
         }
         if (m.type === "stream_event") {
           await streamPreview(m);
@@ -2167,14 +2203,14 @@ async function runClaudeQuery(
           run.apiFailure = m.error;
           if (m.error) await discardPreview();
           if (activeMailInput()) {
-            for (const uuid of m.user_message_uuids ??
-              (m.user_message_uuid ? [m.user_message_uuid] : [])) {
+            for (const uuid of promptIds(m)) {
               const input = uuid === resumeInput?.id ? resumeInput : submitted.get(uuid);
               if (input) observedMailInputs.set(uuid, input);
             }
           }
         }
         if (m.type === "assistant" && !m.parent_tool_use_id && !m.error && run) {
+          if (reportOnly(promptIds(m))) continue;
           if (resumeInput?.kind === "message" && !humanDecisionConsumed) {
             humanDecisionConsumed =
               m.user_message_uuid === resumeInput.id ||
@@ -2270,7 +2306,7 @@ async function runClaudeQuery(
         if (Object.keys(m.modelUsage ?? {}).length) await setValue("usage", priorUsage);
         const held = m.subtype === "success" ? m.deferred_tool_use : undefined;
         const consumed = [
-          ...(m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : [])),
+          ...promptIds(m),
           // Claude Code's re-run of a turn a restart cut off answers the interrupted message even
           // when a message folded into it takes over the echo (big-AY pause play 12-11: the
           // folded stop was acknowledged, the interrupted notice was not, and the role waited).
@@ -2330,7 +2366,9 @@ async function runClaudeQuery(
         const stoppedEntry = m.subtype === "success" ? postedAtStop.get(m.result) : undefined;
         const answerId = stoppedEntry ??
           (m.subtype === "success" && lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid);
-        if (!held && !error) {
+        const internalReport = !incoming.length && reportOnly(consumed);
+        if (internalReport) projection.dropSteps(id);
+        else if (!held && !error) {
           const answeredSteer = consumed.some((uuid) =>
             isRecruiterMessage(uuid === resumeInput?.id ? resumeInput : submitted.get(uuid)),
           );
@@ -2380,6 +2418,7 @@ async function runClaudeQuery(
         // Only the visible result of one human exchange can own a suggestion.
         const prediction =
           draftGrant !== null &&
+          !internalReport &&
           endpoint.recruiting &&
           isRecruiterMessage(run.input) &&
           run.input?.messageId &&
@@ -2410,8 +2449,22 @@ async function runClaudeQuery(
           settling = false;
           continue;
         }
-        if (!held && !error && owed?.runId === id && !currentReturnReceipt(owed))
-          getLogger().warn("recruiting.peer_return.missing", { runId: id });
+        if (roleAgent && !held && !error && !run.signal.aborted) {
+          const current = owed?.runId === id ? owed : undefined;
+          const queued = !!(recoveringReturn && current?.consumed && consumed.length && !consumed.includes(recoveringReturn));
+          const pending = latePeerReturn(id, current, consumed.flatMap(uuid => submitted.get(uuid) ?? []),
+            run.forwardedForReturn, queued);
+          if (pending) {
+            await saveReturn(pending);
+            if (!queued) resumeReturn(pending);
+            settling = false;
+            continue;
+          }
+          if (current && !currentReturnReceipt(current)) {
+            getLogger().warn("recruiting.peer_return.missing", { runId: id });
+            if (current.consumed) error = new Error("The role finished the work but its report to Kruit was not confirmed.");
+          }
+        }
         getLogger().info("recruiting.sdk.result", {
           id,
           terminal: m.subtype === "success" ? m.terminal_reason : m.subtype,
@@ -2476,21 +2529,23 @@ async function runClaudeQuery(
           acknowledgements.push(run.input);
         const settledReturn =
           owed?.runId === id && currentReturnReceipt(owed) && !held ? owed : undefined;
-        // A forwarded request can already have a visible role reply when the
-        // worker dies before sending its result back to Kruit.
-        if (recoveringReturn && settledReturn && queuedForward && !acknowledgements.includes(queuedForward))
-          acknowledgements.push(queuedForward);
+        // SDK consumption is independent of the peer receipt. An unconfirmed report
+        // cannot make completed work eligible for execution a second time.
+        const recovered = recoveringReturn && owed?.runId === id && (owed.consumed || settledReturn) ? owed : undefined;
+        if (recovered)
+          for (const input of returnInputs(recovered))
+            if (!acknowledgements.some(i => i.id === input.id)) acknowledgements.push(input);
         await finish(
           error,
           settledReturn,
-          (checkpointReceipt || settledReturn) && !held
+          (checkpointReceipt || settledReturn || recovered) && !held
             ? {
                 receipts: acknowledgements,
                 resumeCheckpoint: resumeInput && deferred ? deferred.id : undefined,
               }
             : undefined,
         );
-        recoveringReturn = false;
+        recoveringReturn = undefined;
         if (settledReturn && settledReturn === owed) owed = null;
         for (const i of acknowledgements) await mark(i, id);
         resumeInput = undefined;
@@ -2634,27 +2689,11 @@ async function runClaudeQuery(
                   "The previous worker submitted a result to Kruit, but its delivery is unconfirmed. It was not sent again.",
                 ),
             settledReturn,
-            { receipts: [...observedMailInputs.values(), ...(queuedForward ? [queuedForward] : [])] },
+            { receipts: [...observedMailInputs.values(), ...returnInputs(settledReturn)] },
           );
           if (settledReturn === owed) owed = null;
         } else {
-          recoveringReturn = true;
-          queue.push({
-            type: "user",
-            uuid: randomUUID(),
-            session_id: endpoint.nativeSessionId,
-            parent_tool_use_id: null,
-            origin: { kind: "coordinator" },
-            client_composed: true,
-            message: {
-              role: "user",
-              content: [
-                "Kruit's request to this role session has no returned result yet. Completed work and tool receipts from this session are in its history.",
-                JSON.stringify({ originalPeerRequest: owed.request }),
-              ].join("\n"),
-            },
-          });
-          wake?.();
+          resumeReturn(owed);
         }
       }
     }
