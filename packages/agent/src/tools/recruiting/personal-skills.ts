@@ -63,36 +63,42 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
       // makes its own skills), so only publish, which copies the recruiter's own wording, matches
       // that wording against their message. Every operation still runs only on a recruiter's own
       // request, never on candidate mail or a routine (security, Development standard 12).
-      const quoted = input.operation === "publish";
-      const source = await deps.prisma.message.findFirst({
-        where: { id: turn.run.sourceMessageId, threadId: turn.thread.id },
-        include: humanMessageInclude,
-      });
-      if (!source || !containsRequest(source, quoted ? input.sourceQuote : ""))
-        throw new Error("Quote the recruiter's original request.");
-      let approval = source;
-      const forwardedId = originalRecruiterMessageId(source.clientNonce);
-      if (forwardedId) {
-        const global = await deps.prisma.message.findFirst({
-          where: {
-            id: forwardedId,
-            thread: {
-              spaceId: turn.actor.spaceId,
-              userId: turn.actor.userId,
-              groupId: { startsWith: "recruiting-global-" },
-            },
-          },
+      const recruiterRequest = async (messageId: string, quote: string) => {
+        const source = await deps.prisma.message.findFirst({
+          where: { id: messageId, threadId: turn.thread.id },
           include: humanMessageInclude,
         });
-        if (!containsRequest(global, quoted ? input.sourceQuote : ""))
-          throw new Error("The original request in Kruit does not match.");
-        approval = global;
-      } else if (
-        turn.run.trigger !== "user" ||
-        source.clientNonce?.startsWith(roleSourceNonce(""))
-      ) {
-        throw new Error("This source is not a recruiter's personal skill request.");
-      }
+        if (!containsRequest(source, quote))
+          throw new Error("Quote the recruiter's original request.");
+        const forwardedId = originalRecruiterMessageId(source.clientNonce);
+        if (forwardedId) {
+          const global = await deps.prisma.message.findFirst({
+            where: {
+              id: forwardedId,
+              thread: {
+                spaceId: turn.actor.spaceId,
+                userId: turn.actor.userId,
+                groupId: { startsWith: "recruiting-global-" },
+              },
+            },
+            include: humanMessageInclude,
+          });
+          if (!containsRequest(global, quote))
+            throw new Error("The original request in Kruit does not match.");
+          return global;
+        }
+        if (
+          turn.run.trigger !== "user" ||
+          source.clientNonce?.startsWith(roleSourceNonce(""))
+        ) {
+          throw new Error("This source is not a recruiter's personal skill request.");
+        }
+        return source;
+      };
+      const messageId = input.operation === "publish" ? turn.turnMessage?.id : turn.run.sourceMessageId;
+      if (!messageId) throw new Error("Quote the recruiter's original request.");
+      if (messageId !== turn.run.sourceMessageId) await recruiterRequest(turn.run.sourceMessageId, "");
+      const approval = await recruiterRequest(messageId, input.operation === "publish" ? input.sourceQuote : "");
       const bot = await deps.prisma.bot.findFirst({
         where: {
           id: call.scope.botId,

@@ -7,7 +7,7 @@ import { boundDirectApprovalRequest, GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db"
 import { admitRecruitingCrmImport, claimRecruitingCrmImport, resolveRecruitingCrmImport } from "@rakazo/domain/roles"
-import { bindRecruitingSchedulingOperation, loadVerifiedRecruitingSchedulingPlan, prepareRecruitingSchedulingPlan, recordRecruitingInterviewOutcome } from "@rakazo/domain/interviews";
+import { bindRecruitingSchedulingOperation, loadVerifiedRecruitingSchedulingPlan, prepareRecruitingSchedulingPlan } from "@rakazo/domain/interviews";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "@rakazo/adapters/modules/calendar-approval";
 import { parseConnectorToolArgs } from "@rakazo/adapters/modules/lazy-tool-catalog";
@@ -21,6 +21,7 @@ import type {
 } from "../../../tools/_kit/contract.js";
 import { effectKey } from "../../../tools/_kit/effects.js";
 import { recruitingCatalog } from "./catalog.js";
+import { personalSkillsTool } from "./personal-skills.js";
 import { schedulingTool } from "./scheduling.js";
 import { gmailReplyHeaders } from "@rakazo/adapters/modules/gmail-message";
 import { withEffect } from "./effects.js";
@@ -47,7 +48,6 @@ vi.mock("@rakazo/domain/interviews", async (importOriginal) => ({
   loadVerifiedRecruitingSchedulingPlan: vi.fn(),
   prepareRecruitingSchedulingPlan: vi.fn(),
   bindRecruitingSchedulingOperation: vi.fn(),
-  recordRecruitingInterviewOutcome: vi.fn(async () => ({ outcome: "advance", round: 2 })),
 }));
 
 const scope: ToolScope = {
@@ -551,6 +551,65 @@ describe("recruiting_role", () => {
   });
 });
 
+function steeredTurn(start: string, current: string) {
+  const prisma = turnPrisma();
+  const run = { id: "run-1", ...scope, trigger: "user", sourceMessageId: "start" };
+  vi.mocked(prisma.run.findFirst).mockResolvedValue(run as never);
+  vi.mocked(prisma.thread.findFirst).mockResolvedValue({
+    id: "thread", groupId: null, activeRecruitingRoleId: "role",
+    activeRecruitingRole: { id: "role", spaceId: "space", userId: "user", archivedAt: null },
+  } as never);
+  const findFirst = vi.fn(async ({ where }: { where: { id: string; threadId: string } }) => {
+    if (where.threadId !== "thread" || !["start", "current"].includes(where.id)) return null;
+    return {
+      id: where.id, threadId: "thread", role: "user", botId: null, runId: null,
+      externalTranscriptFor: null, clientNonce: null,
+      blocks: [{ kind: "text", text: where.id === "start" ? start : current }],
+    };
+  });
+  Object.assign(prisma.message, { findFirst });
+  return { prisma, run, call: { ...callWith(ledger()), promptMessageId: "current" } };
+}
+
+describe("recruiting_personal_skills", () => {
+  const publish = {
+    operation: "publish", name: "review", description: "Review evidence", roleScope: { kind: "all" },
+    procedureSource: "currentRequest", sourceQuote: "Save this skill", procedureQuote: "Check evidence.",
+  };
+  const request = "Save this skill. Check evidence.";
+
+  it("does not reuse withdrawn permission or accept another conversation's message", async () => {
+    const { prisma, call } = steeredTurn(request, "Cancel that request.");
+    vi.mocked(prisma.bot.findFirst).mockResolvedValue({ spawnKey: "recruiting:role:main" } as never);
+    const create = vi.fn();
+    Object.assign(prisma, { agentSkill: { create } });
+    const tool = personalSkillsTool({ prisma, events: {} as never });
+    await expect(tool.run(publish, { ...call, promptMessageId: "other-role" })).rejects.toThrow("conversation");
+    await expect(tool.run(publish, call)).rejects.toThrow("original request");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("binds publication to the current quote only in a recruiter-started run", async () => {
+    const { prisma, call, run } = steeredTurn("Review the evidence.", request);
+    vi.mocked(prisma.bot.findFirst).mockResolvedValue({ spawnKey: "recruiting:role:main" } as never);
+    const create = vi.fn().mockResolvedValue({ roleIds: [], createdAt: new Date(), updatedAt: new Date() });
+    Object.assign(prisma, { agentSkill: { create } });
+    const tool = personalSkillsTool({ prisma, events: {} as never });
+    run.trigger = "wake";
+    await expect(tool.run(publish, call)).rejects.toThrow("nothing was saved");
+    expect(create).not.toHaveBeenCalled();
+    run.trigger = "user";
+    run.sourceMessageId = "other-role";
+    await expect(tool.run(publish, call)).rejects.toThrow("original request");
+    expect(create).not.toHaveBeenCalled();
+    run.sourceMessageId = "start";
+    await tool.run(publish, call);
+    const content = create.mock.calls[0]![0].data.content;
+    expect(content).toMatch(/approvalMessageId: .*current/);
+    expect(content).toMatch(/procedureMessageId: .*current/);
+  });
+});
+
 describe("recruiting_feedback", () => {
   it("records nothing for a hold or pass the model only inferred", async () => {
     const prisma = turnPrisma();
@@ -579,13 +638,13 @@ describe("recruiting_feedback", () => {
 
   // 12-15 stage: the role kept post-interview answers as notes; the outcome is feedback now.
   it("records an interview outcome on the conversation's role, as the Interview page does", async () => {
-    const prisma = turnPrisma();
-    vi.mocked(prisma.thread.findFirst).mockResolvedValue({
-      id: "thread",
-      groupId: null,
-      activeRecruitingRoleId: "role",
-    } as never);
-    const effects = ledger();
+    const { prisma, call } = steeredTurn("When is the interview?", "Advance. Strong on ledgers");
+    vi.mocked(prisma.recruitingRole.findFirst).mockResolvedValue({ id: "role" } as never);
+    const upsert = vi.fn().mockImplementation(({ create }) => ({ ...create, updatedAt: new Date() }));
+    Object.assign(prisma, {
+      recruitingInterviewEvent: { findMany: vi.fn().mockResolvedValue([{ roleId: "role", event: { id: "event-1" } }]) },
+      recruitingInterviewOutcome: { upsert },
+    });
     const feedback = await definitionNamed("recruiting_feedback", prisma);
     if (feedback.effect !== "internal") throw new Error("no feedback tool");
     const args = feedback.prepareArguments!({
@@ -595,16 +654,18 @@ describe("recruiting_feedback", () => {
       outcome: "advance",
       feedback: "Strong on ledgers",
     });
-    await expect(feedback.run(args, callWith(effects))).resolves.toEqual({
-      outcome: "advance",
-      round: 2,
+    await expect(feedback.run({ ...args, eventId: "other-role" }, call)).rejects.toThrow("this role");
+    expect(upsert).not.toHaveBeenCalled();
+    await expect(feedback.run(args, call)).resolves.toMatchObject({ outcome: "advance", round: 1 });
+    const data = {
+      spaceId: "space", userId: "user", recordedBy: "agent", sourceMessageId: "current",
+      outcome: "advance", feedback: "Strong on ledgers",
+    };
+    expect(upsert).toHaveBeenCalledWith({
+      where: { roleId_eventId: { roleId: "role", eventId: "event-1" } },
+      create: expect.objectContaining(data),
+      update: expect.objectContaining(data),
     });
-    expect(vi.mocked(recordRecruitingInterviewOutcome)).toHaveBeenCalledWith(
-      prisma,
-      expect.objectContaining({ spaceId: "space", userId: "user" }),
-      { roleId: "role", eventId: "event-1", outcome: "advance", feedback: "Strong on ledgers" },
-      { recordedBy: "agent", sourceMessageId: null },
-    );
   });
 });
 

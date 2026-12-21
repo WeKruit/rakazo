@@ -149,7 +149,7 @@ async function recordInterviewFeedback(
       prisma,
       turn.actor,
       { ...outcome, roleId },
-      { recordedBy: "agent", sourceMessageId: turn.run.sourceMessageId },
+      { recordedBy: "agent", sourceMessageId: turn.turnMessage?.id ?? null },
     )) as unknown as ToolOutput;
   } catch (error) {
     if (error instanceof IsolationError) throw new Error(error.message);
