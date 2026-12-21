@@ -1,9 +1,6 @@
-interface RequestSource {
-  messageId: string;
-  materialMessageId?: string;
-  originalRequestId?: string | null;
-  words?: string;
-}
+import type { RoleSource } from "@rakazo/adapters/modules/recruiting/roles/role-start";
+
+type RequestSource = RoleSource & { words?: string };
 
 interface Handoff {
   address: string;
@@ -24,7 +21,9 @@ export class RoleHandoffs {
       item.address === address &&
       item.source.messageId === source.messageId &&
       item.source.originalRequestId === source.originalRequestId &&
-      item.source.materialMessageId === source.materialMessageId,
+      (source.materialRef || item.source.materialRef
+        ? item.source.materialRef === source.materialRef
+        : item.source.materialMessageId === source.materialMessageId),
     );
     const previous = index < 0 ? undefined : this.requests.splice(index, 1)[0];
     this.requests.push(previous ?? { address, source, opening });

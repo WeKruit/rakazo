@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
 import { containsSecret } from "@rakazo/core";
 
-export const RECRUITING_CLAUDE_MODEL = "claude-opus-5-5";
-
 /** Join generation, impression and acceptance without logging the transcript or actor. */
 export function draftFeedbackId(actor: { spaceId: string; userId: string }, messageId: string) {
   return createHash("sha256")

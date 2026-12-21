@@ -1,4 +1,4 @@
-import type { RecruitingCandidateSelection } from "@rakazo/contracts";
+import type { AgentSkillSelection, RecruitingCandidateSelection } from "@rakazo/contracts";
 import { useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import type {
@@ -128,7 +128,7 @@ export function useShellRecruiting({
     mentions: ComposerMention[],
     clientNonce: string,
     retry?: boolean,
-    options?: { attachments?: false; selection?: RecruitingCandidateSelection },
+    options?: { attachments?: false; selection?: RecruitingCandidateSelection; skillSelection?: AgentSkillSelection },
   ) => Promise<boolean>;
   setRoleChatOpen: (open: boolean) => void;
   snapshotRef: RefObject<ThreadSnapshot | null>;

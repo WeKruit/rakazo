@@ -1,5 +1,6 @@
 import { tmpdir } from "node:os";
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
+import type { SkillRecord } from "@rakazo/core";
 import { afterEach, expect, it, vi } from "vitest";
 import { driveClaudeRecruitingSession } from "./claude-driver.js";
 import { openClaudePeer } from "./claude-peers.js";
@@ -17,6 +18,8 @@ const native = vi.hoisted(() => ({
   toolContext: vi.fn(async () => ({ ...key, roleId: "role-one", hideVendors: true })),
   approvalMailbox: vi.fn(),
   connectorTools: vi.fn((): { name: string }[] => []),
+  skills: [] as SkillRecord[],
+  currentSkills: vi.fn<() => Promise<SkillRecord[]>>(),
   capturedInput: vi.fn(),
   beforeFinish: vi.fn(),
   post: vi.fn(),
@@ -27,6 +30,7 @@ const native = vi.hoisted(() => ({
   title: "role-one",
   applyFlagSettings: vi.fn(async () => {}),
   openRequest: vi.fn(async (): Promise<string | null> => null),
+  recheck: vi.fn(),
   judgeYes: vi.fn(async (): Promise<number | undefined> => undefined),
   runFacts: vi.fn(async (): Promise<unknown> => []),
   folded: vi.fn(async (..._args: unknown[]): Promise<string[]> => []),
@@ -37,7 +41,7 @@ vi.mock("./claude-peer-inbox.js", async (load) => ({
   foldedSupervisorPrompts: native.folded,
 }));
 vi.mock("@rakazo/adapters/modules/recruiting/search/open-request-at-stop", () => ({ openRequestAtStop: native.openRequest }));
-vi.mock("@rakazo/adapters/modules/recruiting/candidates/recheck-shown", () => ({ recheckShownPeople: vi.fn() }));
+vi.mock("@rakazo/adapters/modules/recruiting/candidates/recheck-shown", () => ({ recheckShownPeople: native.recheck }));
 vi.mock("@anthropic-ai/claude-agent-sdk", async (load) => ({ ...(await load<typeof import("@anthropic-ai/claude-agent-sdk")>()), query: native.query }));
 vi.mock("@rakazo/domain/conversations", async (load) => ({
   ...(await load<typeof import("@rakazo/domain/conversations")>()),
@@ -55,14 +59,17 @@ vi.mock("@rakazo/adapters/modules/candidate-mail-disposition", () => ({
   roleMailDispositionProgress: native.unresolved,
 }));
 vi.mock("@rakazo/adapters/modules/send-confirmation", () => ({ closeUnusedCardConfirmations: vi.fn() }));
-vi.mock("./session-load.js", () => ({
-  RECRUITING_CLAUDE_MODEL: "fake",
+vi.mock("./claude-model.js", () => ({
+  RECRUITING_CLAUDE_MODEL: { id: "fake", provider: "anthropic", acceptsImages: true },
   recruitingClaudeEffort: vi.fn(),
+}));
+vi.mock("./session-load.js", () => ({
   loadSessionConfig: async () => ({
+    systemPrompt: "Assigned instructions.",
     toolContext: native.toolContext,
-    skills: [],
+    skills: native.skills,
     storedToolName: (name: string) => name,
-    currentSkills: async () => [],
+    currentSkills: async () => (await native.currentSkills()) ?? native.skills,
     runFacts: native.runFacts,
     toolSet: { tools: [{ name: "ask_user" }, { name: "mail__reply_to_email" }, { name: "recruiting_scheduling" }, ...native.connectorTools()] },
   }),
@@ -90,11 +97,10 @@ vi.mock("./claude-peers.js", async (load) => ({
   })),
 }));
 vi.mock("./claude-tool-server.js", () => ({
-  createClaudeToolServer: vi.fn(() => ({ before: native.prepareTool, catalogDigest: "a".repeat(64) })),
+  createClaudeToolServer: vi.fn(() => ({ before: native.prepareTool, catalogDigest: "a".repeat(64), capabilities: "assigned_tool: read" })),
   listenClaudeTools: async () => ({ close: vi.fn() }),
   claudeRecruitingSpecialists: vi.fn(),
 }));
-vi.mock("./claude-skills.js", () => ({ writeClaudeSkills: async () => [] }));
 vi.mock("./claude-transcript.js", () => ({ claudeTranscript: vi.fn() }));
 vi.mock("./run-projection.js", () => ({
   createRunProjection: () => ({
@@ -246,6 +252,64 @@ const textStart = (id: string) => [
 ] as const;
 const textDelta = (text: string, fields?: object) =>
   partial({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }, fields);
+
+it.each(["kruit", "role-one"])("supplies %s with assigned instructions and tool discovery without a second recruiting playbook", async (title) => {
+  native.title = title;
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (_stop, next) {
+    yield success(await next());
+  });
+  const { systemPrompt, tools } = native.query.mock.lastCall![0].options;
+  expect(tools).toEqual(expect.arrayContaining(["Skill", "ToolSearch", "SendMessage"]));
+  expect(systemPrompt.append).toContain("Assigned instructions.");
+  expect(systemPrompt.append).toContain("assigned_tool: read");
+  // These belong to the actual tool definition and its assigned skill.
+  expect(systemPrompt.append).not.toMatch(/new_role\.client|convert_interview_time|read_send_receipts|assignmentDispatched/);
+});
+
+it("delivers a live correction with SDK human priority and leaves an independently queued request for its own turn", async () => {
+  const first = { ...human, messageId: "first" };
+  const queued = { ...human, id: "queued", messageId: "later", kind: "followUp" };
+  const steer = { ...human, id: "correction", messageId: "change", payload: { text: "/adjust @the-team" } };
+  await worker([first, queued, steer], async function* (_stop, next) {
+    const ids = [await next(), await next()];
+    expect(ids).toEqual([first.id, steer.id]);
+    const [initial, correction] = native.capturedInput.mock.calls.map(([item]) => item);
+    expect(initial.priority).not.toBe("now");
+    expect(correction).toMatchObject({
+      uuid: steer.id, priority: "now", origin: { kind: "human" }, client_composed: true,
+    });
+    expect(correction.message.content).toContainEqual({ type: "text", text: steer.payload.text });
+    yield { ...success(first.id), user_message_uuids: ids };
+  });
+  expect(native.delivered.mock.calls.map((call) => call[2])).toEqual([first.id, steer.id]);
+});
+
+it("does not initiate a candidate recheck when the SDK finishes an unrelated turn", async () => {
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    expect(await stop()).toEqual({});
+    yield success(id);
+  });
+  expect(native.recheck).not.toHaveBeenCalled();
+  expect(native.openRequest).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ threadId: key.threadId }), {
+    messageId: input.messageId,
+  });
+});
+
+it("passes the source of a background result through to the unfinished work check", async () => {
+  const input = { id: "result", kind: "followUp", trigger: "recruiting_checkin",
+    payload: { internal: true, text: "Results saved", recruitingRequestId: "request" } };
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    expect(await stop()).toEqual({});
+    yield success(id);
+  });
+  expect(native.openRequest).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+    recruitingRequestId: "request",
+  });
+});
 
 it("streams only the recruiter's top-level text before posting one settled SDK entry", async () => {
   const input = { ...human, messageId: "typed" };
@@ -438,6 +502,8 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
   native.title = "role-one";
+  native.skills = [];
+  native.currentSkills.mockReset();
 });
 
 it.each([
@@ -1180,6 +1246,19 @@ it("gives a resumed session changed instructions once, in its next message", asy
 
 // Stage 12-16: Kruit's watch had the skill that names recruiting_candidates "today", but its
 // resumed session still listed the tool as recorded before the release, without that operation.
+it("retries catalog refresh on the next session if the SDK did not compact", async () => {
+  const state = new Map<string, unknown>([["transcript", true], ["tools", "old"]]);
+  const turn = () => worker([human], async function* (_stop, next) { yield success(await next()); }, state);
+  await turn();
+  expect(state.get("tools")).toBe("old");
+  native.compact.mockImplementationOnce(async function* () {
+    yield { type: "system", subtype: "compact_boundary" };
+  });
+  await turn();
+  expect(native.compact).toHaveBeenCalledTimes(2);
+  expect(state.get("tools")).toBe("a".repeat(64));
+});
+
 it("compacts a resumed session whose tools changed, once, before its next turn", async () => {
   const turn = (state: Map<string, unknown>, id: string) =>
     worker([{ ...human, id }], async function* (_stop, next) {
@@ -1618,6 +1697,75 @@ it("reopens the same suspended connection when authorization commits during cata
   expect(native.query).toHaveBeenCalledTimes(1);
   expect(native.delivered.mock.calls.filter((call) => call[2] === connected.id)).toHaveLength(1);
   expect(native.dispatch).not.toHaveBeenCalled();
+});
+
+it("reopens an idle session with the changed skill catalog before consuming the pending message", async () => {
+  const input = { ...human, messageId: "typed" };
+  native.skills = [{ id: "archived", name: "Review", readOnly: false, source: "user", description: "Review", content: "saved" }];
+  native.currentSkills.mockImplementationOnce(async () => (native.skills = []));
+  let attempts = 0;
+  await worker([input], async function* (_stop, next, read) {
+    if (++attempts === 1) {
+      expect((await read()).done).toBe(true);
+      return;
+    }
+    expect(native.query.mock.lastCall![0].options.skills).toEqual([]);
+    yield success(await next());
+  });
+  expect(attempts).toBe(2);
+  expect(native.delivered).toHaveBeenCalledTimes(1);
+});
+
+it("reconstructs the bound brief and currently assigned skill references without copying procedure bodies on compact", async () => {
+  const product: SkillRecord = {
+    name: "Role documents", description: "Documents", content: "PRIVATE BODY", source: "builtin", readOnly: true,
+  };
+  const privateSkill: SkillRecord = { ...product, id: "mine", revision: 3, source: "user", readOnly: false };
+  native.skills = [product, privateSkill];
+  const input = { ...human, messageId: "copy", payload: { forwarded: true, materialRef: "file-a", text: "Both jobs" } };
+  const steer = { ...human, id: "adjust", messageId: "change" };
+  await worker([input, steer], async function* (_stop, next) {
+    const id = await next();
+    const { hooks, skills } = native.query.mock.lastCall![0].options;
+    const read = async () => {
+      const output = await hooks.SessionStart[0].hooks[0]({ hook_event_name: "SessionStart", source: "compact", session_id: "native" });
+      return output.hookSpecificOutput?.additionalContext ?? "";
+    };
+    const first = await read();
+    expect(first).toContain("file-a");
+    expect(first).toContain(skills[0]);
+    expect(first).toContain(skills[1]);
+    expect(first).not.toContain(product.content);
+    yield { type: "system", subtype: "compact_boundary" };
+    expect(await next()).toBe(steer.id);
+    native.currentSkills.mockResolvedValue([product]);
+    const second = await read();
+    expect(second).toContain("file-a");
+    expect(second).toContain(skills[0]);
+    expect(second).not.toContain(skills[1]);
+    const guard = hooks.PreToolUse.find((hook: { matcher: string }) => hook.matcher === "Skill");
+    expect(await guard.hooks[0]({ hook_event_name: "PreToolUse", tool_input: { skill: skills[1] } }))
+      .toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    yield { ...success(id), user_message_uuids: [id, steer.id] };
+  });
+});
+
+it("rereads the current state for each SDK compaction even when two occur within seconds", async () => {
+  let revision = 1;
+  native.runFacts.mockImplementation(async () => [{ role: "user", content: "role revision " + revision }]);
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    const { hooks } = native.query.mock.lastCall![0].options;
+    for (revision of [2, 3]) {
+      const args = { hook_event_name: "SessionStart", source: "compact", session_id: "native" };
+      const partials = await Promise.all(hooks.SessionStart.map((rule: { hooks: ((e: object) => Promise<unknown>)[] }) => rule.hooks[0]!(args)));
+      expect(partials[0].hookSpecificOutput.additionalContext).toContain("role revision " + revision);
+      yield { type: "system", subtype: "compact_boundary" };
+    }
+    yield success(id);
+  });
+  expect(native.runFacts).toHaveBeenCalledTimes(3);
 });
 
 it("reads the run's facts again from the records when a compaction happens inside the run", async () => {

@@ -3,11 +3,9 @@ import type { Actor, AgentSkill, AgentSkillRoleScope, AgentSkillSource } from "@
 import {
   buildSkillMd,
   findSkillByName,
-  isRecruitingSkillName,
   isSkillReadOnly,
   parseSkillMd,
   type SkillSource,
-  withoutRecruitingSkillCopies,
 } from "@rakazo/core";
 import { IsolationError, type PrismaClient } from "@rakazo/db";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.js";
@@ -183,7 +181,7 @@ export function createPersonalSkillsService(prisma: PrismaClient) {
         },
         orderBy: [{ name: "asc" }, { id: "asc" }],
       });
-      const row = findSkillByName(withoutRecruitingSkillCopies(rows), name);
+      const row = findSkillByName(rows, name);
       if (row) return mapAgentSkill(row);
       const builtin = findSkillByName(builtinAgentSkillCatalog(), name);
       if (!builtin) throw new IsolationError();
@@ -203,22 +201,6 @@ export function createPersonalSkillsService(prisma: PrismaClient) {
     ): Promise<AgentSkill> {
       const resolved = resolveSkillContent(input);
       const roleIds = await validatedRoleIds(actor, input.roleScope ?? { kind: "all" });
-      const clash = await prisma.agentSkill.findFirst({
-        where: {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          name: { equals: resolved.name, mode: "insensitive" },
-        },
-      });
-      if (
-        clash ||
-        builtinAgentSkillCatalog().some(
-          (s) => s.name.toLowerCase() === resolved.name.toLowerCase(),
-        ) ||
-        isRecruitingSkillName(resolved.name)
-      ) {
-        throw new ORPCError("CONFLICT", { message: "A skill with that name already exists." });
-      }
       try {
         const row = await prisma.agentSkill.create({
           data: {
@@ -272,25 +254,6 @@ export function createPersonalSkillsService(prisma: PrismaClient) {
         : contentChanged
           ? resolveSkillContent({ ...input, prior: existing })
           : existing;
-      if (!findSkillByName([existing], resolved.name)) {
-        const clash = await prisma.agentSkill.findFirst({
-          where: {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            name: { equals: resolved.name, mode: "insensitive" },
-            NOT: { id: existing.id },
-          },
-        });
-        if (
-          clash ||
-          builtinAgentSkillCatalog().some(
-            (s) => s.name.toLowerCase() === resolved.name.toLowerCase(),
-          ) ||
-          isRecruitingSkillName(resolved.name)
-        ) {
-          throw new ORPCError("CONFLICT", { message: "A skill with that name already exists." });
-        }
-      }
       // Mutate only owner-scoped user rows (never builtin/plugin), even if source was tampered.
       try {
         const [updated] = await prisma.agentSkill.updateManyAndReturn({

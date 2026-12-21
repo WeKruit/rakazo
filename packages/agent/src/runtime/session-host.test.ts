@@ -50,6 +50,7 @@ import type {
   SessionLeaseKeeper,
 } from "./session-host.js";
 import { inputMessage, runSessionHost, STOPPED_FACT } from "./session-host.js";
+import { withForcedSkill } from "./session-load.js";
 import { createToolGate } from "./tool-gate.js";
 import type { SendToolDefinition, ToolScope, ToolServices } from "../../tools/_kit/contract.js";
 import { buildToolSet } from "./pi-tool-set.js";
@@ -328,6 +329,52 @@ describe("session host", () => {
     });
     expect(message.content).toEqual([{ type: "text", text: "Tuesday 2:30" }]);
   });
+
+  it("keeps each Pi prompt skill pick separate from namesakes, stale picks and typed commands", async () => {
+    const { faux, models, model } = fauxModels();
+    const read: string[][] = [];
+    await settle(faux, [(context: TranscriptContext) => {
+      read.push(userTexts(context));
+      return fauxAssistantMessage("ok");
+    }]);
+    const personal = {
+      id: "mine", revision: 2, name: "Daily", source: "user" as const,
+      description: "Review", content: "Private steps", readOnly: false,
+    };
+    const product = {
+      ...personal, id: "builtin:Daily", revision: 1, source: "builtin" as const,
+      content: "Product steps", readOnly: true,
+    };
+    const inputs = memoryInputs();
+    const prior = (id: string, skillSelection?: { id: string; revision: number }) =>
+      inputMessage({ id, seq: 1, kind: "message", trigger: "user", payload: { text: "/Daily", skillSelection } });
+    const host = track(startHost({
+      openSession: memorySessions(),
+      inputs,
+      config: () => buildSessionConfig({
+        models, model, tools: [], systemPrompt: "Test agent.",
+        runFacts: withForcedSkill(async () => [personal, product], async () => undefined),
+      }),
+      catchUp: async () => ({
+        messages: [
+          inputMessage({ id: "routine", seq: 1, kind: "message", trigger: "routine", payload: { text: "@Daily" } }),
+          prior("typed"),
+          prior("stale", { id: personal.id, revision: 1 }),
+          prior("picked", { id: personal.id, revision: 2 }),
+        ],
+        seen: async () => {},
+      }),
+    }));
+    inputs.submit("message", "/Daily", "user", { skillSelection: { id: product.id, revision: 1 } });
+    host.notify();
+    await vi.waitFor(() => expect(read).toHaveLength(1));
+    expect(read[0]).toEqual([
+      "@Daily", "/Daily", "/Daily", "/Daily", "/Daily",
+      expect.stringContaining(personal.content),
+      expect.stringContaining(personal.content), personal.content, product.content,
+    ]);
+  });
+
   it("places each run's facts after its prompt, where the model reads them", async () => {
     const { faux, models, model } = fauxModels();
     const read: string[][] = [];

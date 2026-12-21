@@ -146,6 +146,25 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       await createThreadMessage(p,{threadId:other.thread!.id,role:"user",blocks:[{kind:"text",text:"synthetic-brief"}]});
       expect(await grant(other.thread!.id,other.id)).toBe(false);
       expect(await p.recruitingRole.count({ where: { spaceId: id } })).toBe(3);
+      const fromEarlier = (materialMessageId: string, materialRef?: string, title = "Engineer") =>
+        openRoleGroup(p, {
+          ...actor, threadId: id, title, askedMessageId: retry.id,
+          materialMessageId, materialRef, botIds: [key.botId, id + "-reviewer"],
+        });
+      await expect(fromEarlier(linkGiven.id)).rejects.toThrow();
+      await expect(fromEarlier(original.id, "foreign.pdf")).rejects.toThrow("materialRef");
+      expect(await p.recruitingRole.count({ where: { spaceId: id } })).toBe(3);
+      const file = await fromEarlier(original.id, "brief.pdf");
+      expect((await fromEarlier(original.id, "synthetic-brief")).roleId).toBe(file.roleId);
+      const old = await fromEarlier(original.id);
+      expect.soft((await fromEarlier(original.id, undefined, "Designer")).roleId).not.toBe(old.roleId);
+      const fromLink = (materialMessageId?: string) => openRoleGroup(p, {
+        ...actor, threadId: id, title: "Engineer", askedMessageId: linkGiven.id,
+        materialMessageId, materialRef: "https://www.linkedin.com/in/sim-daniel", botIds: [key.botId, id + "-reviewer"],
+      });
+      expect((await fromLink(original.id)).roleId).toBe((await fromLink()).roleId);
+      expect((await fromEarlier(consumed.id)).roleId).not.toBe(old.roleId);
+      expect((await fromEarlier(original.id)).roleId).toBe(old.roleId);
     } finally {
       await p.recruitingRole.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
       await p.chatGroup.deleteMany({ where: { spaceId: id } }).catch(() => undefined);

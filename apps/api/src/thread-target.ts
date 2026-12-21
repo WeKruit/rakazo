@@ -5,6 +5,7 @@ import { authorizeResumeReview } from "@rakazo/adapters/recruiting-reads";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type {
   Actor,
+  AgentSkillSelection,
   GroupMember,
   MessageBlock,
   MessageFeedbackDetail,
@@ -771,6 +772,7 @@ export async function sendThreadMessage(
     answeredCard?: { messageId: string; runId: string };
     correspondenceReference?: RecruitingCorrespondenceReference;
     recruitingContext?: RecruitingChatContext;
+    skillSelection?: AgentSkillSelection;
     uiLocale?: string;
     timeZone?: string;
     artifactIds?: string[];
@@ -790,9 +792,12 @@ export async function sendThreadMessage(
     releaseTakeover,
   );
   if (existing) return existing;
-  const cardSource = input.answeredCard
-    ? { answeredCardId: input.answeredCard.messageId, runId: input.answeredCard.runId }
-    : {};
+  const inputMetadata = {
+    ...(input.answeredCard
+      ? { answeredCardId: input.answeredCard.messageId, runId: input.answeredCard.runId }
+      : {}),
+    ...(input.skillSelection ? { skillSelection: input.skillSelection } : {}),
+  };
   // Live events carry the call id so a spoken turn joins the call card on first
   // paint; without it the bubble shows loose until a refetch reads the nonce.
   const callId = callIdFromClientNonce(input.clientNonce);
@@ -916,7 +921,7 @@ export async function sendThreadMessage(
               trigger: "user",
               messageId: message.id,
               payload: {
-                ...cardSource,
+                ...inputMetadata,
                 text: buildSendPrompt(
                   input.text,
                   artifacts,
@@ -1029,7 +1034,7 @@ export async function sendThreadMessage(
               kind: queueMode === "follow_up" ? "followUp" : "message",
               trigger: "user",
               messageId: message.id,
-              payload: { ...cardSource, text: prompt },
+              payload: { ...inputMetadata, text: prompt },
             },
           );
           sessionIds.push(submitted.sessionId);

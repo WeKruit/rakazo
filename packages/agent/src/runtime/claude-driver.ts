@@ -1,4 +1,5 @@
 import type { AttachmentContentBlock } from "../input/message-attachments.js";
+import type { RuntimeInput } from "./contract.js";
 import { messageAttachmentContent } from "../input/message-attachments.js";
 import { clockToolName, recruitingClockServer } from "./claude-clock.js";
 import { AsyncResource } from "node:async_hooks";
@@ -33,7 +34,6 @@ import { type Prisma } from "@rakazo/db"
 import { acquireSessionLease, type ConversationSessionKey, markSessionInputDelivered, pendingSessionInputs, answerHeldOpenQuestions, recordTypedCardAnswers, releaseSessionLease, renewSessionLease, sessionTopic } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { roleMailDispositionProgress } from "@rakazo/adapters/modules/candidate-mail-disposition";
-import { recheckShownPeople } from "@rakazo/adapters/modules/recruiting/candidates/recheck-shown";
 import { openRequestAtStop } from "@rakazo/adapters/modules/recruiting/search/open-request-at-stop";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "@rakazo/adapters/modules/send-confirmation";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
@@ -57,7 +57,7 @@ import {
 } from "./claude-peer-return.js";
 import { earlierRoleMaterial, openingQuestionBrief, typedRoleQuestion } from "./claude-role-opening.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
-import { writeClaudeSkills } from "./claude-skills.js";
+import { currentClaudeSkills, writeClaudeSkills } from "./claude-skills.js";
 import { type DraftTarget, nativeDraftGrant, publishNativeDraft } from "../input/recruiter-reply.js";
 import { settledSpecialistResults } from "./claude-specialist-results.js";
 import {
@@ -84,11 +84,8 @@ import {
   type SessionHostOutcome,
   type SessionInputRow,
 } from "./session-host.js";
-import {
-  loadSessionConfig,
-  RECRUITING_CLAUDE_MODEL,
-  recruitingClaudeEffort,
-} from "./session-load.js";
+import { RECRUITING_CLAUDE_MODEL, recruitingClaudeEffort } from "./claude-model.js";
+import { loadSessionConfig } from "./session-load.js";
 import { verifyStageLease } from "./stage-model-gateway.js";
 import { isUniqueViolation } from "../tools/builtin/define.js";
 
@@ -98,12 +95,7 @@ import { ownSearchRunning } from "@rakazo/adapters/modules/work-estimate";
 import { admitResidentSession, makeRoomForSessions } from "./resident-sessions.js";
 
 const STATE = "claude-agent-sdk";
-type Source = {
-  materialMessageId?: string;
-  messageId: string;
-  originalRequestId?: string | null;
-  words?: string;
-};
+type Source = NonNullable<ReturnType<typeof selectRecruiterSource>>;
 type Input = SessionInputRow & {
   payload: {
     runId?: string;
@@ -111,6 +103,8 @@ type Input = SessionInputRow & {
     originalRequestId?: string;
     internal?: boolean;
     forwarded?: true;
+    materialRef?: string;
+    recruitingRequestId?: string;
     answeredCardId?: string;
     cancellationShownOnCard?: boolean;
     wakeKey?: string;
@@ -142,12 +136,15 @@ export function claudeUserInput(
   nativeSessionId: string,
   context: { type: "text"; text: string }[],
   attachments: AttachmentContentBlock[] = [],
+  priority?: RuntimeInput["priority"],
 ): SDKUserMessage {
   return {
     type: "user",
     uuid: input.id as UUID,
     session_id: nativeSessionId,
     parent_tool_use_id: null,
+    client_composed: true,
+    ...(priority ? { priority } : {}),
     ...(input.trigger === "user" && input.messageId && !input.payload.internal
       ? { origin: { kind: "human" as const } }
       : {}),
@@ -155,6 +152,9 @@ export function claudeUserInput(
       role: "user",
       content: [
         ...context,
+        ...(input.payload.forwarded && input.payload.materialRef
+          ? [{ type: "text" as const, text: JSON.stringify({ materialRef: input.payload.materialRef }) }]
+          : []),
         ...(input.kind === "cardAnswer" &&
         input.payload.result?.connected === true &&
         input.payload.result.drafts
@@ -177,6 +177,8 @@ export function claudeUserInput(
 }
 type Run = {
   id: string;
+  lastPrompt?: Input;
+  materialRef?: string;
   mailInputId?: string;
   continuedAfterCancellation?: boolean;
   stopKind?: RunBudgetLimit | "model_blocked";
@@ -226,10 +228,10 @@ function modelEnvironment(peer: Peer) {
     CLAUDE_CONFIG_DIR: peer.configDir,
     XDG_RUNTIME_DIR: peer.runtimeDir,
     ANTHROPIC_API_KEY: peer.stageGateway?.token ?? process.env.ANTHROPIC_API_KEY,
-    ANTHROPIC_DEFAULT_SONNET_MODEL: RECRUITING_CLAUDE_MODEL,
-    ANTHROPIC_DEFAULT_OPUS_MODEL: RECRUITING_CLAUDE_MODEL,
-    ANTHROPIC_DEFAULT_HAIKU_MODEL: RECRUITING_CLAUDE_MODEL,
-    CLAUDE_CODE_SUBAGENT_MODEL: RECRUITING_CLAUDE_MODEL,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: RECRUITING_CLAUDE_MODEL.id,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: RECRUITING_CLAUDE_MODEL.id,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: RECRUITING_CLAUDE_MODEL.id,
+    CLAUDE_CODE_SUBAGENT_MODEL: RECRUITING_CLAUDE_MODEL.id,
     // A deployment may connect Claude through its existing authenticated gateway.
     ANTHROPIC_BASE_URL: peer.stageGateway?.baseUrl ?? process.env.ANTHROPIC_BASE_URL,
     SSL_CERT_FILE: process.env.SSL_CERT_FILE,
@@ -407,7 +409,7 @@ async function runClaudeQuery(
       ...(r.input
         ? runInputOf(r.input)
         : { trigger: "bot_message", sourceMessageId: r.source?.messageId }),
-      model: { provider: "anthropic", id: RECRUITING_CLAUDE_MODEL },
+      model: { provider: RECRUITING_CLAUDE_MODEL.provider, id: RECRUITING_CLAUDE_MODEL.id },
     });
     if (configureEffort) {
       const [, next] = await Promise.all([
@@ -580,6 +582,10 @@ async function runClaudeQuery(
         if (requireLease) await verifyStageLease(true, endpoint.stageGateway, key.spaceId);
         await discardPreview();
         const input = next.uuid ? submitted.get(next.uuid) : undefined;
+        if (run && input) {
+          run.lastPrompt = input;
+          if (input.payload.forwarded) run.materialRef = input.payload.materialRef;
+        }
         previewPrompt = endpoint.recruiting && isRecruiterMessage(input) && !input?.payload.answeredCardId
           ? next.uuid : undefined;
         // A forwarded recruiter message steers the role just like one typed there.
@@ -632,7 +638,7 @@ async function runClaudeQuery(
           trigger: () => run?.input?.trigger ?? "user",
         },
         key,
-        "claude",
+        RECRUITING_CLAUDE_MODEL,
       ),
       db.sessionEntry.findFirst({
         where: {
@@ -751,7 +757,6 @@ async function runClaudeQuery(
       );
     };
     let awaitingBackground = false;
-    let turnEndFollowups: Promise<void> = Promise.resolve();
     const beforeRoleStops = async (event: StopHookInput) => {
       await admittingPeer;
       if (event.agent_id || event.session_id !== endpoint.nativeSessionId) return {};
@@ -775,28 +780,13 @@ async function runClaudeQuery(
         if (owed && !currentReturnReceipt(owed))
           reasons.push("This turn came from Kruit. No SendMessage to kruit is recorded for it.");
       }
-      // The paid follow-ups run beside the turn's end, not before it: the role's answer is
-      // published when this hook returns (round BW 12-12: a card answer's reply, written at once,
-      // waited 5.5 s here behind two re-check dispatches).
-      if (roleAgent)
-        // One at a time, in turn order, so two stops never dispatch the same work twice.
-        turnEndFollowups = turnEndFollowups.then(async () => {
-          // Shown people whose findings predate the current hard requirements are re-checked by
-          // the system, not the role (user card 12-11 12:52), after any search the turn started.
-          await recheckShownPeople(
-            db,
-            key,
-            (candidateKeys) => tools.system("recruiting_candidates", { operation: "recheck", candidateKeys }),
-            (candidateKeys) =>
-              tools.system("recruiting_candidates", { operation: "recheck", candidateKeys, preferencesOnly: true }),
-          );
-        }).catch((error: unknown) =>
-          getLogger().warn("recruiting.turn_end_followups_failed", { error: String(error) }),
-        );
-      // An open find-N request with nothing running keeps this turn going: its facts are the Stop
-      // hook's block reason (agent-sdk/hooks), not a separate wake after the turn (P6).
+      // Only the request this turn owns can have work outstanding here.
       if (roleAgent && !event.stop_hook_active) {
-        const open = await openRequestAtStop(db, key);
+        const open = await openRequestAtStop(db, key, {
+          messageId: run?.source?.messageId,
+          originalRequestId: run?.source?.originalRequestId,
+          recruitingRequestId: run?.input?.payload.recruitingRequestId,
+        });
         if (open) {
           reasons.push(open);
           // A continuation can change the answer. Preserve an unpublished draft
@@ -814,34 +804,26 @@ async function runClaudeQuery(
       return { decision: "block" as const, reason: reasons.join(" ") };
     };
     let recoveringReturn = false;
-    /** Reads the current run's opening facts again from the records. */
-    let readFactsAgain: ((afterCompaction?: boolean) => ReturnType<typeof config.runFacts>) | undefined;
+    const readFacts = (input: Input, afterCompaction = false) =>
+      config.runFacts(
+        [inputMessage(input)], allSignals,
+        async (contextKey) => (await getValue(ROLE_CONTEXT_VALUE)) === contextKey,
+        { ...input, messageId: input.messageId ?? null, afterCompaction },
+      );
     // After a compaction the facts come back in brief (state, decisions, the newest recruiter
     // messages, open cards; details one tool read away), as Claude Code re-adds only its memory
     // files and todos. Each SessionStart hook's additionalContext is capped at 10,000 characters
     // (code.claude.com/docs/en/hooks, hook output); a brief that still runs longer goes in parts.
-    let compactRead: { at: number; parts: Promise<string[]> } | undefined;
-    const factsAfterCompaction = () => {
-      if (!compactRead || Date.now() - compactRead.at > 30_000)
-        compactRead = {
-          at: Date.now(),
-          parts: (readFactsAgain?.(true) ?? Promise.resolve(undefined))
-            .catch(() => undefined)
-            .then((facts) =>
-              contextParts(
-                (facts === undefined ? [] : Array.isArray(facts) ? facts : [facts])
-                  .flatMap((m) =>
-                    m.role !== "user"
-                      ? []
-                      : typeof m.content === "string"
-                        ? [m.content]
-                        : m.content.flatMap((p) => (p.type === "text" ? [p.text] : [])),
-                  )
-                  .join("\n\n"),
-              ),
-            ),
-        };
-      return compactRead.parts;
+    let compactRead: Promise<string[]> | undefined;
+    const factsAfterCompaction = async (input: Input) => {
+      const materialRef = input.payload.forwarded ? input.payload.materialRef : run?.materialRef;
+      const [facts, current] = await Promise.all([readFacts(input, true), assignedSkills()]);
+      const skills = skillNames.filter((_, index) => current.has(config.skills[index]!));
+      return contextParts([
+        ...(materialRef || config.skills.length ? [JSON.stringify({ materialRef, skills })] : []),
+        ...facts.flatMap((m) => m.role !== "user" ? [] : typeof m.content === "string" ? [m.content] :
+          m.content.flatMap((p) => p.type === "text" ? [p.text] : [])),
+      ].join("\n\n"));
     };
     /** The instructions this process passes as the system prompt; set before the query starts. */
     let instructions: { text: string; hash: string } | undefined;
@@ -1233,6 +1215,7 @@ async function runClaudeQuery(
     toolEndpoint = await listenClaudeTools(tools.server);
     skillsDir = await mkdtemp(join(peer.cwd, "skills-"));
     const skillNames = await writeClaudeSkills(skillsDir, config.skills);
+    const assignedSkills = async () => currentClaudeSkills(config.skills, await config.currentSkills());
     // Specialists and the clock go in the startup flags (--agents, --mcp-config) rather than
     // the SDK's initialize message: a session resumed on a deferred tool call starts that turn
     // before initialize-borne agents and in-process MCP servers are registered (stage 12-16:
@@ -1262,7 +1245,10 @@ async function runClaudeQuery(
       ) {
         // Keep this input pending. The existing session owner reopens its native query
         // against current grants before admitting the new request.
-        if (!run) close();
+        if (!run) {
+          outcome = "reload_tools";
+          close();
+        }
         return;
       }
       if (i.payload.nativePeer) {
@@ -1341,7 +1327,6 @@ async function runClaudeQuery(
       if (roleAgent && roleMailInputId(i) && run && run.id !== i.id) return;
       // The run's opening and the input's context reads do not depend on each other: run them
       // together so the model starts after the slower of the two, not after both in turn.
-      const human = inputMessage(i);
       // What the person attached goes to the model whole, as the message's own content blocks.
       const attached = messageAttachmentContent(
         { prisma: db, ...(deps.load.artifacts ? { artifacts: deps.load.artifacts } : {}) },
@@ -1358,13 +1343,7 @@ async function runClaudeQuery(
         })),
         // Every run opens with the current facts read from the records (role, count, cards, the
         // recruiter's own words); a compaction inside the run reads them again (SessionStart hook).
-        (readFactsAgain = (afterCompaction = false) =>
-          config.runFacts(
-            [human],
-            allSignals,
-            async (contextKey) => (await getValue(ROLE_CONTEXT_VALUE)) === contextKey,
-            { ...i, messageId: i.messageId ?? null, ...(afterCompaction ? { afterCompaction } : {}) },
-          ))(),
+        readFacts(i),
         instructions
           ? getValue(INSTRUCTIONS_VALUE).then((held) => held !== instructions?.hash)
           : false,
@@ -1436,7 +1415,13 @@ async function runClaudeQuery(
         });
       await forwardedReturn(i, run!.id);
       submitted.set(i.id, i);
-      queue.push(claudeUserInput(i, endpoint.nativeSessionId, context, await attached));
+      // The SDK can background in-flight tools on a human steer. A queued request
+      // stays a separate turn. Only a targeted stop calls interrupt().
+      const priority =
+        i.kind === "followUp" ? "later" :
+        i.kind === "message" && i.trigger === "user" && i.messageId && !i.payload.internal &&
+          !i.payload.answeredCardId && run?.id !== i.id ? "now" : undefined;
+      queue.push(claudeUserInput(i, endpoint.nativeSessionId, context, await attached, priority));
       if (roleContextKey) await setValue(ROLE_CONTEXT_VALUE, roleContextKey);
       if (delivered) await setValue(INSTRUCTIONS_VALUE, delivered.hash);
       seenWhenConsumed.set(i.id, caught.seenThrough);
@@ -1545,20 +1530,8 @@ async function runClaudeQuery(
             `In a recruiter turn, text before the first tool call and the final answer are visible. Intermediate notes are private. Other turns show only the final answer. A reply of exactly NO_RESPONSE posts nothing. For scheduled routines: ${ROUTINE_SILENT_REPLY}`,
           ]
         : []),
-      ...(endpoint.recruiting ? [
-        ...(!roleAgent ? [
-          "When opening a role, read both the position and hiring company from the recruiter's brief, including attachments and earlier material. Pass the hiring company as new_role.client even if it has no existing client entry or does not appear in the role title. Use null only when the employer is unknown or ambiguous. The returned client is the saved filing.",
-        ] : []),
-        roleAgent
-          ? "For a request relayed by Kruit, return the verified outcome or remaining dependency via native SendMessage to kruit. Keep decisions on this role's cards."
-          : "When a role relays work, return the verified results to the originating role with native SendMessage. Forward a requested breakdown to the owning role and report its verified result.",
-      ] : []),
-      ...(endpoint.recruiting ? [
-        "Use ToolSearch to load the exact fields for deferred tools before ruling out an action. Session tool catalog at startup:",
-        tools.capabilities,
-        "Use convert_interview_time for timezone changes. Verify sends with read_send_receipts for each exact address, scope account for cross-role coverage. Follow the authorized route for originals. An empty filtered page proves no absence. Verify the recruiter's own words in the source role via report excerpts or search_history and read_history before attributing criteria. State uncertainty if unresolved.",
-        "Check assignmentDispatched before forwarding to avoid duplicate delivery.",
-      ] : ["Use ToolSearch to find deferred tools."]),
+      "Use ToolSearch to load deferred tools. Session tool catalog at startup:",
+      tools.capabilities,
       "Open relevant procedures with Skill by plugin-qualified name. Use native ListAgents and SendMessage for peers.",
       "Current peers:",
     ].join("\n");
@@ -1611,7 +1584,7 @@ async function runClaudeQuery(
             : {}),
         },
         title: peer.title,
-        model: RECRUITING_CLAUDE_MODEL,
+        model: RECRUITING_CLAUDE_MODEL.id,
         ...(effort ? { effort } : {}),
         ...(hasTranscript ? { resume: peer.nativeSessionId } : { sessionId: peer.nativeSessionId }),
 
@@ -1709,8 +1682,10 @@ async function runClaudeQuery(
             matcher: "compact",
             hooks: [
               async (e: HookInput) => {
-                if (e.hook_event_name !== "SessionStart" || !readFactsAgain) return {};
-                const text = (await factsAfterCompaction())[part];
+                const input = run?.lastPrompt ?? run?.input;
+                if (e.hook_event_name !== "SessionStart" || e.source !== "compact" || !input) return {};
+                compactRead ??= factsAfterCompaction(input);
+                const text = (await compactRead)[part];
                 return text
                   ? { hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext: text } }
                   : {};
@@ -1820,15 +1795,7 @@ async function runClaudeQuery(
                     (name) => name === requested || name.split(":")[1] === requested,
                   );
                   const published = config.skills[index];
-                  const current =
-                    !event.agent_id &&
-                    published &&
-                    (await config.currentSkills()).find(
-                      (skill) => skill.id === published.id && skill.name === published.name,
-                    );
-                  return current &&
-                    current.revision === published.revision &&
-                    current.content === published.content
+                  return !event.agent_id && published && (await assignedSkills()).has(published)
                     ? {}
                     : {
                         hookSpecificOutput: {
@@ -1984,9 +1951,11 @@ async function runClaudeQuery(
     if (!hasTranscript) await setValue(TOOLS_VALUE, tools.catalogDigest);
     else if (heldTools !== tools.catalogDigest && !deferred && !interrupted && !resumeInput) {
       const compacted = await compactForCurrentTools(native.options, { sessionId: key.sessionId });
-      if (compacted) await setValue(ROLE_CONTEXT_VALUE, null);
-      if (compacted && instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
-      await setValue(TOOLS_VALUE, tools.catalogDigest);
+      if (compacted) {
+        await setValue(ROLE_CONTEXT_VALUE, null);
+        if (instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
+        await setValue(TOOLS_VALUE, tools.catalogDigest);
+      }
     }
     const streamPreview = async (m: SDKPartialAssistantMessage) => {
       if (closing || !run || m.parent_tool_use_id !== null || m.session_id !== endpoint.nativeSessionId)
@@ -2061,6 +2030,7 @@ async function runClaudeQuery(
         // A compaction summarizes the role context away; the SessionStart hook above reads it
         // again, and the SDK records the current instructions as the system prompt again.
         if (m.type === "system" && m.subtype === "compact_boundary") {
+          compactRead = undefined;
           await setValue(ROLE_CONTEXT_VALUE, null);
           if (instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
           await setValue(TOOLS_VALUE, tools.catalogDigest);

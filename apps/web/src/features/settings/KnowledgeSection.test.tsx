@@ -33,6 +33,7 @@ vi.mock("@rakazo/ui-web", () => {
     Button: ({ variant: _variant, ...props }: ComponentProps<"button"> & { variant?: string }) => (
       <button {...props} />
     ),
+    Input: (props: ComponentProps<"input">) => <input {...props} />,
     Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
     Skeleton: Container,
     Tabs: Container,
@@ -287,7 +288,16 @@ it("labels the skills tab as shared and badges built-in and plugin skills", asyn
     expect(button("Interrogate").textContent).toContain("Built-in");
     expect(button("Triage mail").textContent).toContain("Plugin");
     expect(button("greeting").textContent).not.toContain("Built-in");
-    expect(button("greeting").textContent).not.toContain("Plugin");
+    expect(button("greeting").textContent).toContain("Personal");
+    const search = container.querySelector('input[type="search"]')!;
+    for (const value of ["POLITELY", ""]) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, value);
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(button("greeting")).toBeTruthy();
+      expect(container.textContent?.includes("Interrogate")).toBe(!value);
+    }
     await act(async () => button("Interrogate").click());
     expect(container.querySelector("textarea")?.readOnly).toBe(true);
     expect(container.textContent).toContain("Built-in");
@@ -364,7 +374,7 @@ it("creates with selected roles from the full account catalog, disables, updates
     await act(async () => button("Delete").click());
     expect(api.remove).not.toHaveBeenCalled();
     await act(async () => button("Confirm delete").click());
-    expect(api.remove).toHaveBeenCalledWith({ skillId: "mine" });
+    expect(api.remove).toHaveBeenCalledWith({ skillId: "mine", expectedRevision: 4 });
   } finally {
     await act(async () => root.unmount());
     container.remove();

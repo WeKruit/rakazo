@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { RECRUITING_CLAUDE_MODEL, recruitingClaudeEffort } from "./session-load.js";
+import { RECRUITING_CLAUDE_MODEL, recruitingClaudeEffort } from "./claude-model.js";
 
 const key = { userId: "recruiter", threadId: "role-thread", botId: "role", spaceId: "workspace" };
 function settings(
@@ -20,6 +20,10 @@ function settings(
   };
 }
 describe("Claude recruiting effort", () => {
+  it("supplies the native image-capable Opus model for recruiting", () => {
+    expect(RECRUITING_CLAUDE_MODEL).toEqual({ provider: "anthropic", id: "claude-opus-5-5", acceptsImages: true });
+  });
+
   it("reads the latest choice on each user run and retains the product's default", async () => {
     const deps = settings(null, true);
     const read = vi.mocked(deps.prisma.thread.findUnique);
@@ -35,7 +39,7 @@ describe("Claude recruiting effort", () => {
     await expect(recruitingClaudeEffort(settings("deep", false), key)).resolves.toBe("high");
   });
 
-  it("keeps a configured Sonnet setting for balanced and clears to the native default when unset", async () => {
+  it("keeps a configured Opus setting for balanced and clears to the native default when unset", async () => {
     const deps = settings("balanced", true);
     const read = vi.mocked(deps.prisma.spaceModelPreference.findFirst);
     read.mockResolvedValueOnce({ thinkingLevel: "medium" } as never);
@@ -44,7 +48,7 @@ describe("Claude recruiting effort", () => {
       where: {
         userId: key.userId,
         spaceId: key.spaceId,
-        modelId: RECRUITING_CLAUDE_MODEL,
+        modelId: RECRUITING_CLAUDE_MODEL.id,
         credential: { provider: "anthropic" },
       },
       orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
@@ -58,7 +62,7 @@ describe("Claude recruiting effort", () => {
   it("applies an explicit bot level only for this model and lets authorized deep take precedence", async () => {
     const bot = {
       modelProvider: "anthropic",
-      modelId: RECRUITING_CLAUDE_MODEL,
+      modelId: RECRUITING_CLAUDE_MODEL.id,
       thinkingLevel: "xhigh",
     };
     await expect(recruitingClaudeEffort(settings(null, false, bot), key)).resolves.toBe("xhigh");

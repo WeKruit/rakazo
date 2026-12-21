@@ -2,17 +2,14 @@ import {
   buildSkillMd,
   findSkillByName,
   formatSkillRunPrompt,
-  isRecruitingSkillName,
   isSkillReadOnly,
-  mergeBuiltinSkills,
   parseSkillMd,
   type SkillRecord,
   type SkillSource,
-  withoutRecruitingSkillCopies,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { readSkillConversation } from "@rakazo/domain/accounts";
-import { skillNameAtLocation } from "./agent-skills.js";
+import { skillAtLocation, skillNameAtLocation } from "./agent-skills.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.js";
 import { parsePlaybook } from "./teaching-session.js";
 
@@ -128,25 +125,25 @@ export async function listAgentSkillRecords(
     }),
     owner.botId
       ? prisma.taughtSkill.findMany({
-          where: { botId: owner.botId, spaceId: owner.spaceId, status: "saved" },
+          where: {
+            botId: owner.botId,
+            spaceId: owner.spaceId,
+            userId: owner.userId,
+            status: "saved",
+          },
           orderBy: [{ name: "asc" }, { id: "asc" }],
           select: { id: true, name: true, goal: true, playbook: true },
         })
       : [],
   ]);
-  const skills = mergeBuiltinSkills(
-    builtinRecords(),
-    withoutRecruitingSkillCopies(rows.map(toRecord)),
-  );
+  // Plain /Name and routine mentions resolve saved procedures first. File reads use identity.
+  const skills = [...rows.map(toRecord), ...builtinRecords()];
   for (const row of taught) {
     const record = taughtRecord(row);
     if (!findSkillByName(skills, record.name)) skills.push(record);
   }
   return skills;
 }
-
-const RECRUITING_NAME_TAKEN =
-  "That name belongs to a built-in recruiting skill; pick another name.";
 
 async function findOwnedSkill(
   prisma: PrismaClient,
@@ -168,7 +165,10 @@ export async function skillFileFromTool(
   path: string,
 ): Promise<{ path: string; content: string } | undefined> {
   const name = skillNameAtLocation(path);
-  const skill = name ? await findOwnedSkill(prisma, owner, { name }) : undefined;
+  if (!name) return undefined;
+  const skill = (await listAgentSkillRecords(prisma, owner)).find((row) =>
+    skillAtLocation(row, name),
+  );
   return skill ? { path, content: skill.content } : undefined;
 }
 
@@ -203,9 +203,9 @@ export async function skillCreateFromTool(
   const oversized = rejectOversizedContent(content);
   if (oversized) return { error: oversized };
 
-  if (isRecruitingSkillName(name)) return { error: RECRUITING_NAME_TAKEN };
   const existing = await findOwnedSkill(prisma, owner, { name });
-  if (existing) return { error: `A skill named "${existing.name}" already exists.` };
+  if (existing && existing.source !== "builtin")
+    return { error: `A skill named "${existing.name}" already exists.` };
 
   try {
     const row = await prisma.agentSkill.create({
@@ -235,6 +235,7 @@ export async function skillUpdateFromTool(
   input: {
     name?: string;
     skillId?: string;
+    expectedRevision?: number;
     newName?: string;
     description?: string;
     body?: string;
@@ -284,21 +285,23 @@ export async function skillUpdateFromTool(
   if (oversized) return { error: oversized };
 
   if (nextName.toLowerCase() !== existing.name.toLowerCase()) {
-    if (isRecruitingSkillName(nextName)) return { error: RECRUITING_NAME_TAKEN };
     const clash = await findOwnedSkill(prisma, owner, { name: nextName });
-    if (clash && clash.id !== existing.id) {
+    if (clash && clash.source !== "builtin" && clash.id !== existing.id) {
       return { error: `A skill named "${clash.name}" already exists.` };
     }
   }
 
   try {
-    // Re-scope mutate to owner + user source so a stale id cannot cross tenants.
+    // Ordinary workspace files may update only the published account-wide revision they read.
     const updated = await prisma.agentSkill.updateMany({
       where: {
         id: existing.id,
         spaceId: owner.spaceId,
         userId: owner.userId,
         source: "user",
+        roleIds: { isEmpty: true },
+        enabled: true,
+        revision: input.expectedRevision ?? existing.revision,
       },
       data: {
         name: nextName,

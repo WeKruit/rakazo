@@ -34,6 +34,7 @@ const productBuiltins = [
   ...RECRUITING_DEFAULT_SKILLS,
   { name: "Work with data using code" },
   { name: "Write or improve a skill" },
+  { name: "Interrogate" },
 ].map(({ name }) =>
   expect.objectContaining({ id: `builtin:${name}`, source: "builtin", readOnly: true }),
 );
@@ -95,9 +96,10 @@ describe("built-in skill precedence in the API", () => {
       const catalog = await service.list(actor);
       expect(catalog.filter((skill) => skill.name === name)).toEqual([
         expect.objectContaining({ id: `builtin:${name}`, source: "builtin", readOnly: true }),
+        expect.objectContaining({ id: "saved-1", source: "user" }),
       ]);
       await expect(service.get(actor, { name })).resolves.toMatchObject({
-        id: `builtin:${name}`,
+        id: "saved-1",
       });
     },
   );
@@ -154,7 +156,6 @@ describe("built-in skill precedence in the API", () => {
       });
       await expect(service.list(actor)).resolves.toEqual([
         ...productBuiltins,
-        expect.objectContaining({ id: "builtin:Interrogate" }),
       ]);
       await expect(service.get(actor, { skillId: "saved-1" })).rejects.toThrow();
     },
@@ -182,7 +183,7 @@ it.each([
 );
 
 describe("bounded agent skill catalog", () => {
-  it("continues across builtins and 1000 saved skills without missing overridden names", async () => {
+  it("continues across builtins and 1000 saved skills including same-title records", async () => {
     const rows = Array.from({ length: 1000 }, (_, index) => ({
       ...savedSkill(index === 0 ? " Interrogate " : `Skill ${String(index).padStart(4, "0")}`),
       id: `saved-${index}`,
@@ -190,10 +191,8 @@ describe("bounded agent skill catalog", () => {
     const findMany = vi.fn(async ({ skip = 0, take }: { skip?: number; take?: number }) =>
       rows.slice(skip, take === undefined ? undefined : skip + take),
     );
-    const query = vi.fn(async () => [{ name: "interrogate" }]);
     const service = createAgentSkillsService({
       agentSkill: { findMany },
-      $queryRaw: query,
     } as unknown as PrismaClient);
     const expected = await service.list(actor);
     findMany.mockClear();
@@ -207,7 +206,7 @@ describe("bounded agent skill catalog", () => {
     expect(gathered).toEqual(expected);
     expect(gathered.filter((entry) => entry.id.startsWith("saved-"))).toHaveLength(1000);
     for (const [args] of findMany.mock.calls) expect(args.take).toBeLessThanOrEqual(200);
-    expect(query).toHaveBeenCalled();
+    expect(gathered.filter((row) => row.name.trim() === "Interrogate")).toHaveLength(2);
     expect(await service.list(actor, expected.length + 200)).toEqual([]);
   });
 });

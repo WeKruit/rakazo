@@ -1,5 +1,6 @@
 import type { Actor, RecruitingRole, RecruitingRoleRevision } from "@rakazo/contracts";
 import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
+import { roleSnapshotOf } from "@rakazo/domain/roles";
 import { recruitingBotKey } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db"
 import type { ThreadEvents } from "@rakazo/domain/conversations";
@@ -13,6 +14,7 @@ const MAX_SIDE_CHARS = 6_000;
 export type RolePageEdit = {
   /** What the recruiter changed on the role page, e.g. "requirements" or "memory file MEMORY.md". */
   subject: string;
+  roleId?: string;
   /** Identifies this one change, so a retried save wakes the role once. */
   key: string;
   before: string;
@@ -37,6 +39,7 @@ export async function wakeRoleOnPageEdit(
 ): Promise<void> {
   if (edit.before === edit.after) return;
   await wakeRoleLead(deps, actor, threadId, {
+    roleId: edit.roleId,
     wakeKey: `role-page-edit:${edit.key}`,
     text: [
       `The recruiter changed this role's ${edit.subject} on the role page.`,
@@ -58,12 +61,12 @@ export async function wakeRoleLead(
   deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "wakeSessions"> },
   actor: Pick<Actor, "spaceId" | "userId">,
   threadId: string,
-  wake: { wakeKey: string; text: string },
+  wake: { wakeKey: string; text: string; roleId?: string },
 ): Promise<boolean> {
   try {
     const sessionId = await deps.prisma.$transaction(async (tx) => {
       const thread = await tx.thread.findFirst({
-        where: { id: threadId, spaceId: actor.spaceId, userId: actor.userId },
+        where: { id: threadId, spaceId: actor.spaceId, userId: actor.userId, activeRecruitingRoleId: wake.roleId },
         select: { botId: true, groupId: true },
       });
       if (!thread) return null;
@@ -98,24 +101,40 @@ export async function wakeRoleLead(
   }
 }
 
-/**
- * A requirements save on the role page, as the same brief the role agent and search read. It
- * carries needingRecheck exactly as the role agent's own save returns it, so a change made on
- * the page leads to the same re-check as one made in chat (stage 12-08: without it the role asked
- * the recruiter whether to re-check).
- */
+// The search brief omits free-text preferences and how each requirement is verified.
+function requirementsText(revision: RecruitingRoleRevision) {
+  const checks = revision.criteria.map(({ id, verificationMethod, confirmationRequired, expression }) =>
+    ({ id, verificationMethod: verificationMethod ?? "profile", confirmationRequired, expression }),
+  );
+  return [
+    recruitingSearchBriefMarkdown(revision),
+    revision.preferences.length ? `Preferences: ${JSON.stringify(revision.preferences)}` : "",
+    checks.length ? `Checks: ${JSON.stringify(checks)}` : "",
+  ].filter(Boolean).join("\n");
+}
+
 export async function requirementsEdit(
   prisma: PrismaClient,
-  before: { revision: RecruitingRoleRevision } | null,
+  expectedRevision: number,
   after: { role: RecruitingRole; revision: RecruitingRoleRevision },
-): Promise<RolePageEdit> {
-  // The save is committed; a failed read leaves the notice without the list, as in the tool result.
-  const recheck = await shownPeopleNeedingRecheck(prisma, after.role.id).catch(() => []);
-  return {
-    subject: "requirements",
-    key: after.revision.id,
-    before: before ? recruitingSearchBriefMarkdown(before.revision) : "",
-    after: recruitingSearchBriefMarkdown(after.revision),
-    ...(recheck.length ? { facts: [`needingRecheck: ${JSON.stringify(recheck)}`] } : {}),
-  };
+): Promise<RolePageEdit | null> {
+  if (after.revision.revision === expectedRevision) return null;
+  // Compare the exact versions of this committed write, even if another edit already followed.
+  try {
+    const { id: roleId, spaceId, userId } = after.role;
+    const row = await prisma.recruitingRoleRevision.findFirst({
+      where: { roleId, revision: after.revision.revision - 1, role: { spaceId, userId } },
+    });
+    const before = requirementsText(roleSnapshotOf(after.role, row).revision);
+    const current = requirementsText(after.revision);
+    if (before === current) return null;
+    const recheck = await shownPeopleNeedingRecheck(prisma, roleId).catch(() => []);
+    return {
+      roleId, subject: "requirements", key: after.revision.id, before, after: current,
+      ...(recheck.length ? { facts: [`needingRecheck: ${JSON.stringify(recheck)}`] } : {}),
+    };
+  } catch (error) {
+    getLogger().error("recruiting.role_wake.failed", error);
+    return null;
+  }
 }

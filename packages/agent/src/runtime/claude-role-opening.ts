@@ -1,12 +1,10 @@
-import type { PrismaClient } from "@rakazo/db"
+import type { PrismaClient } from "@rakazo/db";
 import type { ConversationSessionKey } from "@rakazo/domain/conversations";
 
 // Kruit itself decides from the recruiter's words whether a message opens a role and what it is
 // called (its instructions and the new_role tool description). The tool hook checks only the
 // structured fields Kruit passes, the way Agent SDK permission hooks and canUseTool decide from
 // tool input: https://code.claude.com/docs/en/agent-sdk/permissions
-
-export type RoleSource = { messageId: string; materialMessageId?: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean };
 
 /** The ordinary ask resumed by this authenticated composer input, even when a steps message followed it. */
 export async function typedRoleQuestion(

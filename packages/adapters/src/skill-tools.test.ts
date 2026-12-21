@@ -1,9 +1,11 @@
-import { buildSkillMd, parseSkillMd, recruitingAgentScope } from "@rakazo/core";
+import { buildSkillMd, parseSkillMd, recruitingAgentScope, serializeComposerPrompt } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expandForcedSkill,
   expandRoutineSkills,
+  forcedSkillInvocation,
   formatAgentSkillsListing,
+  skillAtLocation,
   skillsForAgent,
 } from "./agent-skills.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.js";
@@ -36,6 +38,7 @@ function makePrisma(
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const row = {
           id: `skill-${store.length + 1}`,
+          revision: 1,
           createdAt: new Date(),
           updatedAt: new Date(),
           source: "user",
@@ -68,7 +71,12 @@ function makePrisma(
               row.source === where.source,
           );
           if (index < 0) return { count: 0 };
-          store[index] = { ...store[index], ...data, updatedAt: new Date() };
+          store[index] = {
+            ...store[index],
+            ...data,
+            revision: Number(store[index]!.revision) + 1,
+            updatedAt: new Date(),
+          };
           return { count: 1 };
         },
       ),
@@ -95,6 +103,7 @@ function makePrisma(
       findMany: vi.fn(async ({ where }: { where: Record<string, string> }) =>
         taught.filter(
           (row) =>
+            row.userId === where.userId &&
             row.botId === where.botId &&
             row.spaceId === where.spaceId &&
             row.status === where.status,
@@ -114,6 +123,26 @@ describe("skill tools", () => {
     prisma = makePrisma();
   });
 
+  it("keeps a picker identity out of the request and resolves only the chosen revision", () => {
+    const personal = { id: "private-row", revision: 2, source: "user" as const, readOnly: false,
+      name: "Daily", description: "Review", content: "Private steps" };
+    const product = { ...personal, id: "builtin:Daily", revision: undefined, source: "builtin" as const,
+      readOnly: true, content: "Product steps" };
+    const command = serializeComposerPrompt("the notes", personal, []);
+    expect(command).toBe("/Daily\nthe notes");
+    expect(serializeComposerPrompt("the notes", product, [])).toBe(command);
+    const selected = { id: personal.id, revision: personal.revision };
+    const privateText = forcedSkillInvocation(command, [product, personal], selected);
+    expect(privateText).toContain(personal.content);
+    expect(privateText).not.toContain(personal.id);
+    expect(forcedSkillInvocation(command, [personal, product], { id: product.id, revision: 1 })).toContain(product.content);
+    expect(forcedSkillInvocation(command, [personal, product])).toContain(personal.content);
+    for (const stale of [{ ...personal, revision: 3 }, { ...personal, id: "replacement" }]) {
+      expect(forcedSkillInvocation(command, [product, stale], selected)).toBeUndefined();
+    }
+    expect(forcedSkillInvocation(command, [product], selected)).toBeUndefined();
+  });
+
   it("creates, reads and updates user skills", async () => {
     const created = await skillCreateFromTool(prisma as never, owner, {
       name: "Daily standup",
@@ -122,7 +151,7 @@ describe("skill tools", () => {
     });
     expect(created).toMatchObject({ ok: true, name: "Daily standup" });
 
-    const read = await skillFileFromTool(prisma as never, owner, at("Daily standup"));
+    const read = await skillFileFromTool(prisma as never, owner, at("personal/skill-1/1"));
     expect(String(read?.content)).toContain("Summarize yesterday");
 
     const updated = await skillUpdateFromTool(prisma as never, owner, {
@@ -130,6 +159,13 @@ describe("skill tools", () => {
       description: "Updated when-to-use",
     });
     expect(updated).toMatchObject({ ok: true, description: "Updated when-to-use" });
+    expect(prisma.agentSkill.updateMany.mock.calls[0]?.[0].where).toMatchObject({
+      ...owner, id: created.id, source: "user", revision: 1, roleIds: { isEmpty: true }, enabled: true,
+    });
+    expect(await skillUpdateFromTool(prisma as never, { ...owner, userId: "other" }, {
+      skillId: String(created.id), body: "overwrite",
+    })).toMatchObject({ error: expect.any(String) });
+    expect(prisma.agentSkill.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it("preserves extra frontmatter keys on update", async () => {
@@ -144,7 +180,7 @@ describe("skill tools", () => {
       name: "Review PR",
       body: "1. Read the diff.\n2. Leave comments.",
     });
-    const read = await skillFileFromTool(prisma as never, owner, at("Review PR"));
+    const read = await skillFileFromTool(prisma as never, owner, at("personal/skill-1/2"));
     expect(String(read?.content)).toContain("compatibility: cursor");
     expect(String(read?.content)).toContain("Leave comments");
   });
@@ -198,7 +234,7 @@ describe("skill tools", () => {
     const listing = formatAgentSkillsListing(records);
     expect(listing).toContain("<name>Daily standup</name>");
     expect(listing).toContain("<description>Prepare standup notes</description>");
-    expect(listing).toContain("<location>skills/Daily standup/SKILL.md</location>");
+    expect(listing).toContain("<location>skills/personal/skill-2/1/SKILL.md</location>");
     expect(formatAgentSkillsListing([])).toBeUndefined();
   });
 
@@ -235,11 +271,15 @@ describe("skill tools", () => {
       description: "Prepare standup notes",
       body: "1. Summarize yesterday.",
     });
-    const read = await skillFileFromTool(prisma as never, owner, "skills/Daily standup/SKILL.md");
-    expect(read).toMatchObject({ path: "skills/Daily standup/SKILL.md" });
+    const read = await skillFileFromTool(
+      prisma as never,
+      owner,
+      "skills/personal/skill-1/1/SKILL.md",
+    );
+    expect(read).toMatchObject({ path: "skills/personal/skill-1/1/SKILL.md" });
     expect(String(read?.content)).toContain("Summarize yesterday");
     expect(
-      await skillFileFromTool(prisma as never, owner, "./skills/Daily standup/SKILL.md"),
+      await skillFileFromTool(prisma as never, owner, "./skills/personal/skill-1/1/SKILL.md"),
     ).toMatchObject({ content: read?.content });
     expect(
       await skillFileFromTool(prisma as never, owner, "skills/Missing/SKILL.md"),
@@ -300,13 +340,6 @@ describe("skill tools", () => {
     expect(String(read?.content)).toContain("Do not modify files");
 
     expect(
-      await skillCreateFromTool(prisma as never, owner, {
-        name: "interrogate",
-        description: "shadow the builtin",
-        body: "steps",
-      }),
-    ).toEqual({ error: 'A skill named "Interrogate" already exists.' });
-    expect(
       await skillUpdateFromTool(prisma as never, owner, {
         name: "Interrogate",
         description: "hijack",
@@ -333,10 +366,15 @@ describe("skill tools", () => {
 
     const records = await listAgentSkillRecords(prisma as never, owner);
     expect(records.filter((skill) => skill.name.trim().toLowerCase() === "interrogate")).toEqual([
-      expect.objectContaining({ id: "legacy-1", source: "user", readOnly: false }),
+      expect.objectContaining({
+        id: "legacy-1",
+        source: "user",
+        readOnly: false,
+      }),
+      expect.objectContaining({ id: "builtin:Interrogate" }),
     ]);
     expect(
-      String((await skillFileFromTool(prisma as never, owner, at("Interrogate")))?.content),
+      String((await skillFileFromTool(prisma as never, owner, at("personal/legacy-1/1")))?.content),
     ).toContain("my steps");
     expect(
       await skillUpdateFromTool(prisma as never, owner, {
@@ -361,6 +399,7 @@ describe("skill tools", () => {
       [
         {
           id: "t1",
+          userId: owner.userId,
           botId: "bot-1",
           spaceId: owner.spaceId,
           status: "saved",
@@ -370,6 +409,7 @@ describe("skill tools", () => {
         },
         {
           id: "t2",
+          userId: owner.userId,
           botId: "bot-2",
           spaceId: owner.spaceId,
           status: "saved",
@@ -379,6 +419,7 @@ describe("skill tools", () => {
         },
         {
           id: "t3",
+          userId: owner.userId,
           botId: "bot-1",
           spaceId: owner.spaceId,
           status: "draft",
@@ -390,6 +431,14 @@ describe("skill tools", () => {
     );
     const reader = { ...owner, botId: "bot-1" };
     const records = await listAgentSkillRecords(prisma as never, reader);
+    expect(
+      (
+        await listAgentSkillRecords(prisma as never, {
+          ...reader,
+          userId: "other",
+        })
+      ).some((row) => row.id === "taught:t1"),
+    ).toBe(false);
     expect(records.filter((row) => row.id.startsWith("taught:"))).toEqual([
       expect.objectContaining({
         id: "taught:t1",
@@ -400,12 +449,14 @@ describe("skill tools", () => {
       }),
     ]);
     expect(formatAgentSkillsListing(records)).toContain("<name>Pipeline report</name>");
-    const read = await skillFileFromTool(prisma as never, reader, at("Pipeline report"));
+    const read = await skillFileFromTool(prisma as never, reader, at("personal/taught:t1/1"));
     expect(parseSkillMd(String(read?.content))).toMatchObject({
       name: "Pipeline report",
       body: expect.stringContaining("2. Count new candidates"),
     });
-    expect(await skillFileFromTool(prisma as never, owner, at("Pipeline report"))).toBeUndefined();
+    expect(
+      await skillFileFromTool(prisma as never, owner, at("personal/taught:t1/1")),
+    ).toBeUndefined();
     // A written SKILL.md never overwrites the taught recording.
     expect(
       await skillUpdateFromTool(prisma as never, reader, {
@@ -444,21 +495,30 @@ describe("skill tools", () => {
       },
     );
     const records = await listAgentSkillRecords(prisma as never, owner);
-    expect(records.find((row) => row.name.toLowerCase() === "sourcing map")).toMatchObject({
+    expect(records.find((row) => row.id === "builtin:Sourcing map")).toMatchObject({
       id: "builtin:Sourcing map",
       content: sourcingMap.content,
     });
-    expect(records.some((row) => row.name === "Review recruiting draft")).toBe(false);
+    const specialist = skillsForAgent(records, { tools: [], skills: [] });
+    expect(specialist.some((row) => skillAtLocation(row, "Sourcing map"))).toBe(false);
+    expect(specialist.some((row) => skillAtLocation(row, "personal/copy-1/1"))).toBe(true);
+    expect(specialist.some((row) => skillAtLocation(row, "personal/copy-1/2"))).toBe(false);
+    expect(specialist).toHaveLength(2);
+    expect((await skillFileFromTool(prisma as never, owner, at("Sourcing map")))?.content).toBe(
+      sourcingMap.content,
+    );
+    expect(
+      (await skillFileFromTool(prisma as never, owner, at("personal/copy-1/1")))?.content,
+    ).toBe("old");
   });
 
-  it("refuses a new skill named like a recruiting skill, which the catalog would hide", async () => {
+  it("saves a personal workflow even under a retired product title", async () => {
     const created = await skillCreateFromTool(prisma as never, owner, {
       name: "Coordinate interview",
       description: "Old copy",
       body: "Steps",
     });
-    expect(created).toMatchObject({ error: expect.stringContaining("built-in recruiting skill") });
-    expect(prisma._store).toHaveLength(0);
+    expect(created).toMatchObject({ ok: true });
   });
 
   it("rejects oversized skill content", async () => {

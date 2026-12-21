@@ -1,3 +1,4 @@
+import { openRequestAtStop } from "../../adapters/src/recruiting/search/open-request-at-stop.js";
 import { IsolationError } from "../../db/src/index.js";
 import { readFile } from "node:fs/promises";
 import type { Actor } from "@rakazo/contracts";
@@ -840,10 +841,39 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     expect(await recruiting.recordOpeningRequest(prisma, scope, nonce, 20)).toBeNull();
     const open = await prisma.$transaction((tx) => recruiting.openRequestFacts(tx, scope, undefined, false, Number.NEGATIVE_INFINITY, true));
     expect(open?.requestId).toBe(asked.id);
+    const stop = (source: Parameters<typeof openRequestAtStop>[2]) => openRequestAtStop(prisma, scope, source);
+    expect(await stop({ messageId: copy.id })).toBe(open?.text);
+    expect(await stop({ recruitingRequestId: asked.id })).toBe(open?.text);
+    expect(await stop({ messageId: notYet.id, originalRequestId: copy.id })).toBe(open?.text);
+    expect(await stop({ messageId: notYet.id })).toBeNull();
+    expect(await stop({ messageId: asked.id })).toBeNull();
+    expect(await stop(undefined)).toBeNull();
     // The role's own reading of the same message replaces Kruit's until a list is shown.
     const progress = await prisma.$transaction((tx) => recruiting.setRoleSearchTarget(tx, scope, copy, { asked: 25 }));
     expect(progress).toMatchObject({ target: 25 });
     expect(await prisma.recruitingSearchRequest.count({ where: { roleId: opened.role.id } })).toBe(1);
+    const resume = await prisma.$transaction(tx => createThreadMessageInTransaction(tx, {
+      threadId: roleThread, role: "user", blocks: [{ kind: "text", text: "Continue" }],
+    }));
+    expect(await stop({ messageId: resume.id })).toBeNull();
+    const run = await prisma.run.create({ data: {
+      spaceId, userId, threadId: roleThread, botId: roleBot, trigger: "user", status: "running", sourceMessageId: resume.id,
+    } });
+    const request = { operation: "resume_search" } as const;
+    const effect = await prisma.externalEffect.create({ data: {
+      spaceId, runId: run.id, kind: "recruiting_research", idempotencyKey: resume.id, status: "executing", request,
+    } });
+    expect(await stop({ messageId: resume.id })).toBeNull();
+    await recruiting.saveRoleSearchTarget(prisma, actor, run.id, effect.id, request);
+    expect(await stop({ messageId: resume.id })).toContain(asked.id);
+    const next = await prisma.$transaction(tx => createThreadMessageInTransaction(tx, {
+      threadId: roleThread, role: "user", blocks: [{ kind: "text", text: "Find five more" }],
+    }));
+    await prisma.$transaction(tx => recruiting.setRoleSearchTarget(tx, scope, next, { asked: 5 }));
+    expect(await stop({ messageId: next.id })).toContain(next.id);
+    expect(await stop({ messageId: resume.id })).toBeNull();
+    expect(await stop({ recruitingRequestId: asked.id })).toBeNull();
+    expect(await stop({ messageId: copy.id })).toBeNull();
   });
 
   it("gives a client role its standing must-have as it opens, through the page's requirement edit, so the recruiter can lift it like any other", async () => {

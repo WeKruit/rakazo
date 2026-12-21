@@ -1,9 +1,12 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomInt } from "node:crypto";
 import { createDb, createThreadMessage } from "@rakazo/db"
-import { createGroupRepos, provisionMessagingIdentity, recordTypedCardAnswers } from "@rakazo/domain/conversations"
-import { archivedRecruitingRoles, openRecruitingRoles, setRecruitingRoleArchived } from "@rakazo/domain/roles";
+import { createGroupInTransaction, createGroupRepos, pendingSessionInputs, provisionMessagingIdentity, recordTypedCardAnswers } from "@rakazo/domain/conversations"
+import { editRecruitingRequirements, getRecruitingWorkspace, recruitingGlobalGroupId, archivedRecruitingRoles, openRecruitingRoles, setRecruitingRoleArchived } from "@rakazo/domain/roles";
 import { expect, it } from "vitest";
-import { selectRecruiterSource } from "./claude-peers.js";
+import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { typedRoleQuestion } from "./claude-role-opening.js";
 
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
@@ -81,6 +84,112 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       expect(await p.recruitingRole.findFirst({ where: { ...archivedRecruitingRoles(key), id: roleId } })).toMatchObject({ id: roleId });
       expect(await p.recruitingRole.findFirst({ where: { ...archivedRecruitingRoles({ spaceId, userId: "other-user" }), id: roleId } })).toBeNull();
     } finally {
+      await p.messagingIdentity.deleteMany({ where: { address } });
+      await p.organization.deleteMany({ where: { id: spaceId } });
+      await p.user.deleteMany({ where: { id: userId } });
+      await p.$disconnect();
+      await db.pool.end();
+    }
+  },
+);
+
+it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
+  "delivers each same-title brief once across concurrent opening retries",
+  async () => {
+    const db = createDb(process.env.DATABASE_URL!);
+    const p = db.prisma;
+    const address = "+1666" + randomInt(1000000, 9999999);
+    const { spaceId, userId, botId } = await provisionMessagingIdentity(p, { address, provider: "sendblue" }, {
+      signupsEnabled: undefined, signupAllowlist: undefined,
+    });
+    const dataDir = await mkdtemp(join(tmpdir(), "role-opening-"));
+    const actor = { spaceId, userId, email: "fixture@example.test", isDeploymentOwner: false };
+    try {
+      await p.bot.update({ where: { id: botId }, data: { spawnKey: "recruiting:fixture:main" } });
+      const second = await p.bot.create({ data: { spaceId, userId, name: "Search", color: "green" } });
+      const home = await p.$transaction(tx => createGroupInTransaction(tx, actor, {
+        id: recruitingGlobalGroupId(actor), name: "Kruit", botIds: [botId, second.id],
+      }));
+      const threadId = home.thread!.id;
+      const wakes = new Set<string>();
+      let notifications = 0;
+      const peer = await openClaudePeer({
+        spaceId, userId, threadId, botId, dataDir, prisma: p,
+        wake: async id => {
+          if (wakes.has(id)) return;
+          wakes.add(id);
+          throw new Error("wake unavailable");
+        },
+        notify: async id => { if (id === threadId && ++notifications === 1) throw new Error("notification unavailable"); },
+      });
+      const a = "https://example.test/A", b = "https://example.test/B";
+      const text = `Open both ${a} ${b}\nCompany background: https://example.test/company`;
+      const files = ["one", "two"].map(artifactId => ({
+        kind: "file" as const, name: artifactId + ".pdf", size: 10, mimeType: "application/pdf", artifactId,
+      }));
+      const { id: messageId, blocks } = await createThreadMessage(p, {
+        threadId, role: "user", blocks: [{ kind: "text", text }, ...files],
+      });
+      const open = (materialRef: string, title = "Engineer") =>
+        peer.openRole(title, { messageId, materialRef }, role => createThreadMessage(p, {
+          threadId, botId, role: "bot", clientNonce: "open-role:" + role.groupId,
+          blocks: [{ kind: "role_link", ...role }],
+        }), "Acme", { peopleWanted: 7 });
+      await expect(open(a.slice(0, -1))).rejects.toThrow("materialRef");
+      expect(await p.recruitingRole.count({ where: { spaceId } })).toBe(0);
+      const [first, other, concurrent] = await Promise.all([
+        open(a), open(b), peer.openRole("Engineer", { messageId, materialRef: a }, undefined, "Acme"),
+      ]);
+      expect(concurrent.roleId).toBe(first.roleId);
+      expect(first.search).toMatchObject({ target: 7, stoppedAt: null });
+      expect(other.roleId).not.toBe(first.roleId);
+      const attachment = await open("one.pdf");
+      for (const [role, materialRef, selected] of [[first, a, a], [other, b, b], [attachment, "one.pdf", "one"]] as const) {
+        const deliver = () => peer.deliverOpening(role, { messageId, materialRef });
+        const retry = async () => {
+          const source = { messageId, materialRef: role.materialRef };
+          const body = await peer.sourceFor(role.address, "retry", source);
+          return peer.deliverRecruiterMessage(role.address, body, source);
+        };
+        const ids = role === attachment ? [await retry()] : await Promise.all([deliver(), deliver()]);
+        expect(ids[0]).toBeTruthy();
+        expect(new Set(ids).size).toBe(1);
+        const inputs = await p.sessionInput.findMany({ where: { session: { threadId: role.threadId } } });
+        expect(inputs).toHaveLength(1);
+        expect(wakes.has(inputs[0]!.sessionId)).toBe(true);
+        expect(await pendingSessionInputs(p, inputs[0]!.sessionId)).toMatchObject([{ id: ids[0] }]);
+        const copies = await p.message.findMany({ where: { threadId: role.threadId, role: "user" } });
+        expect(copies).toHaveLength(1);
+        expect(copies[0]?.blocks).toEqual(blocks);
+        expect(inputs[0]?.payload).toMatchObject({ materialRef: selected, text: expect.stringContaining(text) });
+        for (const file of files)
+          expect(inputs[0]?.payload).toMatchObject({ text: expect.stringContaining(file.name) });
+        const cards = await p.message.findMany({ where: { threadId, clientNonce: "open-role:" + role.groupId } });
+        expect(cards).toHaveLength(1);
+        expect(cards[0]?.blocks).toMatchObject([{ assignmentDeliveryId: ids[0] }]);
+        expect(await deliver()).toBe(ids[0]);
+      }
+      expect(notifications).toBe(3);
+      expect(first.requirements).toMatchObject([{
+        priority: "hard", sourceRefs: [{ quote: expect.stringContaining("standing requirement") }],
+      }]);
+      const target = { threadId: first.threadId, roleId: first.roleId };
+      const saved = await getRecruitingWorkspace(p, actor, target);
+      const removed = await editRecruitingRequirements(p, actor, {
+        ...target, expectedRevision: 1, remove: [saved!.revision.criteria[0]!.id],
+      });
+      expect(removed.revision.criteria).toEqual([]);
+      const replay = await peer.openRole("Revised title", { messageId, materialRef: a });
+      expect(replay).toMatchObject({ roleId: first.roleId, label: "Engineer", requirements: [] });
+      // A delayed product edit read version one before the recruiter removed the default.
+      const delayed = await editRecruitingRequirements(p, actor, {
+        ...target, expectedRevision: 1,
+        add: [{ statement: "Not currently working at Acme", priority: "hard" }],
+      }, "product");
+      expect(delayed.revision.criteria).toEqual([]);
+      expect(delayed.role.revision).toBe(removed.role.revision);
+    } finally {
+      await rm(dataDir, { recursive: true, force: true });
       await p.messagingIdentity.deleteMany({ where: { address } });
       await p.organization.deleteMany({ where: { id: spaceId } });
       await p.user.deleteMany({ where: { id: userId } });

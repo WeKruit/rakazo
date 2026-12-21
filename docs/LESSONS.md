@@ -1,5 +1,7 @@
 # Lessons
 
+- 2026-12-20. Exercise a forwarded brief, a live correction and a second SDK compaction together. The latest message supplies the correction, while the original material still identifies the assignment. Check both against the current skill grants.
+
 - Verify a conversation through its visible messages while the first tool is still blocked. Then steer it, answer an open question in text and check the original card, final reply and recipient boundary. A tool receipt alone proves only that step.
 
 - Verify reply suggestions on the Inbox drawer and docked Kruit pane as well as the full chat. A passing composer test misses a separate textarea that receives the same thread events.

@@ -105,6 +105,18 @@ describe("openRoleGroup", () => {
 describe("copyRecruiterMessageToRole", () => {
   beforeEach(() => vi.mocked(createThreadMessageInTransaction).mockClear());
 
+  it("requires the artifact id when two attached briefs have the same name", async () => {
+    const files = ["one", "two"].map(artifactId => ({
+      kind: "file", name: "JD.pdf", size: 10, mimeType: "application/pdf", artifactId,
+    }));
+    const { deps: d } = deps({ ...mine, blocks: files });
+    const copy = (materialRef: string) => copyRecruiterMessageToRole(d as never, run, { ...role, materialRef });
+    await expect(copy("JD.pdf")).rejects.toThrow("materialRef");
+    expect(createThreadMessageInTransaction).not.toHaveBeenCalled();
+    await copy("two");
+    expect(copiedBlocks()).toEqual(files);
+  });
+
   it("copies the recruiter's own words into the role and returns the request", async () => {
     const { deps: d } = deps({
       ...mine,

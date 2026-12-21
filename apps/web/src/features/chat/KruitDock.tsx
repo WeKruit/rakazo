@@ -28,6 +28,7 @@ export function KruitDock({
   groups,
   savedCopy = false,
   groupId,
+  besideGroupId,
   chatting = false,
   onOpen,
 }: {
@@ -36,6 +37,7 @@ export function KruitDock({
   savedCopy?: boolean;
   /** The open conversation: its own card is already in view. */
   groupId?: string;
+  besideGroupId?: string;
   /** A chat is on screen: start minimized. */
   chatting?: boolean;
   onOpen: (groupId: string) => void;
@@ -43,7 +45,7 @@ export function KruitDock({
   const { t } = useLingui();
   const kruit = groups.find((group) => group.id.startsWith("recruiting-global-"));
   const waiting = groups.filter(
-    (group) => group.id !== groupId && (group.attention ?? group.needsInput),
+    (group) => group.id !== groupId && group.id !== besideGroupId && (group.attention ?? group.needsInput),
   );
   const [minimizedPref, setMinimized] = useState<boolean>();
   const [expanded, setExpanded] = useState(false);
@@ -55,8 +57,8 @@ export function KruitDock({
   const minimized = minimizedPref ?? (chatting || narrow);
   const showList = expanded && waiting.length > 0;
   const showReminder = !showList && !minimized && waiting.length > 0;
-  useAttentionToasts(groups, savedCopy, groupId, kruit?.id, onOpen);
-  const showKruit = Boolean(kruit && (!chatting || kruit.id !== groupId));
+  useAttentionToasts(groups, savedCopy, groupId, besideGroupId, kruit?.id, onOpen);
+  const showKruit = Boolean(kruit && kruit.id !== besideGroupId && (!chatting || kruit.id !== groupId));
   const hidden = !showKruit && !waiting.length;
   const dock = useFloatingDock(hidden, `${minimized}:${showList}:${waiting.length}`);
   if (hidden) return <Toaster position="top-right" />;
@@ -300,6 +302,7 @@ function useAttentionToasts(
   groups: Group[],
   savedCopy: boolean,
   groupId: string | undefined,
+  besideGroupId: string | undefined,
   kruitId: string | undefined,
   onOpen: (groupId: string) => void,
 ) {
@@ -321,12 +324,12 @@ function useAttentionToasts(
     wasSavedCopy.current = savedCopy;
     if (!before || savedCopy || fromSavedCopy) return;
     for (const [key, group] of now) {
-      if (before.has(key) || group.id === groupId) continue;
+      if (before.has(key) || group.id === groupId || group.id === besideGroupId) continue;
       toast(group.id === kruitId ? RECRUITING_GLOBAL_AGENT_NAME : group.name, {
         id: key,
         description: group.attention === "approval" ? t`Needs approval` : t`Needs your response`,
         action: { label: t`Open`, onClick: () => open.current(group.id) },
       });
     }
-  }, [groups, savedCopy, groupId, kruitId, t]);
+  }, [groups, savedCopy, groupId, besideGroupId, kruitId, t]);
 }

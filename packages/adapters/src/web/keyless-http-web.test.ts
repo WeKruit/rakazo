@@ -654,6 +654,51 @@ describe("hosted job boards", () => {
     expect(lookup).toHaveBeenCalledTimes(2);
   });
 
+  it("ignores board links in unrelated query parameters even on an HTML response", async () => {
+    const lookup = vi.fn(async () => ashby);
+    expect(await readJobBoard("https://other.test/?link=https://jobs.ashbyhq.com/example/j1",
+      "<p>Unrelated</p>", lookup)).toBeUndefined();
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("reports failed posting reads with a secondary reader (%s)", async withReader => {
+    const url = "https://jobs.ashbyhq.com/example/j1";
+    const provider = new KeylessHttpWebProvider({
+      resolveHostname: publicResolver,
+      pageReader: withReader ? async () => { throw new Error("reader failed"); } : undefined,
+      fetch: async input => new Response("", { status: String(input) === url ? 403 : 503 }),
+    });
+    const result = await webFetchFromTool(provider, ctx, { url });
+    expect(result).toMatchObject({ error: expect.stringMatching(/403.*posting.*503/i) });
+  });
+
+  it("distinguishes an empty page and a missing job from an unavailable API", async () => {
+    const url = "https://jobs.ashbyhq.com/example/missing";
+    const provider = new KeylessHttpWebProvider({
+      resolveHostname: publicResolver,
+      fetch: async input => String(input) === url ? new Response("") : Response.json(ashby),
+    });
+    expect(await webFetchFromTool(provider, ctx, { url })).toMatchObject({
+      error: expect.stringContaining(`Empty response from ${url}. The public posting API returned no matching job.`),
+    });
+  });
+
+  it("keeps the supplied posting link if the public board returns a non-web link", async () => {
+    const url = "https://jobs.ashbyhq.com/example/j1";
+    const read = await readJobBoard(url, "", async () => ({
+      jobs: [{ id: "j1", title: "Engineer", jobUrl: "javascript:alert(1)" }],
+    }));
+    expect(read?.url).toBe(url);
+    expect(read?.text).not.toContain("javascript:");
+  });
+
+  it("does not attach a different job's detail to the selected posting", async () => {
+    const read = await readJobBoard("https://job-boards.greenhouse.io/exampleco/jobs/8", "", async url =>
+      url.endsWith("/departments") ? { jobs: [{ id: 8, title: "Engineer" }] }
+        : { id: 9, title: "Designer", content: "Wrong description" });
+    expect(read?.text).not.toContain("Wrong description");
+  });
+
   it("reads the job a careers link selects from the board its embed names", async () => {
     const read = await readJobBoard(
       "https://careers.example.ai/jobs?ashby_jid=j1",

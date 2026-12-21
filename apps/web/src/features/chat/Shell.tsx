@@ -281,7 +281,9 @@ export function ShellPage() {
     !showToolActivity &&
     model.recruitingWorkspaceView === "conversation" &&
     isRoleConversation(activeGroup) &&
-    !(activeSnapshot && !transcriptMessages.length && !activeSnapshot.olderCursor)
+    model.viewportWidth >= 1024 &&
+    activeSnapshot &&
+    (transcriptMessages.length || activeSnapshot.olderCursor)
       ? groups.find((group) => group.id.startsWith("recruiting-global-"))
       : undefined;
   const handoffSource = useCallback(
@@ -518,6 +520,7 @@ export function ShellPage() {
           <KruitDock
             groups={groups}
             savedCopy={rosterFromSaved}
+            besideGroupId={kruitBesideRole?.id}
             groupId={model.groupId}
             chatting={
               model.recruitingWorkspaceView === "conversation" ||
@@ -726,7 +729,7 @@ export function ShellPage() {
         accountPage
       ) : (
         <>
-          {kruitBesideRole ? (
+          {kruitBesideRole && stackedGroup?.id !== kruitBesideRole.id ? (
             <StackedConversation
               draftsDisabled={model.draftsDisabled}
               attachments={model}

@@ -1,5 +1,10 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { buildSkillMd, parseSkillMd } from "../packages/core/src/agent-skill.ts";
+import {
+  RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
+  RECRUITING_DEFAULT_BOTS,
+  RECRUITING_SHARED_INSTRUCTIONS,
+} from "../packages/core/src/recruiting-defaults.ts";
 
 // SKILL.md is the authoring surface. Core needs an IO-free bundle on web, mobile and the worker.
 const source = new URL("../packages/agent/skills/", import.meta.url);
@@ -19,20 +24,30 @@ for (const entry of readdirSync(source, { withFileTypes: true })) {
   files.set(plugin, buildSkillMd({ name: entry.name, description, body }));
 }
 
-// Keep the numbered slots stable for the delivery checks. Only the English skill blocks are generated.
+// Keep the review translations and numbered slots. All English text comes from the shipped pack.
+const quote = (text) => text.split("\n").map(line => (line ? "> " + line : ">")).join("\n") + "\n";
+const instructions = [
+  RECRUITING_SHARED_INSTRUCTIONS,
+  RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
+  ...RECRUITING_DEFAULT_BOTS.map(bot => bot.instructions),
+];
+const bundle = new URL("bundle/CLAUDE.md", review);
+const localTools = readFileSync(bundle, "utf8").match(/^# Standalone harness\n[\s\S]*/m);
+if (!localTools) throw new Error("Missing standalone harness tools in " + bundle.pathname);
+files.set(bundle, [instructions[0], RECRUITING_DEFAULT_BOTS[0].instructions, localTools[0]].join("\n\n"));
 const skills = [];
 const document = readFileSync(page, "utf8").replace(
-  /^(### \d+\. (.+?) · [^\n]+\n\n\*\*模型原文\*\*\n\n)(?:>[^\n]*\n)+/gm,
+  /^(### (?:\d+\. (.+?) · )?[^\n]+\n\n\*\*模型原文\*\*\n\n)(?:>[^\n]*\n)+/gm,
   (_, heading, name) => {
+    if (!name) return heading + quote(instructions.shift());
     const skill = catalog.get(name);
     if (!skill) throw new Error("Unmatched skill title " + name);
     catalog.delete(name);
     skills.push(skill);
-    const lines = (skill.description + "\n\n" + skill.body).split("\n");
-    return heading + lines.map(line => (line ? "> " + line : ">")).join("\n") + "\n";
+    return heading + quote(skill.description + "\n\n" + skill.body);
   },
 );
-if (catalog.size || !skills.length) throw new Error("Check skill slots " + [...catalog.keys()].join(", "));
+if (instructions.length || catalog.size || !skills.length) throw new Error("Check instruction and skill slots " + [...catalog.keys()].join(", "));
 files.set(page, document);
 files.set(
   new URL("../packages/core/src/recruiting-skills.generated.ts", import.meta.url),

@@ -1,14 +1,17 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { standingClientRequirement } from "@rakazo/core";
+import { extractLinksFromText, standingClientRequirement } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { createThreadMessageInTransaction, nativeRecruiterDeliveryKey, roleSourceNonce, withTransactionRetry } from "@rakazo/db"
-import { appendEventInTransaction, createGroupInTransaction, lockSpaceForContentCreation } from "@rakazo/domain/conversations"
+import { type ConversationSessionKey, appendEventInTransaction, createGroupInTransaction, lockSpaceForContentCreation } from "@rakazo/domain/conversations"
 import { createBotSectionInTransaction } from "@rakazo/domain/accounts"
-import { editRecruitingRequirements, openRecruitingRoleInTransaction } from "@rakazo/domain/roles";
+import { recordOpeningRequest } from "@rakazo/domain/search";
+import { recruitingGlobalGroupId, editRecruitingRequirements, openRecruitingRoleInTransaction } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "../../executor.js";
+
+export type RoleSource = { messageId: string; materialMessageId?: string; materialRef?: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean };
 
 /** The parts of a recruiter's own message that a new role conversation starts from. */
 function recruiterBlocks(message: {
@@ -34,9 +37,10 @@ async function recruiterMessages(
   count: number,
   /** The newest message to count from; messages written after it are left out. */
   upToId: string,
+  owner?: Pick<Actor, "spaceId" | "userId">,
 ): Promise<{ id: string; seq: number; blocks: MessageBlock[] }[]> {
   const recent = await prisma.message.findMany({
-    where: { threadId, role: "user", botId: null },
+    where: { threadId, role: "user", botId: null, thread: owner },
     orderBy: { seq: "desc" },
     cursor: { id: upToId },
     take: 10 + count,
@@ -58,15 +62,33 @@ async function recruiterMessages(
   return from < 0 ? [] : own.slice(from, from + count);
 }
 
+/** Resolve a unique attachment name to its immutable id, or verify an exact recruiter URL. */
+function bindMaterial(messages: { blocks: MessageBlock[] }[], ref: string) {
+  const matches = new Set<string>();
+  for (const { blocks } of messages) {
+    for (const block of blocks) {
+      if (block.kind === "text" && extractLinksFromText(block.text).includes(ref) &&
+          URL.canParse(ref)) matches.add(ref);
+      if ((block.kind === "file" || block.kind === "image") &&
+          (block.artifactId === ref || block.name === ref)) matches.add(block.artifactId);
+    }
+  }
+  const [selected] = matches;
+  if (!selected || matches.size !== 1)
+    throw new Error("materialRef must identify one exact recruiter URL or attachment in this request.");
+  return selected;
+}
+
 /** Exact human input, plus the original request when this input answers a card. */
-async function requestMessages(
+export async function requestMessages(
   prisma: Pick<PrismaClient, "message">,
   threadId: string,
-  request: { messageId?: string | null; materialMessageId?: string; originalRequestId?: string | null },
+  request: { messageId?: string | null; materialMessageId?: string; materialRef?: string; originalRequestId?: string | null },
   earlierCount: number,
+  owner?: Pick<Actor, "spaceId" | "userId">,
 ) {
   if (!request.messageId) return [];
-  const messages = await recruiterMessages(prisma, threadId, earlierCount + 1, request.messageId);
+  const messages = await recruiterMessages(prisma, threadId, earlierCount + 1, request.messageId, owner);
   if (!messages.length) return [];
   if (request.originalRequestId && !messages.some(({ id }) => id === request.originalRequestId)) {
     const [original] = await recruiterMessages(prisma, threadId, 1, request.originalRequestId);
@@ -78,6 +100,7 @@ async function requestMessages(
     if (!material) throw new Error("The selected earlier material is unavailable.");
     messages.push(material);
   }
+  if (request.materialRef !== undefined) bindMaterial(messages, request.materialRef);
   return messages.sort((a, b) => b.seq - a.seq);
 }
 
@@ -85,7 +108,7 @@ async function requestMessages(
 export async function roleRequestParts(
   prisma: Pick<PrismaClient, "message">,
   threadId: string,
-  request: { words: string; messageId?: string | null; materialMessageId?: string; originalRequestId?: string | null },
+  request: { words: string; messageId?: string | null; materialMessageId?: string; materialRef?: string; originalRequestId?: string | null },
   earlierCount: number,
 ) {
   const [latest, ...previous] = await requestMessages(prisma, threadId, request, earlierCount);
@@ -118,16 +141,6 @@ export function roleGroupId(key: string): string {
 }
 
 /**
- * The key a new role is opened under: one recruiter message and title open one role, so a retry of
- * the call gets the same role, and roles asked for in parallel from one message each get their own.
- * Staging 11-14: a follow-up turn opened a
- * second role from the same message and both teams emailed the same people.
- */
-function roleStartKey(messageId: string, title: string): string {
-  return `${messageId}:${title.trim().toLowerCase()}`;
-}
-
-/**
  * Open (or find) the role conversation for one new role (delegate_work new_role). The key is chosen under the
  * space's content lock, so roles asked for in parallel see each other. Staging 11-16: three
  * parallel calls for Java, Android and Data Engineer each found no role yet, all took the
@@ -146,16 +159,28 @@ export async function openRoleGroup(
     askedMessageId: string;
     /** The recruiter's input the caller has actually consumed. */
     decisionMessageId?: string;
+    materialMessageId?: string;
+    materialRef?: string;
     botIds: string[];
   },
 ) {
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       await lockSpaceForContentCreation(tx, input);
-      const [asked] = await recruiterMessages(tx, input.threadId, 1, input.askedMessageId);
-      if (!asked)
+      const messageId = input.decisionMessageId ?? input.askedMessageId;
+      const messages = await requestMessages(tx, input.threadId, {
+        messageId, originalRequestId: input.askedMessageId, materialMessageId: input.materialMessageId,
+      }, 0, { spaceId: input.spaceId, userId: input.userId });
+      const asked = messages.find(m => m.id === input.askedMessageId);
+      if (!asked || messages[0]?.id !== messageId || input.materialMessageId === messageId)
         throw new Error("The request that opened this role is no longer in this conversation.");
-      const roleKey = roleStartKey(asked.id, input.title);
+      // A bound brief survives a revised title. Without one, a single request can still name several roles.
+      const material = input.materialRef === undefined ? undefined : bindMaterial(messages, input.materialRef);
+      const prior = input.materialMessageId === asked.id ? undefined : input.materialMessageId;
+      const title = input.title.trim().toLowerCase();
+      const roleKey = material
+        ? JSON.stringify([asked.id, material])
+        : prior ? JSON.stringify([asked.id, prior, title]) : `${asked.id}:${title}`;
       const actor = {
         spaceId: input.spaceId,
         userId: input.userId,
@@ -209,6 +234,7 @@ export async function openRoleGroup(
           : null;
       return {
         roleKey,
+        materialRef: material,
         group: section ? { ...group, sectionId: section.id } : group,
         roleId,
         askedMessageId: asked.id,
@@ -241,7 +267,7 @@ export async function copyRecruiterMessageToRole(
     earlierMessages?: number;
     /** The recruiter message the role was opened from; later messages are not copied. */
     askedMessageId: string;
-    materialMessageId?: string; originalRequestId?: string | null;
+    materialMessageId?: string; materialRef?: string; originalRequestId?: string | null;
     /** Only from the native review of a plain-language role-opening confirmation. */
     confirmedOriginalTerms?: boolean;
   },
@@ -249,7 +275,7 @@ export async function copyRecruiterMessageToRole(
   const own = await requestMessages(
     deps.prisma,
     run.threadId,
-    { messageId: role.askedMessageId, originalRequestId: role.originalRequestId, materialMessageId: role.materialMessageId },
+    { messageId: role.askedMessageId, originalRequestId: role.originalRequestId, materialMessageId: role.materialMessageId, materialRef: role.materialRef },
     role.earlierMessages ?? 0,
   );
   const blocks = own.reverse().flatMap((message) => message.blocks);
@@ -414,4 +440,92 @@ export async function holdClientStandingRequirement(
     expectedRevision: current.revision,
     add: [{ statement: standingClientRequirement(role.client), priority: "hard" }],
   }, "product");
+}
+
+type OpeningScope = ConversationSessionKey & { prisma: PrismaClient; notify?: (threadId: string, seq: number) => Promise<unknown> };
+
+export function copyRoleSource(scope: OpeningScope, targetId: string, source: RoleSource) {
+  return copyRecruiterMessageToRole(
+    { prisma: scope.prisma, events: { notify: async (id, seq) => { await scope.notify?.(id, seq); } } },
+    scope,
+    {
+      ...source,
+      threadId: targetId,
+      botId: scope.botId,
+      deliveryKey: nativeRecruiterDeliveryKey(source.messageId),
+      askedMessageId: source.messageId,
+    },
+  );
+}
+
+/** Persist the assignment and read back its current facts before publishing its card. */
+export async function openRoleAssignment(
+  scope: OpeningScope,
+  label: string,
+  source: RoleSource,
+  client?: string,
+  search?: { peopleWanted: number; notYetQuote?: string },
+) {
+  const { prisma, threadId, spaceId, userId } = scope;
+  const actor = { spaceId, userId };
+  const team = await prisma.chatGroupMember.findMany({
+    where: { groupId: recruitingGlobalGroupId(actor) },
+    select: { botId: true },
+    orderBy: { createdAt: "asc" },
+  });
+  const opened = await openRoleGroup(prisma, {
+    ...actor,
+    threadId,
+    title: label,
+    client,
+    askedMessageId: source.originalRequestId ?? source.messageId,
+    decisionMessageId: source.messageId,
+    materialMessageId: source.materialMessageId,
+    materialRef: source.materialRef,
+    botIds: team.map((b) => b.botId),
+  });
+  if (!opened.group.thread || !opened.roleId)
+    throw new Error("The role conversation could not be opened.");
+  const targetId = opened.group.thread.id;
+  // Before the request reaches the role, so its first read already holds the must-have.
+  if (opened.client)
+    await holdClientStandingRequirement(
+      prisma,
+      { ...actor, email: "", isDeploymentOwner: false },
+      { threadId: targetId, roleId: opened.roleId, client: opened.client },
+    ).catch((error: unknown) =>
+      getLogger().warn("recruiting.role.standing_requirement_skipped", { roleId: opened.roleId, error: String(error) }),
+    );
+  await copyRoleSource(scope, targetId, source);
+  if (search)
+    await recordOpeningRequest(
+      prisma,
+      { ...actor, roleId: opened.roleId, threadId: targetId },
+      roleSourceNonce(nativeRecruiterDeliveryKey(source.messageId)),
+      search.peopleWanted,
+      search.notYetQuote,
+    ).catch((error: unknown) =>
+      getLogger().warn("recruiting.role.opening_request_skipped", { roleId: opened.roleId, error: String(error) }),
+    );
+  const saved = await prisma.recruitingRole.findUniqueOrThrow({
+    where: { id: opened.roleId, ...actor },
+    select: {
+      title: true, revision: true, currentRevision: { select: { criteria: true } },
+      searchRequests: { orderBy: { sourceSeq: "desc" }, take: 1, select: { target: true, stoppedAt: true } },
+    },
+  });
+  const original = await prisma.message.findFirst({ where: { id: source.messageId, threadId, role: "user", botId: null }, select: { clientNonce: true } });
+  return {
+    openedFromClientNonce: original?.clientNonce,
+    materialRef: opened.materialRef,
+    address: `role-${opened.roleId}`,
+    label: saved.title,
+    revision: saved.revision,
+    requirements: saved.currentRevision.criteria,
+    search: saved.searchRequests[0],
+    groupId: opened.group.id,
+    threadId: targetId,
+    roleId: opened.roleId,
+    client: opened.client,
+  };
 }

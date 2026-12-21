@@ -1,4 +1,6 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
+import * as search from "@rakazo/domain/search";
+import * as saved from "@rakazo/adapters/modules/recruiting/candidates/rejudge-saved";
 import { parseBackgroundJob } from "@rakazo/adapter-kit";
 import { operationParameterVariants, RecruitingResearchAgentInputSchema, RecruitingShortlistAgentInputSchema } from "@rakazo/contracts";
 import { boundDirectApprovalRequest, GMAIL_MCP_ENDPOINT } from "@rakazo/core";
@@ -212,7 +214,11 @@ describe("recruitingCatalog", () => {
     };
     const role = await candidates("role-a", "a");
     const account = await candidates("recruiting-global-a", null);
+    expect(() => parseConnectorToolArgs(role.parameters, {
+      operation: "recheck_outdated", roleId: "other", candidateKeys: ["linkedin:/in/example"],
+    })).toThrow();
     const roleOnly = [
+      { operation: "recheck_outdated" },
       { operation: "recheck", candidateKeys: ["linkedin:/in/example"] },
       { operation: "mail_history", email: "person@example.test" },
     ];
@@ -301,6 +307,99 @@ describe("recruitingCatalog", () => {
     await expect(tool.run({}, callWith(ledger()))).rejects.toThrow("ledger unavailable");
   });
 
+  it("refreshes only outdated role findings with independent replayable batches", async ({ onTestFinished }) => {
+    onTestFinished(() => { vi.restoreAllMocks(); });
+    const prisma = turnPrisma();
+    const owner = { spaceId: scope.spaceId, userId: scope.userId };
+    Object.assign(prisma, {
+      run: { findFirst: async () => ({ ...scope, id: "run-1", bot: owner, trigger: "user" }) },
+      thread: { findFirst: async () => ({ ...scope, id: scope.threadId, activeRecruitingRoleId: "role" }) },
+      bot: { findFirst: async () => ({ ...owner, name: "Main", spawnKey: "recruiting:user:main", disabledBuiltinTools: [] }) },
+      $queryRaw: async () => [{ revision: 3, criteria: [], brief: null, ideals: {} }],
+      mcpServer: { findFirst: async () => ({ id: "assigned" }) },
+    });
+    const missing = Array.from({ length: 21 }, (_, i) => `linkedin:/in/key-${i}`);
+    const stale = vi.spyOn(search, "shownPeopleRecheck").mockResolvedValue({
+      notStarted: ["saved", ...missing], running: ["pending"], finishedWithoutResult: ["unknown"],
+    });
+    vi.spyOn(search, "rolePreferredCriteria").mockResolvedValue([{ id: "p", statement: "preferred" }]);
+    vi.spyOn(search, "shownPeopleMissingPreferences").mockResolvedValueOnce(["saved", "preference"]).mockResolvedValue([]);
+    vi.spyOn(saved, "savedProfileTexts").mockResolvedValueOnce(new Map([["saved", "full profile"]])).mockResolvedValue(new Map());
+    const queued: unknown[] = [];
+    const jobKeys: (string | undefined)[] = [];
+    const searches: { id: string; keys: unknown }[] = [];
+    const stop = new AbortController();
+    const catalog = recruitingCatalog({
+      prisma, events: {} as never, artifacts: {} as never,
+      jobs: { async enqueue(job) {
+        queued.push(parseBackgroundJob(job.name, job.payload).payload);
+        jobKeys.push(job.replaceKey);
+      } },
+    }, { connector: {
+      prisma, effects: {} as never, connector: {} as never, context: async () => ({} as never),
+      async beforeRead(call, _tool, args) {
+        searches.push({ id: call.invocationId, keys: args.recheckCandidateKeys });
+        if (call.signal === stop.signal) {
+          stop.abort();
+          throw stop.signal.reason;
+        }
+        if (searches.length === 1) throw new Error("Monthly limit reached");
+        return { result: { started: true } };
+      },
+    } });
+    const tools = await catalog.load(scope, [{
+      name: "people_search__agent_run", description: "Search", inputSchema: { type: "object" },
+      route: { connectorId: "mcp", resourceId: "assigned", toolName: "agent_run" },
+    }]);
+    const tool = tools.find(item => item.name === "recruiting_candidates");
+    if (tool?.effect !== "internal") throw new Error("no candidates tool");
+    const refresh = () => tool.run({ operation: "recheck_outdated" }, callWith(ledger()));
+    expect(await refresh()).toMatchObject({
+      submitted: 3, running: ["pending"], finishedWithoutResult: ["unknown"],
+      failures: [{ candidateKeys: missing.slice(0, 20), reason: "Monthly limit reached" }],
+    });
+    expect(stale).toHaveBeenCalledWith(prisma, expect.objectContaining({ ...owner, roleId: "role" }));
+    const job = { roleId: "role", threadId: scope.threadId, botId: scope.botId, automatic: true, requirementsRevision: 3 };
+    expect(queued).toMatchObject([
+      { ...job, candidateKeys: ["saved"] },
+      { ...job, candidateKeys: ["preference"], preferencesOnly: true },
+    ]);
+    expect(searches.map(s => s.keys)).toEqual([missing.slice(0, 20), missing.slice(20)]);
+    expect(searches[0]!.id).not.toBe(searches[1]!.id);
+    stale.mockResolvedValue({ notStarted: missing.slice(0, 20), running: missing.slice(20), finishedWithoutResult: [] });
+    await refresh();
+    expect(searches.slice(2)).toEqual([searches[0]]);
+    const changed = { ...callWith(ledger()), scope: { ...scope, roleId: "other" } };
+    expect(await tool.run({ operation: "recheck_outdated" }, changed)).toMatchObject({
+      submitted: 0, failures: [{ reason: expect.stringContaining("active role changed") }],
+    });
+    expect(searches).toHaveLength(3);
+    stale.mockResolvedValue({ notStarted: ["saved", "no-profile"], running: [], finishedWithoutResult: [] });
+    vi.mocked(saved.savedProfileTexts).mockResolvedValue(new Map([["saved", "full profile"]]));
+    expect(await tool.run({ operation: "recheck_outdated" }, {
+      ...callWith(ledger()), invocationId: "another-refresh",
+    })).toMatchObject({
+      failures: [{ candidateKeys: ["no-profile"], reason: "No saved profile or searchable LinkedIn key." }],
+    });
+    expect(jobKeys[2]).toBe(jobKeys[0]);
+
+    stale.mockResolvedValue({ notStarted: missing, running: [], finishedWithoutResult: [] });
+    vi.mocked(saved.savedProfileTexts).mockResolvedValue(new Map());
+    await expect(tool.run({ operation: "recheck_outdated" }, {
+      ...callWith(ledger()), signal: stop.signal,
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(searches).toHaveLength(4);
+    const lookupStop = new AbortController();
+    Object.assign(prisma, { mcpServer: { findFirst: async () => {
+      lookupStop.abort();
+      return { id: "assigned" };
+    } } });
+    await expect(tool.run({ operation: "recheck", candidateKeys: missing.slice(0, 1) }, {
+      ...callWith(ledger()), signal: lookupStop.signal,
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(searches).toHaveLength(4);
+  });
+
   it("passes every saved preference key through the job contract and refuses oversized searches before dispatch", async () => {
     const prisma = turnPrisma();
     const owner = { spaceId: scope.spaceId, userId: scope.userId };
@@ -315,12 +414,16 @@ describe("recruitingCatalog", () => {
       externalEffect: { findMany: async () => [] },
     });
     const queued: string[] = [];
+    const stop = new AbortController();
     const catalog = recruitingCatalog({
       prisma, events: {} as never, artifacts: {} as never,
       jobs: { async enqueue(job) {
         const parsed = parseBackgroundJob(job.name, job.payload);
-        if (parsed.name === "recruiting_recheck.rejudge" && parsed.payload.preferencesOnly)
+        if (parsed.name === "recruiting_recheck.rejudge" && parsed.payload.preferencesOnly) {
+          expect(parsed.payload.automatic).toBeUndefined();
           queued.push(...parsed.payload.candidateKeys);
+          if (parsed.payload.invocationId === "cancel") stop.abort();
+        }
       } },
     });
     const tool = (await catalog.load(scope, [])).find((item) => item.name === "recruiting_candidates");
@@ -330,7 +433,20 @@ describe("recruitingCatalog", () => {
     await tool.run({ ...args, preferencesOnly: true }, callWith(ledger()));
     expect(queued).toEqual(candidateKeys);
     await expect(tool.run(args, callWith(ledger()))).rejects.toThrow(/list.*split.*20/i);
+    Object.assign(prisma, {
+      recruitingCandidateOccurrence: { findMany: async () => [{ profileSourceEffectId: "source" }] },
+      externalEffect: { findMany: vi.fn().mockResolvedValueOnce([{ id: "source", runId: "run-1" }])
+        .mockRejectedValueOnce(new Error("Source unavailable")) },
+    });
+    await expect(tool.run({ ...args, candidateKeys: candidateKeys.slice(0, 1) }, callWith(ledger())))
+      .rejects.toThrow("Source unavailable");
     expect(findServer).not.toHaveBeenCalled();
+
+    queued.length = 0;
+    await expect(tool.run({ ...args, preferencesOnly: true }, {
+      ...callWith(ledger()), invocationId: "cancel", signal: stop.signal,
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(queued).toEqual(candidateKeys.slice(0, 200));
   });
 
   it("leaves out the tools a bot's owner turned off", async () => {

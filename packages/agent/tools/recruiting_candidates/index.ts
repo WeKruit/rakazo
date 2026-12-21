@@ -3,6 +3,7 @@ import { RECHECK_SEARCH_GUIDANCE, RecruitingCandidatesToolInputSchema, RECRUITIN
 import { z } from "zod";
 
 const roleOperations = {
+  recheck_outdated: "Refresh all outdated findings in this role. Saved profiles first, search only for missing hard evidence. Check failures and request_state for progress.",
   recheck: "In the role, reread saved profiles. preferencesOnly:true uses saved profiles only. New evidence or missing profiles require search. " + RECHECK_SEARCH_GUIDANCE,
   mail_history: "Stored correspondence with one person in this role.",
 };

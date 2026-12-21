@@ -45,6 +45,13 @@ const record = (value: unknown) =>
     : {};
 const list = (value: unknown) => (Array.isArray(value) ? value : []);
 
+function postingLink(value: unknown) {
+  const link = text(value);
+  const url = link && URL.parse(link);
+  return url && (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password
+    ? link : undefined;
+}
+
 const BOARDS: Board[] = [
   {
     name: "Ashby",
@@ -71,7 +78,7 @@ const BOARDS: Board[] = [
           department: text(job.department),
           employment: text(job.employmentType),
           compensation: text(record(job.compensation).compensationTierSummary),
-          url: text(job.jobUrl),
+          url: postingLink(job.jobUrl),
           description: text(job.descriptionPlain) ?? htmlText(job.descriptionHtml),
         };
       }),
@@ -119,7 +126,7 @@ const BOARDS: Board[] = [
             .map((department) => text(record(department).name))
             .filter(Boolean)
             .join(", "),
-          url: text(job.absolute_url),
+          url: postingLink(job.absolute_url),
           description: content ? htmlText(htmlText(content)) : undefined,
         };
       }),
@@ -148,7 +155,7 @@ const BOARDS: Board[] = [
           location: text(categories.location),
           department: text(categories.team),
           employment: text(categories.commitment),
-          url: text(job.hostedUrl),
+          url: postingLink(job.hostedUrl),
           description: [text(job.descriptionPlain), ...sections, text(job.additionalPlain)]
             .filter(Boolean)
             .join("\n\n"),
@@ -185,11 +192,11 @@ export async function readJobBoard(
   readPage?: (url: string) => Promise<string>,
 ): Promise<{ url: string; title: string; text: string } | undefined> {
   const url = new URL(pageUrl);
-  const page = `${pageUrl}\n${html ?? ""}`;
+  const page = html ?? "";
   for (const board of BOARDS) {
     const own = board.own(url);
-    if (!own && !board.marker.test(page)) continue;
     const jobId = own?.[1] ?? (board.jobParam ? url.searchParams.get(board.jobParam) : null);
+    if (!own && !jobId && !board.marker.test(page)) continue;
     // An empty page must identify an exact posting by its board URL or embedded job id.
     if (html === undefined && !jobId) continue;
     const named = board.slugs.flatMap((pattern) =>
@@ -214,7 +221,7 @@ export async function readJobBoard(
         const [full] = await readJson(board.posting(slug, selected.id))
           .then((data) => board.jobs(data))
           .catch(() => []);
-        if (full?.description) selected.description = full.description;
+        if (full?.id === selected.id && full.description) selected.description = full.description;
       }
       if (selected)
         return {

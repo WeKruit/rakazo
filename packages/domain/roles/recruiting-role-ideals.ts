@@ -103,6 +103,8 @@ async function saveRolePageEdit(
     if (target.replacesWhole && role.revision !== target.expectedRevision)
       throw staleRoleRevision(role.revision, target.expectedRevision);
     const current = await recruitingRoleSnapshot(tx, role);
+    // An opening default may have raced another open or a recruiter lifting it.
+    if (author === "product" && role.revision !== target.expectedRevision) return current;
     // The source is cited by what the edit adds; its quote is the message written below.
     const source: RecruitingSourceRef = {
       id: randomUUID(),

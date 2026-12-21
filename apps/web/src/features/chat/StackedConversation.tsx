@@ -344,7 +344,7 @@ export function StackedConversation({
       data-stacked-conversation-panel={docked ? undefined : ""}
       className={
         docked
-          ? "hidden w-96 shrink-0 flex-col border-e border-border bg-background lg:flex"
+          ? "flex w-96 shrink-0 flex-col border-e border-border bg-background"
           : "fixed inset-y-0 end-0 z-50 flex w-full max-w-xl flex-col border-s border-border bg-background shadow-2xl animate-in slide-in-from-right duration-200"
       }
     >

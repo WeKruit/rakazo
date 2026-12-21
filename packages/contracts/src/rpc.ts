@@ -31,6 +31,7 @@ import {
   AccountPlanSchema,
   ActionApprovalRuleSchema,
   AgentSkillCatalogEntrySchema,
+  AgentSkillSelectionSchema,
   AgentSkillSchema,
   AppBootstrapSchema,
   ArtifactSchema,
@@ -344,6 +345,7 @@ const structuredMentionTarget = z.discriminatedUnion("kind", [
 ]);
 
 const threadSendInput = targeted({
+  skillSelection: AgentSkillSelectionSchema.optional(),
   text: z.string().optional(),
   correspondenceReference: RecruitingCorrespondenceReferenceSchema.optional(),
   recruitingContext: RecruitingChatContextSchema.optional(),

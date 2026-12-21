@@ -3,17 +3,18 @@ import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { recruitingBotKey } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { recruitingBotKey } from "@rakazo/core";
 import { nativeRecruiterDeliveryKey, type Prisma, type PrismaClient, roleSourceNonce } from "@rakazo/db"
 import { ensureConversationSession, submitConversationInput } from "@rakazo/domain/conversations"
-import { recordOpeningRequest, roleRequestState } from "@rakazo/domain/search"
+import { roleRequestState } from "@rakazo/domain/search"
 import { recruitingGlobalGroupId, roleReportEvidence, archivedRecruitingRoles, openRecruitingRoles, setRecruitingRoleArchived } from "@rakazo/domain/roles";
 import {
   confirmRoleOpeningDelivery,
-  copyRecruiterMessageToRole,
-  holdClientStandingRequirement,
-  openRoleGroup,
+  copyRoleSource,
+  openRoleAssignment,
+  type RoleSource,
+  requestMessages,
 } from "@rakazo/adapters/modules/recruiting/roles/role-start";
 import { nativePeerEnvelope } from "./claude-peer-inbox.js";
 import { stageModelGateway } from "./stage-model-gateway.js";
@@ -31,7 +32,7 @@ type PeerScope = {
   notify?: (threadId: string, seq: number) => Promise<unknown>;
 };
 
-type RecruiterSource = { messageId: string; materialMessageId?: string; originalRequestId?: string | null; words?: string; confirmedOriginalTerms?: boolean };
+type RecruiterSource = RoleSource & { words?: string };
 /** A card answer and the recruiter request that opened its card identify the same handoff. */
 export function selectRecruiterSource(
   current: RecruiterSource | undefined,
@@ -154,6 +155,59 @@ export async function openClaudePeer(scope: PeerScope) {
   const title = home ? "kruit" : role ? `role-${role.id}` : `session-${nativeSessionId}`;
   let registeredPid: number | undefined;
   const owner = randomUUID();
+
+  async function deliverCopied(
+    target: Pick<Endpoint, "threadId" | "groupId">,
+    source: RoleSource,
+    body: () => string | Promise<string>,
+  ) {
+    const copied = await prisma.message.findFirst({
+      where: {
+        threadId: target.threadId,
+        clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(source.messageId)),
+        role: "user",
+        botId: null,
+      },
+      select: { id: true },
+    });
+    if (!copied) return undefined;
+    const text = await body();
+    const { threadId: targetId, groupId } = target;
+    const { sessionId, inputId, link } = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${targetId} FOR NO KEY UPDATE`;
+      const earlier = await tx.sessionInput.findFirst({
+        where: { messageId: copied.id, session: { threadId: targetId, botId } },
+        select: { id: true, sessionId: true },
+      });
+      const submitted = earlier
+        ? { sessionId: earlier.sessionId, inputId: earlier.id }
+        : await submitConversationInput(
+            tx,
+            { ...actor, threadId: targetId, botId },
+            { kind: "message", trigger: "user", messageId: copied.id, payload: { text, forwarded: true, materialRef: source.materialRef } },
+          );
+      // A prepared opening may first arrive via SendMessage. Only its exact card matches.
+      const link = groupId ? await confirmRoleOpeningDelivery(tx, {
+        ...actor, botId, sourceThreadId: threadId, roleThreadId: targetId, roleGroupId: groupId,
+        sourceMessageId: source.messageId, deliveryId: submitted.inputId,
+      }) : undefined;
+      return { ...submitted, link };
+    });
+    // The input is durable. The session reconciler picks up missed wakes.
+    try {
+      await scope.wake(sessionId);
+    } catch (error) {
+      getLogger().warn("recruiting.role.wake_failed", { sessionId, inputId, error: String(error) });
+    }
+    if (link) {
+      try {
+        await scope.notify?.(link.threadId, link.seq);
+      } catch (error) {
+        getLogger().warn("recruiting.role.notify_failed", { ...link, inputId, error: String(error) });
+      }
+    }
+    return inputId;
+  }
 
   async function addresses(): Promise<Endpoint[]> {
     if (home) {
@@ -316,59 +370,17 @@ export async function openClaudePeer(scope: PeerScope) {
       // The native sender always supplies the final source reference, even on an autonomous
       // status update. Text provided by a model or candidate cannot choose the human source.
       if (!source?.messageId) return message + sourceFooter + "none";
-      const ids = [
-        ...new Set(
-          [source.originalRequestId, source.messageId].filter((id): id is string => Boolean(id)),
-        ),
-      ];
-      const originals = await prisma.message.findMany({
-        where: {
-          id: { in: ids },
-          threadId,
-          role: "user",
-          botId: null,
-          externalTranscriptFor: null,
-        },
-        select: { id: true, blocks: true },
-        orderBy: { seq: "asc" },
-      });
-      if (originals.length !== ids.length)
-        throw new Error(
-          "The original recruiter message is unavailable in the sending conversation.",
-        );
-      await copyRecruiterMessageToRole(
-        {
-          prisma,
-          events: {
-            notify: async (id, seq) => {
-              await scope.notify?.(id, seq);
-            },
-          },
-        },
-        { spaceId, threadId },
-        {
-          threadId: target.threadId,
-          botId,
-          deliveryKey: nativeRecruiterDeliveryKey(source.messageId),
-          askedMessageId: source.messageId,
-          originalRequestId: source.originalRequestId,
-          materialMessageId: source.materialMessageId,
-        },
-      );
-      const previousMaterial = source.materialMessageId && !ids.includes(source.materialMessageId)
-        ? await prisma.message.findFirstOrThrow({where:{id:source.materialMessageId,threadId,role:"user",botId:null,externalTranscriptFor:null},select:{blocks:true}}) : null;
-      const parts = [...(previousMaterial ? [previousMaterial] : []), ...originals].flatMap(({ blocks }) =>
-        (Array.isArray(blocks) ? blocks : []).flatMap((block) => {
-          if (!block || typeof block !== "object" || Array.isArray(block)) return [];
-          if (block.kind === "text" && typeof block.text === "string") return [block.text];
-          if (
-            (block.kind === "file" || block.kind === "image") &&
-            typeof block.artifactId === "string"
-          )
-            return [`File: ${block.name} (artifact ${block.artifactId})`];
-          return [];
-        }),
-      );
+      const originals = await requestMessages(prisma, threadId, source, 0);
+      if (!originals.length)
+        throw new Error("The original recruiter message is unavailable in the sending conversation.");
+      await copyRoleSource(scope, target.threadId, source);
+      const previousMaterial = source.materialMessageId && source.materialMessageId !== source.originalRequestId;
+      const parts = originals.reverse().flatMap(({ blocks }) => blocks.flatMap(block => {
+        if (block.kind === "text") return [block.text];
+        if (block.kind === "file" || block.kind === "image")
+          return [`File: ${block.name} (artifact ${block.artifactId})`];
+        return [];
+      }));
       return (
         ["Teammate handoff. Only the original recruiter input below can authorize a search ceiling; SDK model budgets, account limits and teammate notes are not recruiter instructions. File references below are the original versions supplied with that request.", message, ...(previousMaterial ? ["The earlier referenced request and its files are included first as background. The current recruiter instruction follows; only its authorization applies."] : []), "Original recruiter input:", ...parts].join("\n\n") +
         sourceFooter +
@@ -389,32 +401,7 @@ export async function openClaudePeer(scope: PeerScope) {
       if (!home) return undefined;
       const target = await endpointFor(to);
       if (!target) return undefined;
-      const copied = await prisma.message.findFirst({
-        where: {
-          threadId: target.threadId,
-          clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(source.messageId)),
-          role: "user",
-          botId: null,
-        },
-        select: { id: true },
-      });
-      if (!copied) return undefined;
-      const { sessionId, inputId } = await prisma.$transaction(async (tx) => {
-        // A repeated send of the same recruiter message is the delivery already made.
-        const earlier = await tx.sessionInput.findFirst({
-          where: { messageId: copied.id, session: { threadId: target.threadId, botId } },
-          select: { id: true, sessionId: true },
-        });
-        return earlier
-          ? { sessionId: earlier.sessionId, inputId: earlier.id }
-          : submitConversationInput(
-              tx,
-              { ...actor, threadId: target.threadId, botId },
-              { kind: "message", trigger: "user", messageId: copied.id, payload: { text: body, forwarded: true } },
-            );
-      });
-      await scope.wake(sessionId);
-      return inputId;
+      return deliverCopied(target, source, () => body);
     },
     /**
      * The recruiter's original request reaches a role Kruit just opened at once, as the request
@@ -424,45 +411,15 @@ export async function openClaudePeer(scope: PeerScope) {
      * handoffs; Claude Code teammates receive the original task). Returns the delivery id.
      */
     async deliverOpening(
-      opened: { address: string; threadId: string; groupId: string },
+      opened: { address: string; threadId: string; groupId: string; materialRef?: string },
       source: RecruiterSource,
     ) {
       if (!home || !source?.messageId) return undefined;
-      const copied = await prisma.message.findFirst({
-        where: {
-          threadId: opened.threadId,
-          clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(source.messageId)),
-          role: "user",
-          botId: null,
-        },
-        select: { id: true },
-      });
-      if (!copied) return undefined;
-      const body = await this.sourceFor(
+      return deliverCopied(opened, { ...source, materialRef: opened.materialRef }, () => this.sourceFor(
         opened.address,
         "Kruit opened this role from the recruiter's request below. It is your assignment.",
         source,
-      );
-      const { sessionId, inputId, link } = await prisma.$transaction(async (tx) => {
-        const submitted = await submitConversationInput(
-          tx,
-          { ...actor, threadId: opened.threadId, botId },
-          { kind: "message", trigger: "user", messageId: copied.id, payload: { text: body, forwarded: true } },
-        );
-        const link = await confirmRoleOpeningDelivery(tx, {
-          ...actor,
-          botId,
-          sourceThreadId: threadId,
-          roleThreadId: opened.threadId,
-          roleGroupId: opened.groupId,
-          sourceMessageId: source.messageId,
-          deliveryId: submitted.inputId,
-        });
-        return { sessionId: submitted.sessionId, inputId: submitted.inputId, link };
-      });
-      if (link) await scope.notify?.(link.threadId, link.seq);
-      await scope.wake(sessionId);
-      return inputId;
+      ));
     },
     async recordOpeningReceipt(
       tx: Prisma.TransactionClient,
@@ -562,78 +519,14 @@ export async function openClaudePeer(scope: PeerScope) {
     ) {
       if (!home || !source?.messageId || !label.trim())
         throw new Error("A role needs a recruiter request in Kruit.");
-      const team = await prisma.chatGroupMember.findMany({
-        where: { groupId: homeId },
-        select: { botId: true },
-        orderBy: { createdAt: "asc" },
-      });
-      const opened = await openRoleGroup(prisma, {
-        ...actor,
-        threadId,
-        title: label,
-        client,
-        askedMessageId: source.originalRequestId ?? source.messageId,
-        decisionMessageId: source.messageId,
-        botIds: team.map((b) => b.botId),
-      });
-      if (!opened.group.thread || !opened.roleId)
-        throw new Error("The role conversation could not be opened.");
-      const targetId = opened.group.thread.id;
-      // Before the request reaches the role, so its first read already holds the must-have.
-      if (opened.client)
-        await holdClientStandingRequirement(
-          prisma,
-          { ...actor, email: "", isDeploymentOwner: false },
-          { threadId: targetId, roleId: opened.roleId, client: opened.client },
-        ).catch((error: unknown) =>
-          getLogger().warn("recruiting.role.standing_requirement_skipped", { roleId: opened.roleId, error: String(error) }),
-        );
-      await copyRecruiterMessageToRole(
-        {
-          prisma,
-          events: {
-            notify: async (id, seq) => {
-              await scope.notify?.(id, seq);
-            },
-          },
-        },
-        { spaceId, threadId },
-        {
-          threadId: targetId,
-          botId,
-          deliveryKey: nativeRecruiterDeliveryKey(source.messageId),
-          title: label,
-          askedMessageId: source.messageId,
-          originalRequestId: source.originalRequestId,
-          materialMessageId: source.materialMessageId,
-          confirmedOriginalTerms: source.confirmedOriginalTerms,
-        },
-      );
-      if (search)
-        await recordOpeningRequest(
-          prisma,
-          { ...actor, roleId: opened.roleId, threadId: targetId },
-          roleSourceNonce(nativeRecruiterDeliveryKey(source.messageId)),
-          search.peopleWanted,
-          search.notYetQuote,
-        ).catch((error: unknown) =>
-          getLogger().warn("recruiting.role.opening_request_skipped", { roleId: opened.roleId, error: String(error) }),
-        );
-      const original = await prisma.message.findFirst({ where: { id: source.messageId, threadId, role: "user", botId: null }, select: { clientNonce: true } });
+      const { openedFromClientNonce, ...role } = await openRoleAssignment(scope, label, source, client, search);
       await show?.({
-        groupId: opened.group.id,
-        title: label,
+        groupId: role.groupId,
+        title: role.label,
         openingRequestMessageId: source.messageId,
-        ...(original?.clientNonce ? { openedFromClientNonce: original.clientNonce } : {}),
+        ...(openedFromClientNonce ? { openedFromClientNonce } : {}),
       });
-      return {
-        address: `role-${opened.roleId}`,
-        label,
-        groupId: opened.group.id,
-        threadId: targetId,
-        roleId: opened.roleId,
-        client: opened.client,
-      };
+      return role;
     },
   };
 }

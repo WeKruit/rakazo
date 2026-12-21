@@ -6,22 +6,12 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, AgentSkill, AgentSkillCatalogEntry } from "@rakazo/contracts";
 import {
-  mergeBuiltinSkills,
   missingSkillRequirement,
-  RECRUITING_DEFAULT_SKILLS,
-  RECRUITING_RETIRED_SKILL_NAMES,
   recruitingAgentScope,
   skillRequirements,
-  withoutRecruitingSkillCopies,
 } from "@rakazo/core";
-import { Prisma, type PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import { readSkillConversation } from "@rakazo/domain/accounts";
-
-/** Saved names are trimmed, so the page query can leave copies of these out by name. */
-const RECRUITING_SKILL_NAMES = [
-  ...RECRUITING_DEFAULT_SKILLS.map((skill) => skill.name),
-  ...RECRUITING_RETIRED_SKILL_NAMES,
-];
 
 export function createAgentSkillsService(prisma: PrismaClient) {
   /**
@@ -77,36 +67,14 @@ export function createAgentSkillsService(prisma: PrismaClient) {
         ...(scope ? { source: "user" } : {}),
       };
       if (offset !== undefined) {
-        // Builtins precede saved skills, except when an owned saved name overrides them.
-        // Check only the finite builtin names; never load every saved skill to find overrides.
-        // Recruiting skills always follow the release, so a same-named copy never overrides one.
-        const names = withoutRecruitingSkillCopies(builtins).map((skill) =>
-          skill.name.trim().toLowerCase(),
-        );
-        const overrides = names.length
-          ? await prisma.$queryRaw<{ name: string }[]>(Prisma.sql`
-          SELECT DISTINCT lower(btrim("name")) AS name FROM "agent_skills"
-          WHERE "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
-            AND lower(btrim("name")) IN (${Prisma.join(names)})
-            ${conversation ? Prisma.sql`AND "enabled" AND (cardinality("roleIds") = 0 OR ${conversation.roleId}::text = ANY("roleIds"))` : Prisma.empty}
-          LIMIT ${names.length}
-        `)
-          : [];
-        const overridden = new Set(overrides.map((row) => row.name));
-        const visible = builtins.filter(
-          (skill) => !overridden.has(skill.name.trim().toLowerCase()),
-        );
-        const prefix = visible.slice(offset, offset + 200);
+        const prefix = builtins.slice(offset, offset + 200);
         const remaining = 200 - prefix.length;
         const rows = remaining
           ? await prisma.agentSkill.findMany({
-              where: {
-                ...where,
-                NOT: { name: { in: RECRUITING_SKILL_NAMES, mode: "insensitive" } },
-              },
+              where,
               orderBy: [{ name: "asc" }, { id: "asc" }],
               take: remaining,
-              skip: Math.max(0, offset - visible.length),
+              skip: Math.max(0, offset - builtins.length),
             })
           : [];
         return catalog(actor, [...prefix, ...rows.map(mapAgentSkill)]);
@@ -115,10 +83,7 @@ export function createAgentSkillsService(prisma: PrismaClient) {
         where,
         orderBy: [{ name: "asc" }, { id: "asc" }],
       });
-      return catalog(
-        actor,
-        mergeBuiltinSkills(builtins, withoutRecruitingSkillCopies(rows.map(mapAgentSkill))),
-      );
+      return catalog(actor, [...builtins, ...rows.map(mapAgentSkill)]);
     },
 
     async listWithContent(actor: Actor): Promise<AgentSkill[]> {
@@ -126,10 +91,7 @@ export function createAgentSkillsService(prisma: PrismaClient) {
         where: { spaceId: actor.spaceId, userId: actor.userId },
         orderBy: [{ name: "asc" }, { id: "asc" }],
       });
-      return mergeBuiltinSkills(
-        builtinAgentSkillCatalog(),
-        withoutRecruitingSkillCopies(rows.map(mapAgentSkill)),
-      );
+      return [...builtinAgentSkillCatalog(), ...rows.map(mapAgentSkill)];
     },
   };
 }

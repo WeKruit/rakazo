@@ -690,6 +690,9 @@ export const AgentSkillSchema = z.object({
 });
 export type AgentSkill = z.infer<typeof AgentSkillSchema>;
 
+export const AgentSkillSelectionSchema = AgentSkillSchema.pick({ id: true, revision: true });
+export type AgentSkillSelection = z.infer<typeof AgentSkillSelectionSchema>;
+
 export const AgentSkillCatalogEntrySchema = AgentSkillSchema.pick({
   id: true,
   name: true,
@@ -770,6 +773,7 @@ const personalSkillRequest = { sourceQuote: z.string().trim().min(1).max(4000) }
 export const PersonalSkillsToolInput = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z.literal("list"),
+    query: z.string().trim().max(2000).optional(),
     offset: z.number().int().nonnegative().optional(),
     ...personalSkillRequest,
   }),

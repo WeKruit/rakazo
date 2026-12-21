@@ -162,8 +162,18 @@ export class KeylessHttpWebProvider implements WebProvider {
         signal,
       });
     const readJson = async (api: string) => JSON.parse((await text(api)).body);
+    let postingFailure = "";
     const publicPosting = async (url: string) => {
-      const posting = await readJobBoard(url, undefined, readJson);
+      const posting = await readJobBoard(url, undefined, async api => {
+        postingFailure = " The public posting API returned no matching job.";
+        try {
+          return await readJson(api);
+        } catch (error) {
+          const reason = error instanceof HttpStatusError ? ` (HTTP ${error.status})` : "";
+          postingFailure = ` The public posting API could not be read${reason}.`;
+          throw error;
+        }
+      });
       signal?.throwIfAborted();
       if (posting) return { ...posting, ...cut(posting.text, maxChars, start) };
     };
@@ -186,9 +196,18 @@ export class KeylessHttpWebProvider implements WebProvider {
       }
       // Only a page the site refused goes to the reader; a private or invalid URL never does.
       const recover = readerFirst ? this.renderPage : this.pageReader;
-      if (!recover || !(error instanceof HttpStatusError) || !REFUSED.has(error.status))
-        throw error;
-      return readPart(await recover(target, upTo, signal));
+      if (!(error instanceof HttpStatusError) || !REFUSED.has(error.status)) throw error;
+      if (recover) {
+        try {
+          return readPart(await recover(target, upTo, signal));
+        } catch (readerError) {
+          signal?.throwIfAborted();
+          if (!postingFailure) throw readerError;
+          throw new Error(`${error.message}.${postingFailure} Page reader: ${String(readerError)}`);
+        }
+      }
+      if (postingFailure) throw new Error(error.message + "." + postingFailure);
+      throw error;
     }
     const { url } = page;
     if (google && new URL(url).hostname === "accounts.google.com")
@@ -203,7 +222,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     if (!body.trim()) {
       const posting = !google && await publicPosting(url);
       if (posting) return posting;
-      throw new Error(`Failed to fetch content from ${url}`);
+      throw new Error(`Empty response from ${url}.${postingFailure}`);
     }
     const extracted = extractPage(body, url);
     // A page Firefox Reader View would not offer (a profile, listing or script-built page) is read

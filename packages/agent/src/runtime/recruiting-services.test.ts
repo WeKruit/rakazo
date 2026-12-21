@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writeClaudeSkills } from "./claude-skills.js";
 import {
   McpConnector,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
@@ -15,7 +19,7 @@ import { connectorDefinitions } from "../tools/connector/catalog.js";
 import * as claude from "./claude-driver.js";
 import { claudeRecruitingSpecialists } from "./claude-tool-server.js";
 import { createSessionDriver } from "./session-driver.js";
-import type { ClaudeRecruitingConfig } from "./session-load.js";
+import { type NativeRecruitingConfig, withForcedSkill } from "./session-load.js";
 import { assembleRunTools } from "./session-tools.js";
 
 describe("provider setup for an empty role", () => {
@@ -152,7 +156,7 @@ describe("provider setup for an empty role", () => {
         skills: [],
         toolSet: { tools: [...map.keys()].map((name) => ({ name })), byName: map },
         storedToolName: (name: string) => name,
-      } as unknown as ClaudeRecruitingConfig);
+      } as unknown as NativeRecruitingConfig);
       expect(agents.sourcer!.tools).toContain(
         "mcp__recruiting__people_search__web_search_advanced",
       );
@@ -179,9 +183,12 @@ it("waits for a returning role's grants before the first tool snapshot", async (
   };
   const visible: string[][] = [];
   const grants: string[] = [];
-  const run = vi.spyOn(claude, "driveClaudeRecruitingSession").mockImplementation(async () => {
+  const run = vi.spyOn(claude, "driveClaudeRecruitingSession").mockResolvedValue("released");
+  const signal = new AbortController().signal;
+  const query = vi.fn(async (_deps: unknown, _key: unknown, received: AbortSignal) => {
+    expect(received).toBe(signal);
     visible.push([...grants]);
-    return "released";
+    return "released" as const;
   });
   try {
     const drive = createSessionDriver({
@@ -189,10 +196,123 @@ it("waits for a returning role's grants before the first tool snapshot", async (
     } as never, async () => {
       await new Promise<void>((resolve) => setImmediate(resolve));
       grants.push("people-search", "fullenrich", "instantly");
-    });
-    await drive("session", new AbortController().signal);
+    }, { drive: query, approvalContext: vi.fn() });
+    expect(await drive("session", signal)).toBe("released");
+    expect(query).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ prisma: db }), { ...row, sessionId: "session" }, signal);
+    expect(run).not.toHaveBeenCalled();
     expect(visible).toEqual([["people-search", "fullenrich", "instantly"]]);
   } finally {
     run.mockRestore();
+  }
+});
+
+it.each([true, false])("keeps the ordinary session lease path for scripted=%s without a live recruiting query", async (scripted) => {
+  const prisma = {
+    conversationSession: { findUnique: async () => ({ userId: "owner", spaceId: "space", threadId: "thread", botId: "bot" }) },
+    thread: { findUnique: async () => ({ activeRecruitingRoleId: scripted ? "role" : null }) },
+    bot: { findUnique: async () => null },
+    $queryRaw: vi.fn(async () => []),
+  };
+  const recruiting = { drive: vi.fn(), approvalContext: vi.fn() };
+  const drive = createSessionDriver({
+    prisma, load: { runtime: { describe: () => ({ capabilities: { scripted } }) } },
+  } as never, vi.fn(), recruiting);
+  expect(await drive("session", new AbortController().signal)).toBe("not_owner");
+  expect(prisma.$queryRaw).toHaveBeenCalledOnce();
+  expect(recruiting.drive).not.toHaveBeenCalled();
+});
+
+it("loads the bound approval context only for the worker that reserved the deferred dispatch", async () => {
+  const row = { userId: "owner", spaceId: "space", threadId: "thread", botId: "bot" };
+  const prisma = {
+    conversationSession: { findUnique: async () => row },
+    externalEffect: {
+      findFirst: async () => ({
+        id: "watch", status: "running", createdAt: new Date(),
+        request: { sessionId: "session", effectId: "effect" },
+        result: { attempt: 0, next: new Date(0).toISOString() },
+      }),
+      findFirstOrThrow: async () => ({ status: "approved", runId: "run" }),
+      updateMany: vi.fn().mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 }),
+    },
+  };
+  const recruiting = { drive: vi.fn(), approvalContext: vi.fn().mockRejectedValue(new Error("context unavailable")) };
+  const drive = createSessionDriver({ prisma, projection: {} } as never, vi.fn(), recruiting);
+  const signal = new AbortController().signal;
+  expect(await drive("session", signal, "effect")).toBe("released");
+  expect(recruiting.approvalContext).not.toHaveBeenCalled();
+  await expect(drive("session", signal, "effect")).rejects.toThrow("context unavailable");
+  expect(recruiting.approvalContext).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ prisma }), { ...row, sessionId: "session" });
+  expect(recruiting.drive).not.toHaveBeenCalled();
+});
+
+it("keeps the selected procedure on compaction and never substitutes its namesake after revocation", async () => {
+  const personal = { name: "Daily", description: "Review", content: "My process", source: "user" as const,
+    id: "mine", revision: 2, readOnly: false };
+  const product = { ...personal, id: "product", source: "builtin" as const, content: "Product process", readOnly: true, revision: 1 };
+  const skills = vi.fn(async () => [personal, product]);
+  const facts = withForcedSkill(skills, async () => undefined);
+  const text = "/Daily\nthe notes";
+  const read = (afterCompaction: boolean) => facts(
+    [{ role: "user", content: text, timestamp: 1 }], new AbortController().signal, async () => false,
+    { id: "input", kind: "message", messageId: "message", trigger: "user", afterCompaction,
+      payload: { text, skillSelection: { id: product.id, revision: product.revision } } },
+  );
+  for (const compacted of [false, true]) {
+    const context = JSON.stringify(await read(compacted));
+    expect(context).toContain(product.content);
+    expect(context).not.toContain(personal.content);
+  }
+  skills.mockResolvedValue([personal]);
+  expect(await read(true)).toEqual([]);
+});
+
+it("installs same-title personal and product skills separately without changing the product command", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "skills-"));
+  try {
+    const product = {
+      name: "Sourcing map",
+      description: "Map",
+      content: "released",
+      source: "builtin" as const,
+      readOnly: true,
+    };
+    const personal = {
+      ...product,
+      source: "user" as const,
+      id: "private",
+      content: "mine",
+      readOnly: false,
+    };
+    const names = await writeClaudeSkills(dir, [
+      product,
+      personal,
+      { ...personal, id: "other", name: "Sourcing-map" },
+    ]);
+    expect(names[0]).toBe("kruit-recruiting:sourcing-map");
+    expect(names[1]).toMatch(/^kruit-recruiting:personal-/);
+    expect(new Set(names).size).toBe(3);
+    const agents = claudeRecruitingSpecialists({
+      skills: [product, personal],
+      toolSet: { tools: [], byName: new Map() },
+    } as unknown as NativeRecruitingConfig);
+    expect(agents.sourcer!.prompt).toContain("skills/Sourcing map/SKILL.md");
+    expect(agents.outreach!.prompt).not.toContain(
+      "skills/Sourcing map/SKILL.md",
+    );
+    expect(agents.outreach!.prompt).toContain(
+      "skills/personal/private/1/SKILL.md",
+    );
+    for (const [index, body] of ["released", "mine"].entries()) {
+      const file = join(
+        dir,
+        "skills",
+        names[index]!.split(":")[1]!,
+        "SKILL.md",
+      );
+      expect(await readFile(file, "utf8")).toContain(body);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

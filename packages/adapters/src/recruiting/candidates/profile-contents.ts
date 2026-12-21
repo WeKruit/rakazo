@@ -74,7 +74,12 @@ const COMPANY_SUMMARY = {
 } as const;
 const SEARCH = "https://api.exa.ai/search";
 type Row = Record<string, unknown>;
-type ReadOptions = { fetch?: typeof globalThis.fetch; apiKey?: string };
+type ReadOptions = {
+  fetch?: typeof globalThis.fetch;
+  apiKey?: string;
+  signal?: AbortSignal;
+  cancelled?: () => Promise<boolean>;
+};
 type Attribution = Pick<AdapterContext, "userId" | "spaceId" | "runId">;
 export type PublicProfile = { facts: Facts | null; text: string | null };
 
@@ -107,16 +112,19 @@ async function readContents(
   const results: Row[] = [];
   let costUsd = 0;
   for (let start = 0; start < urls.length; start += BATCH) {
+    if (options.cancelled && await options.cancelled()) break;
     const batch = urls.slice(start, start + BATCH);
     let body: { results?: unknown; statuses?: unknown; costDollars?: { total?: unknown } };
     let response: Response | undefined;
     try {
+      options.signal?.throwIfAborted();
+      const timeout = AbortSignal.timeout(TIMEOUT_MS);
       response = await fetch(CONTENTS, {
         method: "POST",
         redirect: "error",
         headers: { "x-api-key": apiKey, "content-type": "application/json" },
         body: JSON.stringify({ urls: batch, ...contents }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
       });
       if (!response.ok) throw new Error(`profile contents read failed: HTTP ${response.status}`);
       body = JSON.parse(await response.text());

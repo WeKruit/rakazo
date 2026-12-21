@@ -1158,7 +1158,7 @@ export function useShellController(visit: string | null) {
   const { sendMessage } = shellMessages;
   const shellAgentActions = useShellAgentActions({
     showToolActivity,
-    skillThreadId: knownThreadId,
+    skillThreadId: shellRecruiting.emptyCrmChat ? undefined : knownThreadId,
     skillAccountScope: JSON.stringify([userId, bootstrapMe?.spaceId]),
     active,
     snapshot,

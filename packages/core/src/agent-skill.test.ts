@@ -6,7 +6,6 @@ import {
   extractRoutineSkillMentions,
   findSkillByName,
   isSkillFilePath,
-  mergeBuiltinSkills,
   missingSkillRequirement,
   parseSkillMd,
   skillAvailabilityFromTools,
@@ -18,7 +17,7 @@ const invoke = (skill: { name: string; content: string }, rest?: string) =>
     .filter(Boolean)
     .join("\n");
 
-describe("built-in skill merging", () => {
+describe("explicit skill references", () => {
   it("uses the same normalized names for catalog precedence and prompt expansion", () => {
     const builtin = {
       name: "Interrogate",
@@ -34,8 +33,7 @@ describe("built-in skill merging", () => {
       source: "user" as const,
       readOnly: false,
     };
-    const skills = mergeBuiltinSkills<typeof builtin | typeof saved>([builtin], [saved]);
-    expect(skills).toEqual([saved]);
+    const skills = [saved, builtin];
     expect(findSkillByName(skills, " INTERROGATE ")).toBe(saved);
     for (const prompt of ["/Interrogate\nreview this", "Use @Interrogate to review this"]) {
       const expanded = expandSkillReferencesInPrompt(prompt, skills, invoke, { mentions: true });
@@ -43,7 +41,6 @@ describe("built-in skill merging", () => {
       expect(expanded).not.toContain("Builtin instructions");
       expect(expanded).not.toContain("@Interrogate");
     }
-    expect(mergeBuiltinSkills([builtin], [])).toEqual([builtin]);
   });
 });
 

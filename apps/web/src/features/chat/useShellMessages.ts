@@ -1,4 +1,4 @@
-import type { RecruitingCandidateSelection } from "@rakazo/contracts";
+import type { AgentSkillSelection, RecruitingCandidateSelection } from "@rakazo/contracts";
 import { pendingMessageFiles } from "../../shared/pending-attachments";
 import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
@@ -338,7 +338,7 @@ export function useShellMessages({
       clientNonce: string,
       retry = false,
       // A page button's request carries none of the files waiting in the composer.
-      options: { attachments?: false; selection?: RecruitingCandidateSelection } = {},
+      options: { attachments?: false; selection?: RecruitingCandidateSelection; skillSelection?: AgentSkillSelection } = {},
     ) => {
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
@@ -490,6 +490,7 @@ export function useShellMessages({
             timeZone: localTimezone(),
             correspondenceReference,
             recruitingContext,
+            skillSelection: options.skillSelection,
             mentions: plan.mentionPayload,
             connectorNames: plan.connectorNames,
             artifactIds,

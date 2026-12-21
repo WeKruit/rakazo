@@ -109,8 +109,9 @@ suite("personal skill publication in the recruiter's role conversations", () => 
       service.create(owner, { ...create, roleScope: { kind: "selected", roleIds: [other.id] } }),
     ).rejects.toThrow();
     const skill = await service.create(owner, { ...create, roleScope: selected });
+    let revision = skill.revision;
     const get = (threadId: string, user = owner) =>
-      skillFileFromTool(prisma, { ...user, threadId }, `skills/${name}/SKILL.md`);
+      skillFileFromTool(prisma, { ...user, threadId }, `skills/personal/${skill.id}/${revision}/SKILL.md`);
     const menu = async (threadId: string) =>
       (await service.list(owner, 0, threadId)).some((item) => item.id === skill.id);
     expect(await menu(a.threadId)).toBe(true);
@@ -132,6 +133,8 @@ suite("personal skill publication in the recruiter's role conversations", () => 
       roleScope: { kind: "all" },
     });
     expect(updated.revision).toBe(2);
+    expect(await get(a.threadId)).toBeUndefined();
+    revision = updated.revision;
     const future = await role(owner);
     for (const threadId of [a.threadId, b.threadId, future.threadId, ordinary.id]) {
       expect((await get(threadId))?.content).toContain("Second publication");
@@ -142,7 +145,7 @@ suite("personal skill publication in the recruiter's role conversations", () => 
     await expect(
       service.update(owner, { skillId: skill.id, expectedRevision: 1, enabled: false }),
     ).rejects.toThrow();
-    await service.update(owner, { skillId: skill.id, roleScope: selected, enabled: false });
+    revision = (await service.update(owner, { skillId: skill.id, roleScope: selected, enabled: false })).revision;
     expect(await get(a.threadId)).toBeUndefined();
     expect(await menu(a.threadId)).toBe(false);
     expect((await service.list(owner)).find((item) => item.id === skill.id)?.enabled).toBe(false);
@@ -156,7 +159,7 @@ suite("personal skill publication in the recruiter's role conversations", () => 
       expectedRevision: 3,
     });
     expect(restored).toMatchObject({ revision: 4, roleScope: selected, enabled: false });
-    await service.update(owner, { skillId: skill.id, enabled: true });
+    revision = (await service.update(owner, { skillId: skill.id, enabled: true })).revision;
     expect((await get(a.threadId))?.content).toContain(create.body);
     expect(await get(b.threadId)).toBeUndefined();
     await service.remove(owner, skill.id);
@@ -274,12 +277,61 @@ suite("personal skill publication in the recruiter's role conversations", () => 
     const authored = {
       operation: "author",
       sourceQuote: "Email the Seattle ones now.",
-      name: "Send to a named subset",
+      name: "Sourcing map",
       description: "Email a subset the recruiter names",
       body: "Resolve the people, then one send card.",
       roleScope: { kind: "all" },
     };
-    expect(await tool.run(authored, call)).toMatchObject({ revision: 1 });
+    const mine = (await tool.run(authored, call)) as { id: string };
+    await service.create(colleague, { name: authored.name, description: authored.description });
+    const unassigned = await role(owner);
+    await service.create(owner, {
+      ...authored,
+      name: "Other subset",
+      roleScope: { kind: "selected", roleIds: [unassigned.id] },
+    });
+    const listed = await tool.run({ operation: "list", sourceQuote, query: "SUBSET" }, call);
+    expect(listed).toMatchObject({
+      skills: [expect.objectContaining({ id: mine.id })],
+    });
+    expect(await tool.run({ operation: "list", sourceQuote, query: "%" }, call)).toMatchObject({ skills: [] });
+    await expect(
+      tool.run({ ...authored, name: "sourcing map" }, call),
+    ).rejects.toThrow();
+    for (const offset of [undefined, 0]) {
+      const matches = (await service.list(owner, offset)).filter(
+        (row) => row.name === authored.name,
+      );
+      expect(matches.map((row) => row.id)).toEqual([
+        "builtin:Sourcing map",
+        mine.id,
+      ]);
+    }
+    expect((await service.get(owner, { name: authored.name })).id).toBe(
+      mine.id,
+    );
+    const current = () =>
+      skillFileFromTool(
+        prisma,
+        { ...owner, threadId },
+        `skills/personal/${mine.id}/1/SKILL.md`,
+      );
+    expect((await current())?.content).toContain(authored.body);
+    await expect(
+      service.remove(owner, "builtin:Sourcing map"),
+    ).rejects.toThrow();
+    const changed = await service.update(owner, {
+      skillId: mine.id,
+      name: "Role documents",
+      expectedRevision: 1,
+    });
+    expect(await current()).toBeUndefined();
+    await expect(service.remove(owner, mine.id, 1)).rejects.toThrow();
+    await service.remove(owner, mine.id, changed.revision);
+    await expect(service.get(owner, { skillId: mine.id })).rejects.toThrow();
+    expect(
+      (await service.get(owner, { skillId: "builtin:Sourcing map" })).readOnly,
+    ).toBe(true);
     const mutate = {
       operation: "update",
       sourceQuote,
@@ -305,7 +357,7 @@ suite("personal skill publication in the recruiter's role conversations", () => 
     await prisma.run.update({ where: { id: run.id }, data: { trigger: "bot_message" } });
     expect(await tool.run(mutate, call)).toMatchObject({ enabled: false, revision: 2 });
     expect(
-      await skillFileFromTool(prisma, { ...owner, threadId }, "skills/Chat intake/SKILL.md"),
+      await skillFileFromTool(prisma, { ...owner, threadId }, `skills/personal/${result.id}/2/SKILL.md`),
     ).toBeUndefined();
     // Kruit's account-wide conversation saves a skill for every role (stage 12-20 open journey).
     const kruitScope = { ...scope, threadId: home.id, roleId: undefined };

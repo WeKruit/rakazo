@@ -11,6 +11,7 @@ import { selectBuiltinToolsForRun } from "../../runtime/session-tools.js";
 import type { ToolScope, ToolServices } from "../../../tools/_kit/contract.js";
 import { buildToolSet } from "../../runtime/pi-tool-set.js";
 import { builtinCatalogs, builtinDefinitions } from "./catalog.js";
+import { registerWorkspaceFile } from "./workspace.js";
 import { orThrow } from "./define.js";
 import type { BuiltinOperation, BuiltinServices } from "./services.js";
 
@@ -106,6 +107,40 @@ const offeredToday = [...builtinAgentTools, completionEmailTool]
   .filter((name) => !name.startsWith("recruiting_"));
 
 describe("builtin and coordination catalogs", () => {
+  it("leaves skill publication to the recruiting manager and pins ordinary file updates", async () => {
+    const call = {
+      scope, invocationId: "inv-1", operationId: "run-1", signal: new AbortController().signal,
+      progress: () => undefined, memo: invocation, services: toolServices,
+    };
+    const row = { id: "mine", name: "Sourcing map", source: "user", revision: 1 };
+    const agentSkill = {
+      findMany: vi.fn().mockResolvedValueOnce([row]).mockResolvedValue([{ ...row, revision: 2 }]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    };
+    const prisma = {
+      thread: { findFirst: async () => ({ groupId: null, activeRecruitingRole: null }) },
+      agentSkill,
+      taughtSkill: { findMany: async () => [] },
+    };
+    const save = (env: BuiltinOperation, path = "skills/map/SKILL.md") => registerWorkspaceFile(
+      builtinServices({ prisma }, env), call, path,
+      "---\nname: Sourcing map\ndescription: Map\n---\nNew steps",
+    );
+    for (const thread of [{ activeRecruitingRoleId: "role" }, { groupId: "recruiting-global-1" }]) {
+      await save(operation({ thread: { ...operation().thread, ...thread } }));
+      expect(agentSkill.findMany).not.toHaveBeenCalled();
+    }
+    expect(await save(operation())).toMatchObject({ skill: { error: expect.any(String) } });
+    expect(agentSkill.findMany.mock.calls[0]?.[0].where).toMatchObject({
+      spaceId: "space", userId: "user", enabled: true, roleIds: { isEmpty: true },
+    });
+    expect(agentSkill.updateMany.mock.calls[0]?.[0].where.revision).toBe(1);
+    for (const path of ["skills/personal/mine/1/SKILL.md", "skills/personal/other/2/SKILL.md"]) {
+      expect(await save(operation(), path)).toMatchObject({ skill: { error: expect.any(String) } });
+    }
+    expect(agentSkill.updateMany).toHaveBeenCalledTimes(1);
+  });
+
   it("define every builtin tool once, with the schema and words the model is offered today", () => {
     const definitions = builtinDefinitions(builtinServices());
     expect(definitions.map((definition) => definition.name).sort()).toEqual(

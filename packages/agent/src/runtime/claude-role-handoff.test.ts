@@ -2,6 +2,17 @@ import { describe, expect, it } from "vitest";
 import { RoleHandoffs } from "./claude-role-handoff.js";
 
 describe("native role handoff", () => {
+  it("keeps the same opening receipt when a retry adds background to the bound brief", () => {
+    const handoffs = new RoleHandoffs();
+    const source = { messageId: "request", materialRef: "artifact" };
+    handoffs.prepare("role-a", source, true);
+    expect(handoffs.source("role-a")).toEqual(source);
+    handoffs.submitting("role-a", "call");
+    handoffs.acknowledge("call", "receipt");
+    handoffs.prepare("role-a", { ...source, materialMessageId: "background" }, true);
+    expect(handoffs.beforeStop()).toBeUndefined();
+  });
+
   it("keeps two independent requests to the same role until each gets its own receipt", () => {
     const handoffs = new RoleHandoffs();
     handoffs.prepare("role-a", { messageId: "first" }, true);

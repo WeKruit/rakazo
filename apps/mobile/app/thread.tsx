@@ -1,6 +1,5 @@
 import type { MenuAction } from "@expo/ui/community/menu";
 import type {
-  AgentSkillCatalogEntry,
   AskAnswer,
   AskFormContent,
   AskFormResponse,
@@ -596,7 +595,6 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     commitSnap(snapRef.current);
   }, [streamResponses]);
   const activeThreadId = useRef<string | undefined>(undefined);
-  const [agentSkills, setAgentSkills] = useState<AgentSkillCatalogEntry[]>([]);
   const [mentionBots, setMentionBots] = useState<MobileBot[]>([]);
   // The call outlives renders, so its switch check reads the newest bot list from here.
   const mentionBotsRef = useRef<MobileBot[]>([]);
@@ -814,12 +812,6 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     const appState = AppState.addEventListener("change", speakFinishedReply);
     return () => appState.remove();
   }, [speakFinishedReply]);
-
-  useEffect(() => {
-    void rpc<AgentSkillCatalogEntry[]>("agentSkills/list")
-      .then(setAgentSkills)
-      .catch(() => setAgentSkills([]));
-  }, []);
 
   useEffect(() => {
     publishThreadScrollState(scrollBehavior.current.state());
@@ -1657,6 +1649,9 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
       attempt = feedback.sendAttempt({
         originThreadKey: originThreadKey!,
         displayText: submitted.promptText,
+        skillSelection: submitted.skill
+          ? { id: submitted.skill.id, revision: submitted.skill.revision }
+          : undefined,
         replyPreview: replyQuote ?? (replyTarget ? previewMessageText(replyTarget) : null),
         initialBotTarget,
         botTarget,
@@ -2819,7 +2814,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
           key={threadKey}
           draftKey={threadKey}
           ref={composerRef}
-          agentSkills={agentSkills}
+          skillThreadId={snap && (snap.groupId ?? snap.botId) === threadKey ? snap.threadId : undefined}
           composerMentionTargets={composerMentionTargets}
           composerPrompt={composerPrompt}
           replyTargetId={replyTarget?.id}

@@ -211,6 +211,7 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     });
     await runQuickPeopleSearch(deps, { ...payload, creationEffectId: paused.id });
     expect(await prisma.recruitingCandidate.count({ where: { roleId } })).toBe(2);
+    expect(wakeSessions).toHaveBeenCalledTimes(1);
     await prisma.recruitingSearchRequest.updateMany({ where: { roleId }, data: { stoppedAt: null } });
 
     // Round X 12-10 (change-mid): after a hard requirement was added, the re-check said
@@ -252,6 +253,31 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     );
     const request = { threadId: thread.id, botId, runId: run.id, roleId, requirementsRevision: after.revision, candidateKeys: ["linkedin:/in/ada", "linkedin:/in/bo"] };
     fetch.mockClear();
+    await prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } });
+    await rejudgeSavedPeople(deps, request);
+    expect(fetch).not.toHaveBeenCalled();
+    await prisma.run.update({ where: { id: run.id }, data: { status: "running" } });
+    await rejudgeSavedPeople({
+      ...deps, judge: { resolve: async () => ({ criteria: rejudge }) },
+      fetch: async () => {
+        await prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } });
+        return Response.json({ results: [] });
+      },
+    }, { ...request, invocationId: "stopped-during-read" });
+    expect(rejudge).not.toHaveBeenCalled();
+    await prisma.run.update({ where: { id: run.id }, data: { status: "running" } });
+    const stop = new AbortController();
+    await expect(rejudgeSavedPeople({
+      ...deps, signal: stop.signal, judge: { resolve: async () => ({ criteria: rejudge }) },
+      fetch: async () => {
+        stop.abort();
+        return Response.json({ results: [], costDollars: { total: 0.007 } });
+      },
+    }, { ...request, invocationId: "aborted" })).rejects.toMatchObject({ name: "AbortError" });
+    expect(rejudge).not.toHaveBeenCalled();
+    expect(await prisma.usageRecord.count({
+      where: { runId: run.id, callId: { startsWith: "credits:people-search:quick:rejudge:" }, costUsd: 0.007 },
+    })).toBe(1);
     await rejudgeSavedPeople({ ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } }, request);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(rejudge).toHaveBeenCalledTimes(2);
@@ -313,6 +339,12 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(await recruiting.shownPeopleToRecheck(prisma, scope)).toEqual(["linkedin:/in/ada"]);
     expect(await noticesNow()).toBe(before);
     await runBatch("linkedin:/in/ada", true);
+    const hardReads = rejudge.mock.calls.length;
+    await rejudgeSavedPeople(
+      { ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } },
+      { ...request, requirementsRevision: next, automatic: true, invocationId: "another-refresh" },
+    );
+    expect(rejudge).toHaveBeenCalledTimes(hardReads);
     await runBatch("linkedin:/in/bo", true);
     await runBatch("linkedin:/in/ada", true);
     expect(await noticesNow()).toBe(before + 1);
@@ -360,7 +392,9 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     const preferenceBefore = await noticesNow();
     wakeSessions.mockClear();
     await Promise.all(request.candidateKeys.map((key) => automaticBatch(key, true)));
+    const reads = rejudge.mock.calls.length;
     await automaticBatch("linkedin:/in/bo", true);
+    expect(rejudge).toHaveBeenCalledTimes(reads);
     expect(await noticesNow()).toBe(preferenceBefore + 1);
     expect(wakeSessions).toHaveBeenCalledTimes(1);
     const preference = await prisma.sessionInput.findFirstOrThrow({
@@ -368,6 +402,40 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     });
     expect(preference.payload).toMatchObject({ text: expect.not.stringContaining("authorized sourcing") });
     expect(await recruiting.roleRequestProgress(prisma, scope)).toMatchObject({ target: 2, remaining: 0 });
+
+    // A late quick result still belongs to the active request, even after criteria changed.
+    await prisma.recruitingSearchRequest.updateMany({ where: { roleId }, data: { target: 20 } });
+    const late = await prisma.externalEffect.create({
+      data: {
+        spaceId, runId: run.id, kind: creation.kind, idempotencyKey: `${creationKey}-late`, status: "completed",
+        recruitingExaSource: true, request: creation.request as never, result: creation.result as never,
+      },
+    });
+    wakeSessions.mockClear();
+    fetch.mockImplementationOnce(async () => Response.json({
+      results: [person("late", "Ran Kubernetes clusters in production for five years.")],
+    }));
+    await runQuickPeopleSearch(deps, { ...payload, creationEffectId: late.id });
+    expect(await recruiting.shownPeopleToRecheck(prisma, scope)).toEqual(["linkedin:/in/late"]);
+    expect(wakeSessions).toHaveBeenCalledTimes(1);
+
+    // A replacement request arriving during the lookup owns the next wake.
+    const superseded = await prisma.externalEffect.create({
+      data: {
+        spaceId, runId: run.id, kind: creation.kind, idempotencyKey: `${creationKey}-superseded`, status: "completed",
+        recruitingExaSource: true, request: creation.request as never, result: creation.result as never,
+      },
+    });
+    fetch.mockImplementationOnce(async () => {
+      const replacement = await createThreadMessage(prisma, {
+        threadId: thread.id, role: "user", blocks: [{ kind: "text", text: "Find 30" }],
+      });
+      await prisma.$transaction(tx => recruiting.setRoleSearchTarget(tx, scope, replacement, { asked: 30, total: true }));
+      return Response.json({ results: [person("old", "Kubernetes")] });
+    });
+    await runQuickPeopleSearch(deps, { ...payload, creationEffectId: superseded.id });
+    expect(await recruiting.roleRequestProgress(prisma, scope)).toMatchObject({ target: 30 });
+    expect(wakeSessions).toHaveBeenCalledTimes(1);
   });
 
   it("offers people already in our pool (any account's) to a new role first, reuses only those who really fit, and pays only for the rest", async () => {

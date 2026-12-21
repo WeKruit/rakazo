@@ -3097,6 +3097,25 @@ it.each([
   }
 });
 
+it.each([1440, 390])("shows Kruit only once beside a role at width %i", async (width) => {
+  const previousWidth = window.innerWidth;
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  try {
+    setToolActivityPreference("off");
+    let ready!: () => void;
+    await renderFeedbackShell("group", undefined, {
+      isDeploymentOwner: false, openFeedback: false, kruitChat: true,
+      threadReady: new Promise((resolve) => { ready = resolve; }),
+    });
+    expect(container!.querySelector("[data-docked-conversation]")).toBeNull();
+    await act(async () => ready());
+    expect(Boolean(container!.querySelector("[data-docked-conversation]"))).toBe(width === 1440);
+    expect(Boolean(container!.querySelector('button[aria-label="Kruit"]'))).toBe(width === 390);
+  } finally {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: previousWidth });
+  }
+});
+
 // Users 12-19/12-20: New role opens a new conversation of its own, not Kruit's chat.
 it("opens New role as the role's own new conversation, without posting to Kruit", async () => {
   setToolActivityPreference("off");
@@ -3275,6 +3294,24 @@ it.each([
     expect(text.includes("@Main")).toBe(false);
   },
 );
+
+it("keeps a short user reply against the right edge of its wider quote", async () => {
+  await renderFeedbackShell("group", undefined, {
+    isDeploymentOwner: false, openFeedback: false,
+    messages: [{
+      id: "short", threadId: "thread-1", seq: 2, role: "user",
+      createdAt: "2026-01-01T00:01:00Z",
+      replyToMessageId: "pending-main",
+      replyPreview: { role: "bot", botId: "bot-1", text: "Choose the role location" },
+      blocks: [{ kind: "text", text: "OK" }],
+    }],
+  });
+  const frame = container!.querySelector('[data-message-id="short"] [data-testid="message-bubble-frame"]')!;
+  expect(frame.textContent).toContain("Choose the role location");
+  expect(frame.parentElement!.classList.contains("justify-end")).toBe(true);
+  const bubble = frame.querySelector('[data-testid="message-user-bubble"]')!;
+  expect(bubble.parentElement!.classList.contains("ms-auto")).toBe(true);
+});
 
 it("renders a saved email business reference outside the original human quote without internal identifiers", async () => {
   const reference = {
@@ -4825,7 +4862,7 @@ describe("Composer", () => {
     expect(textarea.value).toBe(text);
     pressEnter(textarea);
     await act(async () => {});
-    expect(send).toHaveBeenCalledWith(text, [], expect.any(String), selection);
+    expect(send).toHaveBeenCalledWith(text, [], expect.any(String), { selection });
     insert();
     type(textarea, "Different request");
     pressEnter(textarea);
@@ -4887,6 +4924,29 @@ describe("Composer", () => {
     expect(mentionChips()).toEqual(["Bob"]);
   });
 
+  it("shows both skill sources above partial matches and sends the selected built-in", () => {
+    const onSend = vi.fn(async () => true);
+    const product = { ...summarize, source: "builtin" as const, id: "builtin:summarize" };
+    const textarea = renderComposer(onSend, {
+      agentSkills: [
+        ...Array.from({ length: 8 }, (_, n) => ({ ...product, id: `other-${n}`, name: `summarize ${n}` })),
+        product,
+        { ...summarize, id: "disabled", enabled: false },
+        { ...summarize, id: "unavailable", unavailable: "No connection" },
+        summarize,
+      ],
+    });
+    type(textarea, "/SUMMARIZE");
+    const choices = container!.querySelectorAll<HTMLButtonElement>("[data-testid='slash-picker'] button");
+    expect(choices[0]!.getAttribute("aria-label")).toBe("Skill summarize · Personal");
+    expect(choices[1]!.getAttribute("aria-label")).toBe("Skill summarize · Built-in");
+    act(() => choices[1]!.click());
+    pressEnter(textarea);
+    expect(onSend).toHaveBeenCalledWith("/summarize", [], expect.any(String), {
+      skillSelection: { id: product.id, revision: 1 },
+    });
+  });
+
   it("restores the chosen skill when the send fails", async () => {
     let finishSend = (_sent: boolean) => {};
     const onSend = vi.fn(
@@ -4899,15 +4959,17 @@ describe("Composer", () => {
     const skillChip = () => container?.querySelector("[data-testid='skill-chip']")?.textContent;
     type(textarea, "/sum");
     act(() =>
-      container?.querySelector<HTMLButtonElement>("button[aria-label='Skill summarize']")?.click(),
+      container?.querySelector<HTMLButtonElement>("button[aria-label='Skill summarize · Personal']")?.click(),
     );
     type(textarea, "the notes");
     pressEnter(textarea);
-    expect(onSend).toHaveBeenCalledWith("/summarize\nthe notes", [], expect.any(String));
+    expect(onSend).toHaveBeenCalledWith("/summarize\nthe notes", [], expect.any(String), {
+      skillSelection: { id: summarize.id, revision: 1 },
+    });
     expect(skillChip()).toBeUndefined();
     await act(async () => finishSend(false));
     expect(textarea.value).toBe("the notes");
-    expect(skillChip()).toBe("summarize");
+    expect(skillChip()).toBe("summarize · Personal");
   });
 
   it("keeps a newer draft when an earlier send fails", async () => {
@@ -4982,7 +5044,7 @@ describe("Composer", () => {
     pressEnter(textarea);
     type(textarea, "/sum");
     act(() =>
-      container?.querySelector<HTMLButtonElement>("button[aria-label='Skill summarize']")?.click(),
+      container?.querySelector<HTMLButtonElement>("button[aria-label='Skill summarize · Personal']")?.click(),
     );
     type(textarea, "My feedback");
     textarea.blur();
@@ -4994,7 +5056,7 @@ describe("Composer", () => {
     expect(localStorage.getItem("rakazo.composerDraft.bot:bot-1")).toBe(textarea.value);
     expect(document.activeElement).toBe(textarea);
     expect(container?.querySelector("[data-testid='mention-chip']")?.textContent).toBe("Bob");
-    expect(container?.querySelector("[data-testid='skill-chip']")?.textContent).toBe("summarize");
+    expect(container?.querySelector("[data-testid='skill-chip']")?.textContent).toBe("summarize · Personal");
     expect(container?.textContent).toContain("original");
     expect(container?.textContent).toContain("notes.txt");
     expect(onClearReply).not.toHaveBeenCalled();
@@ -6202,7 +6264,7 @@ it("opens preserved Work actions from a role through the actual account task and
 
 it("ordinary recruiters request only their current conversation’s skill catalog when typing slash", async () => {
   shellApi.listAgentSkills.mockClear();
-  await renderFeedbackShell("group", undefined, { openFeedback: false, isDeploymentOwner: false });
+  const view = await renderFeedbackShell("group", undefined, { openFeedback: false, isDeploymentOwner: false });
   shellApi.listAgentSkills.mockResolvedValueOnce([summarize]);
   const box = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
   expect(box).toBeTruthy();
@@ -6212,6 +6274,14 @@ it("ordinary recruiters request only their current conversation’s skill catalo
   });
   expect(shellApi.listAgentSkills).toHaveBeenCalledWith({ threadId: "thread-1", offset: 0 });
   expect(container?.textContent).toContain("Summarize a document");
+  await act(async () => container!.querySelector<HTMLButtonElement>('[aria-label="Skill summarize · Personal"]')!.click());
+  type(box, "the notes");
+  shellApi.send.mockResolvedValue({ runId: "role-run" });
+  await view.click("Send");
+  expect(shellApi.send).toHaveBeenLastCalledWith(expect.objectContaining({
+    text: "/summarize\nthe notes",
+    skillSelection: { id: summarize.id, revision: 1 },
+  }));
 });
 
 it("drops a delayed role skill when the next chat denies its scoped directory", async () => {

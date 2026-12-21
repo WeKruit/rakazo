@@ -1,5 +1,5 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
-import { AI_DISCLOSURE_VERSION, type Actor, type MessageBlock } from "@rakazo/contracts";
+import { appContract, AI_DISCLOSURE_VERSION, type Actor, type MessageBlock } from "@rakazo/contracts";
 import { callClientNonce } from "@rakazo/core";
 import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import type * as DbModule from "@rakazo/db";
@@ -506,6 +506,7 @@ describe("sendThreadMessage", () => {
   );
   it.each([
     { text: "Find candidates for this role.", mentions: undefined, expected: ["bot-a"] },
+    { text: "/Daily\nthe notes", mentions: undefined, expected: ["bot-a"] },
     { text: "Read this exact email.", mentions: undefined, expected: ["bot-a"] },
     {
       text: "@Sourcer please review the saved evidence.",
@@ -605,6 +606,7 @@ describe("sendThreadMessage", () => {
       } satisfies ThreadTarget;
       const enqueue = vi.fn().mockResolvedValue(undefined);
 
+      const skillSelection = text === "/Daily\nthe notes" ? { id: "private-row", revision: 2 } : undefined;
       const result = await sendThreadMessage(
         {
           prisma,
@@ -614,10 +616,11 @@ describe("sendThreadMessage", () => {
         actor,
         target,
         {
-          text,
+          ...appContract.threads.send["~orpc"].inputSchema!.parse({
+            groupId: target.groupId, text, skillSelection, clientNonce: "send-1",
+          }),
           correspondenceReference,
           mentions: mentions ? [...mentions] : undefined,
-          clientNonce: "send-1",
         },
       );
 
@@ -626,6 +629,7 @@ describe("sendThreadMessage", () => {
         expected.map((id) => `thread-1:${id}`),
       );
       for (const input of sessions.inputs) {
+        if (skillSelection) expect(input.payload).toEqual({ text, skillSelection });
         expect(input.payload.text).toEqual(
           correspondenceReference
             ? expect.stringContaining(JSON.stringify(correspondenceReference))

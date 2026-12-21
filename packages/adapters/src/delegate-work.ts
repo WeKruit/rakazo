@@ -238,10 +238,11 @@ async function newRoleTarget(
     userId: ctx.run.userId,
     threadId: ctx.run.threadId,
     title,
-    askedMessageId: ctx.messageId!,
+    askedMessageId: ctx.originalRequestId ?? ctx.messageId!,
+    decisionMessageId: ctx.messageId!,
     botIds: team.map((row) => row.botId),
   });
-  const { roleKey, group, roleId, askedMessageId } = opened;
+  const { roleKey, group, roleId } = opened;
   if (!group.thread || !roleId)
     return { error: "Not opened: the role conversation could not be opened." };
   // Its conversation first shows the recruiter's own message, so the role starts from their words.
@@ -251,7 +252,7 @@ async function newRoleTarget(
     deliveryKey: roleKey,
     title,
     earlierMessages: earlierCount(args),
-    askedMessageId,
+    askedMessageId: ctx.messageId!,
     originalRequestId: ctx.originalRequestId,
   });
   if (!opening)

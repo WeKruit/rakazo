@@ -16,8 +16,6 @@ import type { StandingSendKind } from "@rakazo/core";
  * (`AgentHarnessOptions.toolContext`). Ids only: never words.
  */
 export interface ToolScope {
-  /** True only on calls dispatched by the server at turn end. */
-  system?: true;
   spaceId: string;
   userId: string;
   botId: string;

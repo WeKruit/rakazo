@@ -1237,7 +1237,7 @@ export function ShellConversation({
                       : onAttachmentPick
                   }
                   onRemoveAttachment={removeAttachment}
-                  onSend={(text, mentions, nonce, selection) => sendFromComposer(text, mentions, nonce, false, { selection })}
+                  onSend={(text, mentions, nonce, options) => sendFromComposer(text, mentions, nonce, false, options)}
                   onStop={async () => {
                     await stopRun();
                     if (workEstimate?.kind === "search") setRecruitingRefresh((value) => value + 1);

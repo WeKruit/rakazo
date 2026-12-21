@@ -6,6 +6,7 @@ import {
 } from "@rakazo/contracts";
 import { isAutomationRunTrigger } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import type { RecheckBatch } from "@rakazo/adapters/modules/recruiting/candidates/recheck-shown";
 import type { RecruiterListItem } from "@rakazo/adapters/modules/recruiting/candidates/candidates-tool";
 import {
   executeRecruitingCandidatesTool,
@@ -49,9 +50,7 @@ export function candidatesTool(
   deps: RecruitingToolDeps,
   recheck?: (
     call: ToolCall,
-    candidateKeys: string[],
-    evidence?: string,
-    preferencesOnly?: true,
+    batch: RecheckBatch,
   ) => Promise<ToolOutput>,
   accountWide = false,
 ): ActionToolDefinition {
@@ -238,12 +237,7 @@ export function candidatesTool(
             artifacts: deps.artifacts,
             ...(deps.connector ? { connector: deps.connector } : {}),
             ...(deps.webOrigin ? { webOrigin: deps.webOrigin } : {}),
-            ...(recheck
-              ? {
-                  recheck: (keys: string[], evidence?: string, preferencesOnly?: true) =>
-                    recheck(call, keys, evidence, preferencesOnly),
-                }
-              : {}),
+            recheck: recheck && !turn.accountWide ? batch => recheck(call, batch) : undefined,
           },
           {
             actor: turn.actor,

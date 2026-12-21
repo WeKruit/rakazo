@@ -1,4 +1,4 @@
-import type { RecruitingCandidateSelection } from "@rakazo/contracts";
+import type { AgentSkillSelection, RecruitingCandidateSelection } from "@rakazo/contracts";
 import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry, ThreadMessage } from "@rakazo/contracts";
@@ -11,6 +11,8 @@ import {
   resolveMentionPickerKey,
   SLASH_ACTIONS,
   serializeComposerPrompt,
+  skillLabel,
+  slashSkills,
   truncateSlashDescription,
 } from "@rakazo/core";
 import {
@@ -150,7 +152,7 @@ export const Composer = memo(function Composer({
   fileInputRef: RefObject<HTMLInputElement | null>;
   onAttachmentPick: (files: FileList | null) => boolean;
   onRemoveAttachment: (attachment: PendingAttachment) => void;
-  onSend: (text: string, mentions: ComposerMention[], clientNonce: string, selection?: RecruitingCandidateSelection) => Promise<boolean>;
+  onSend: (text: string, mentions: ComposerMention[], clientNonce: string, options?: { selection?: RecruitingCandidateSelection; skillSelection?: AgentSkillSelection }) => Promise<boolean>;
   onStop: () => Promise<void>;
   onStopAll?: () => Promise<void>;
   hasBackgroundWork?: boolean;
@@ -413,21 +415,10 @@ export const Composer = memo(function Composer({
     ? `${mentionListboxId}-option-${activeMentionIndex}`
     : undefined;
 
-  const slashSkillOptions = useMemo(() => {
-    if (slashQuery === null) return [];
-    const query = slashQuery.trim().toLowerCase();
-    const skills = agentSkills ?? [];
-    return skills
-      .filter((skill) => {
-        if (!skill.enabled || skill.unavailable) return false;
-        if (!query) return true;
-        return (
-          skill.name.toLowerCase().includes(query) ||
-          skill.description.toLowerCase().includes(query)
-        );
-      })
-      .slice(0, 8);
-  }, [agentSkills, slashQuery]);
+  const slashSkillOptions = useMemo(
+    () => slashQuery === null ? [] : slashSkills(agentSkills ?? [], slashQuery),
+    [agentSkills, slashQuery],
+  );
 
   const slashActionOptions = useMemo(() => {
     if (!onSlashAction) return [];
@@ -462,8 +453,11 @@ export const Composer = memo(function Composer({
     const mentions = selectedMentions;
     setSelectedMentions([]);
     try {
-      const accepted = (await (selection
-        ? onSend(text, mentions, clientNonce, selection)
+      const accepted = (await (selection || selectedSkill
+        ? onSend(text, mentions, clientNonce, {
+            selection,
+            skillSelection: selectedSkill ? { id: selectedSkill.id, revision: selectedSkill.revision } : undefined,
+          })
         : onSend(text, mentions, clientNonce))) !== false;
       settleComposerDraftSubmission(draftKey, submission, accepted);
       if (accepted) return;
@@ -752,14 +746,14 @@ export const Composer = memo(function Composer({
             <button
               key={skill.id}
               type="button"
-              aria-label={t`Skill ${skill.name}`}
+              aria-label={t`Skill ${skillLabel(skill)}`}
               onClick={() => insertSkill(skill)}
               className="flex w-full items-start gap-3 px-4 py-2.5 text-start hover:bg-accent"
             >
               <Box size={16} strokeWidth={1.7} className="mt-0.5 shrink-0 text-muted-foreground" />
               <span className="min-w-0">
                 <span dir="auto" className="block text-[14px] text-foreground">
-                  {skill.name}
+                  {skillLabel(skill)}
                 </span>
                 <span dir="auto" className="block truncate text-[12.5px] text-muted-foreground">
                   {truncateSlashDescription(skill.description)}
@@ -819,11 +813,11 @@ export const Composer = memo(function Composer({
             >
               <Box size={13} strokeWidth={1.7} className="shrink-0 text-muted-foreground/70" />
               <span dir="auto" className="truncate">
-                {selectedSkill.name}
+                {skillLabel(selectedSkill)}
               </span>
               <button
                 type="button"
-                aria-label={t`Remove skill ${selectedSkill.name}`}
+                aria-label={t`Remove skill ${skillLabel(selectedSkill)}`}
                 onClick={() => {
                   markEdited();
                   setSelectedSkill(null);

@@ -1,5 +1,5 @@
 import { type AgentSkill, PersonalSkillsToolInput } from "@rakazo/contracts";
-import { buildSkillMd, recruitingBotKey, withoutRecruitingSkillCopies } from "@rakazo/core";
+import { buildSkillMd, recruitingBotKey } from "@rakazo/core";
 import {
   humanMessageInclude,
   isNativeHumanMessage,
@@ -105,8 +105,12 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
       if (!bot || recruitingBotKey(bot) !== "main")
         throw new Error("The role lead manages personal skills.");
       if (input.operation === "list") {
+        const contains = input.query?.replace(/[\\%_]/g, "\\$&");
+        const match = { contains, mode: "insensitive" as const };
         const rows = await deps.prisma.agentSkill.findMany({
-          where: management,
+          where: contains
+            ? { AND: [management, { OR: [{ name: match }, { description: match }] }] }
+            : management,
           select: {
             id: true,
             name: true,
@@ -120,7 +124,7 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
           take: 51,
         });
         return {
-          skills: withoutRecruitingSkillCopies(rows.slice(0, 50)).map(({ roleIds, ...skill }) => ({
+          skills: rows.slice(0, 50).map(({ roleIds, ...skill }) => ({
             ...skill,
             roleScope: roleIds.length ? { kind: "selected", roleIds } : { kind: "all" },
           })),
@@ -172,11 +176,6 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
         );
       }
       if (input.operation === "author") return publication(await skills.create(turn.actor, input));
-      const current = await skills.get(turn.actor, { skillId: input.skillId });
-      // Any role of the account may change any of its skills (no-blocks audit 12-20: a skill scoped
-      // to other roles used to be refused); a product-managed skill stays read-only.
-      if (current.readOnly)
-        throw new Error("This skill is managed by the product and is read-only; save a new skill instead.");
       if (input.operation === "remove")
         return skills.remove(turn.actor, input.skillId, input.expectedRevision);
       return publication(await skills.update(turn.actor, input));

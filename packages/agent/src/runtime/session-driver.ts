@@ -1,3 +1,4 @@
+import type { RuntimeSessionKey } from "./contract.js";
 import { verifyDeferredApproval, type ApprovalDispatchBinding } from "@rakazo/adapters/modules/approval-verification";
 import { randomUUID } from "node:crypto";
 import type { JsonValue } from "@rakazo/contracts";
@@ -8,14 +9,11 @@ import { boundDirectApprovalDetails, catalogApprovalDetails, recruitingBotKey } 
 import type { Prisma, PrismaClient } from "@rakazo/db"
 import type { SessionLease } from "@rakazo/domain/conversations";
 import { withDatabaseActor } from "@rakazo/db"
-import { accountSpend, seesOperatorSpend } from "@rakazo/domain/billing"
 import { acquireSessionLease, appendEventInTransaction, markSessionInputDelivered, pendingSessionInputs, recordTypedCardAnswers, releaseSessionLease, renewSessionLease, sessionTopic } from "@rakazo/domain/conversations"
 import { cancelRunsInTransaction } from "@rakazo/domain/jobs";
-import { ensureRecruitingGrants, type RecruitingGrantBot } from "@rakazo/domain/roles";
+import type { RecruitingGrantBot } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
-import type { ExecutorDeps } from "@rakazo/adapters/modules/executor";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "@rakazo/adapters/modules/send-confirmation";
-import { driveClaudeRecruitingSession } from "./claude-driver.js";
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
 import { prismaCatchupSource, roomCatchup, SEEN_SEQ } from "./room-catchup.js";
 import type { RunInput, RunProjectionDeps } from "./run-projection.js";
@@ -35,10 +33,8 @@ import type {
 import { runSessionHost } from "./session-host.js";
 import type { SessionLoadDeps, SessionRunnerTools } from "./session-load.js";
 import { loadSessionConfig } from "./session-load.js";
-import { sessionOwner } from "./stage-model-gateway.js";
 import type { ToolScope, ToolServices } from "../../tools/_kit/contract.js";
 import { dispatchApproved, heldByOwnerRule } from "../../tools/_kit/factory.js";
-import { createSessionRunner } from "../../tools/_kit/runner.js";
 
 /** A stopped run whose operation no lane is running ends here, as Stop asked. */
 export async function endStoppedSessionRun(
@@ -221,6 +217,8 @@ export async function runApprovedCall(
   }
 }
 
+type OwnedSessionKey = RuntimeSessionKey & { userId: string };
+
 /**
  * `session.drive`: owns one conversation session while it has work. Binds the session host to
  * the database lease and outbox, the realtime notify, Postgres storage, the run projection and
@@ -229,6 +227,13 @@ export async function runApprovedCall(
 export function createSessionDriver(
   deps: SessionDriverDeps,
   prepareRole: (scope: { spaceId: string; userId: string }, bot: RecruitingGrantBot) => Promise<void>,
+  recruiting: {
+    drive(deps: SessionDriverDeps, key: OwnedSessionKey, signal: AbortSignal): Promise<SessionHostOutcome>;
+    approvalContext(deps: SessionDriverDeps, key: OwnedSessionKey): Promise<{
+      config: Pick<SessionConfig, "toolSet" | "checkTool">;
+      scope: ToolScope;
+    }>;
+  },
 ) {
   return async (
     sessionId: string,
@@ -250,17 +255,13 @@ export function createSessionDriver(
         approvalEffectId,
         signal,
         async (operationId, binding) => {
-          const config = await loadSessionConfig(
-            { ...deps.load, prisma: deps.prisma, runner: deps.runner, trigger: () => "user" },
-            { ...key, sessionId },
-            "claude",
-          );
+          const { config, scope } = await recruiting.approvalContext(deps, { ...key, sessionId });
           return runApprovedCall(
             {
               prisma: deps.prisma,
               services: deps.runner.services,
               config,
-              scope: await config.toolContext(),
+              scope,
               signal,
               approvalVerification: binding,
             },
@@ -300,7 +301,7 @@ export function createSessionDriver(
         thread?.groupId?.startsWith("recruiting-global-") ||
         (bot && recruitingBotKey(bot))
       )
-        return driveClaudeRecruitingSession(deps, { ...key, sessionId }, signal);
+        return recruiting.drive(deps, { ...key, sessionId }, signal);
     }
     const secrets = [...(deps.secrets ?? [])];
     const triggers = new Map<string, string>();
@@ -569,54 +570,6 @@ export function createSessionDriver(
 }
 
 export type DriveSession = ReturnType<typeof createSessionDriver>;
-
-/**
- * The composition roots' one binding (plan step 5): the session driver with each tool run by its
- * own definition (tools/runner.ts), built from the executor's dependencies, and the job handlers'
- * bookkeeping.
- */
-export function bindSessionRunner(deps: {
-  executor: { sessionLoadDeps: ExecutorDeps };
-  realtime: Pick<RealtimeFanout, "subscribe">;
-  workerId: string;
-  projection: SessionDriverDeps["projection"];
-  afterRun?: SessionDriverDeps["afterRun"];
-  /**
-   * The restricted, row-level-secured client (`createActorDb`) with the stores built on it (plan
-   * steps 11b and 11c). When given, the session's load, storage, lease, projection, memory and
-   * every tool read and write through it as the session's own account. Provisioning uses the
-   * worker's client before discovery, scoped to the persisted session owner.
-   */
-  actor?: Pick<ExecutorDeps, "prisma" | "events" | "memory">;
-}): DriveSession {
-  const sessionLoadDeps = deps.actor
-    ? { ...deps.executor.sessionLoadDeps, ...deps.actor }
-    : deps.executor.sessionLoadDeps;
-  const readAccountSpend = (userId: string, now?: Date) =>
-    accountSpend(deps.executor.sessionLoadDeps.prisma, userId, now);
-  const runner = createSessionRunner(sessionLoadDeps, readAccountSpend);
-  const { prisma, secrets, ...load } = sessionLoadDeps;
-  const drive = createSessionDriver({
-    prisma,
-    realtime: deps.realtime,
-    workerId: deps.workerId,
-    dataDir: sessionLoadDeps.dataDir,
-    load: {
-      ...load,
-      isAccountOperator: (userId) =>
-        seesOperatorSpend(deps.executor.sessionLoadDeps.prisma, userId),
-      readAccountSpend,
-      readSessionOwner: (userId) => sessionOwner(deps.executor.sessionLoadDeps.prisma, userId),
-    },
-    projection: deps.actor ? { ...deps.projection, events: deps.actor.events } : deps.projection,
-    runner,
-    ...(deps.afterRun ? { afterRun: deps.afterRun } : {}),
-    ...(secrets ? { secrets } : {}),
-  }, (scope, bot) =>
-    ensureRecruitingGrants(deps.executor.sessionLoadDeps.prisma, scope, deps.projection.jobs, bot),
-  );
-  return deps.actor ? driveAsSessionAccount(deps.executor.sessionLoadDeps.prisma, drive) : drive;
-}
 
 /**
  * Drives a session inside its account's database identity (`withDatabaseActor`), so the

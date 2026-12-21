@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AiDataUse, AiRecipient } from "@rakazo/contracts";
-import { RECRUITING_CLAUDE_MODEL } from "@rakazo/agent/runtime/claude-prompt-suggestion";
+import { RECRUITING_CLAUDE_MODEL } from "@rakazo/agent/runtime/claude-model";
 import { localBaseUrl } from "./pi-local-provider.js";
 import { listPiCatalog } from "./pi-models.js";
 import { voiceCatalogEntry } from "./voice-factory.js";
@@ -56,7 +56,8 @@ function recipientName(provider: string, use: AiDataUse) {
 /** API disclosure and worker checks bind the same provider and model, with no fallback. */
 export function recruitingDraftModel() {
   if ((process.env.RAKAZO_REPLY_SUGGESTIONS ?? "anthropic") !== "anthropic") return null;
-  const model = { provider: "anthropic", id: RECRUITING_CLAUDE_MODEL };
+  const { provider, id } = RECRUITING_CLAUDE_MODEL;
+  const model = { provider, id };
   const recipient = aiRecipient({
     provider: model.provider,
     modelId: model.id,

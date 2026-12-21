@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { disabledBuiltinToolSet, RECHECK_SEARCH_GUIDANCE, RecheckSearchKeysSchema } from "@rakazo/contracts";
 import { GOOGLE_CALENDAR_ENDPOINT, recruitingAgentScope, roleLeadManagesSkills } from "@rakazo/core";
 import { RECHECK_JOB_BATCH, recruitingRecheckRejudgeJob } from "@rakazo/adapter-kit";
@@ -73,14 +74,17 @@ export function recruitingCatalog(
           call,
         );
       });
-      const candidates = candidatesTool(deps, async (call, allKeys, evidence, preferencesOnly) => {
+      const candidates = candidatesTool(deps, async (call, batch) => {
+        call.signal.throwIfAborted();
+        const { roleId, candidateKeys: allKeys, evidence, preferencesOnly, automatic } = batch;
+        if (roleId !== thread.activeRecruitingRoleId || (call.scope.roleId && call.scope.roleId !== roleId))
+          throw new Error("The active role changed. Reload this role before rechecking.");
         // The recruiter's card 2026-12-14: people whose full profile text is saved are re-read by
         // the judge first (rejudge-saved.ts); only the rest go to the paid search re-check.
         // Evidence the recruiter supplied is new material, so that re-check stays with the search.
-        const roleId = thread.activeRecruitingRoleId;
-        const saved = preferencesOnly
+        const saved = preferencesOnly || automatic === "saved"
           ? allKeys
-          : !evidence && roleId && deps.jobs
+          : !automatic && !evidence
             // Keep job membership stable across retries even if the DB returns a different order.
             ? [...(await savedProfileTexts(deps.prisma, scope, roleId, allKeys)).keys()].sort()
             : [];
@@ -89,20 +93,21 @@ export function recruitingCatalog(
         if (candidateKeys.length && !RecheckSearchKeysSchema.safeParse(candidateKeys).success)
           throw new Error(RECHECK_SEARCH_GUIDANCE);
         if (saved.length) {
-          if (!roleId || !deps.jobs) throw new Error("Re-checking people runs in the role's own conversation; Kruit hands the request to it.");
+          if (!deps.jobs) throw new Error("Saved profile checks could not be queued. Check job availability before retrying.");
           const { revision } = await roleSearchRequirementsSnapshot(deps.prisma, {
             roleId,
             spaceId: scope.spaceId,
             userId: scope.userId,
           });
           for (let start = 0; start < saved.length; start += RECHECK_JOB_BATCH) {
+            call.signal.throwIfAborted();
             await deps.jobs.enqueue(
               recruitingRecheckRejudgeJob({
                 threadId: scope.threadId,
                 botId: scope.botId,
                 runId: call.operationId,
-                invocationId: call.invocationId,
-                automatic: call.scope.system,
+                // Automatic batches share the job key for the same role, revision and people.
+                ...(automatic ? { automatic: true } : { invocationId: call.invocationId }),
                 roleId,
                 requirementsRevision: revision,
                 candidateKeys: saved.slice(start, start + RECHECK_JOB_BATCH),
@@ -111,6 +116,7 @@ export function recruitingCatalog(
             );
           }
         }
+        call.signal.throwIfAborted();
         if (!candidateKeys.length) {
           const queued = preferencesOnly
             ? { niceToHavesReadFromSavedProfiles: saved.length }
@@ -133,9 +139,15 @@ export function recruitingCatalog(
           },
           select: { id: true },
         });
+        call.signal.throwIfAborted();
         const tool = server && searchTools.find((t) => t.route?.resourceId === server.id);
         if (!tool || !options.connector)
           throw new Error("This role has no assigned people-search connection.");
+        // Jobs already key by membership. Paid reads need a distinct effect even if earlier batches disappear on replay.
+        if (automatic) {
+          const hash = createHash("sha256").update(JSON.stringify([roleId, [...candidateKeys].sort()])).digest("hex");
+          call = { ...call, invocationId: `${call.invocationId}:${hash}` };
+        }
         return readDefinition(
           options.connector,
           tool,

@@ -1,7 +1,5 @@
-import { RECRUITING_CLAUDE_MODEL } from "./claude-prompt-suggestion.js";
-import type { EffortLevel } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
+import type { AgentRunModel, ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule, SkillRecord } from "@rakazo/core";
 import {
@@ -12,6 +10,7 @@ import {
 } from "@rakazo/core";
 import { parseComputerMode } from "@rakazo/db"
 import { type accountSpend, seesOperatorSpend } from "@rakazo/domain/billing"
+import type { SessionInputPayload } from "@rakazo/domain/conversations";
 import { currentRecruitingBotInstructions } from "@rakazo/domain/roles"
 import { readOtherOpenRoles, readRoleActivity } from "@rakazo/domain/mail";
 import { getLogger } from "@rakazo/logging";
@@ -126,15 +125,9 @@ export interface SessionKey {
 
 const SESSION_TRIGGER = "user";
 
-/**
- * A (thread, bot) session's configuration from the database alone: the system prompt, tools,
- * models and guardrails a person's turn on the old run path gets for that bot.
- */
-export { RECRUITING_CLAUDE_MODEL };
+export type EffortDeps = Pick<SessionLoadDeps, "prisma" | "isAccountOperator">;
 
-type EffortDeps = Pick<SessionLoadDeps, "prisma" | "isAccountOperator">;
-
-async function readThreadEffort(deps: EffortDeps, key: SessionKey) {
+export async function readThreadEffort(deps: EffortDeps, key: SessionKey) {
   const [chat, agent] = await Promise.all([
     deps.prisma.thread.findUnique({
       where: { id: key.threadId },
@@ -155,63 +148,7 @@ async function readThreadEffort(deps: EffortDeps, key: SessionKey) {
   return { mode: resolveEffortMode(chat?.effortMode, mayChoose, botChosen), agent };
 }
 
-/**
- * Every run of a conversation, the recruiter's turns and the search notices, peer hand-offs and
- * check-ins that wake it, uses that conversation's effort. Anthropic's effort guidance for
- * Sonnet 5.5 starts multistep tool use at medium (platform.claude.com/docs/en/build-with-claude/effort):
- * at low the model makes fewer tool calls and skips checks, and on stage 12-19 roles stated
- * state they had not read (sent, still searching) instead of reading it. Maintainer 12-19
- * 22:02: every agent runs Opus 5.5 at high ("全部走high", "opus5.5 high"); balanced keeps a level
- * set in the agent's own settings.
- */
-export async function recruitingClaudeEffort(
-  deps: EffortDeps,
-  key: SessionKey,
-): Promise<EffortLevel | undefined> {
-  const { mode, agent } = await readThreadEffort(deps, key);
-  if (mode !== "balanced") return "high";
-  let level =
-    agent?.modelProvider === "anthropic" && agent.modelId === RECRUITING_CLAUDE_MODEL
-      ? agent.thinkingLevel
-      : null;
-  if (!level) {
-    const preference = await deps.prisma.spaceModelPreference
-      .findFirst({
-        where: {
-          userId: key.userId,
-          spaceId: key.spaceId,
-          modelId: RECRUITING_CLAUDE_MODEL,
-          credential: { provider: "anthropic" },
-        },
-        orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
-        select: { thinkingLevel: true },
-      })
-      .catch((error: unknown) => {
-        getLogger().warn("recruiting.sdk.effort_preference_unavailable", {
-          error,
-          threadId: key.threadId,
-        });
-        return null;
-      });
-    level = preference?.thinkingLevel ?? null;
-  }
-  switch (level) {
-    // The existing Pi Sonnet catalog clamps unsupported lower levels to its minimum, low.
-    case "off":
-    case "minimal":
-      return "low";
-    case "low":
-    case "medium":
-    case "high":
-    case "xhigh":
-    case "max":
-      return level;
-    default:
-      return undefined;
-  }
-}
-
-export interface ClaudeRecruitingConfig {
+export interface NativeRecruitingConfig {
   requiresStageLease: boolean;
   systemPrompt: string;
   toolSet: ReturnType<typeof buildOperations>;
@@ -229,13 +166,13 @@ export function loadSessionConfig(deps: SessionLoadDeps, key: SessionKey): Promi
 export function loadSessionConfig(
   deps: SessionLoadDeps,
   key: SessionKey,
-  runtime: "claude",
-): Promise<ClaudeRecruitingConfig>;
+  nativeModel: AgentRunModel,
+): Promise<NativeRecruitingConfig>;
 export async function loadSessionConfig(
   deps: SessionLoadDeps,
   key: SessionKey,
-  runtime?: "claude",
-): Promise<SessionConfig | ClaudeRecruitingConfig> {
+  nativeModel?: AgentRunModel,
+): Promise<SessionConfig | NativeRecruitingConfig> {
   const scope = { spaceId: key.spaceId, userId: key.userId };
   const botScope = { ...scope, botId: key.botId };
   const [
@@ -302,17 +239,12 @@ export async function loadSessionConfig(
         connectedProviders: connectedComposio.map((row) => row.provider),
       })
     : [];
-  const model: { model: AgentRunRequest["model"] } = {
-    model:
-      runtime === "claude"
-        ? { id: RECRUITING_CLAUDE_MODEL, provider: "anthropic", acceptsImages: true }
-        : await resolveBotModel(deps, botScope),
-  };
+  const model = nativeModel ?? (await resolveBotModel(deps, botScope));
   const computerKind = bot.computer.kind;
   const graphical = computerKind !== "desktop" && deps.sandbox.describe().capabilities.graphical;
   const acceptsImages =
     deps.runtime.describe().capabilities.scripted ||
-    modelAcceptsImageInput(model.model.provider, model.model.id, model.model.acceptsImages);
+    modelAcceptsImageInput(model.provider, model.id, model.acceptsImages);
   const browser = deps.browser ?? createBrowserProvider(undefined, { sandbox: deps.sandbox });
   const hasMessagingIdentity = deps.messaging ? await deps.messaging.hasIdentity(bot.id) : false;
   let rulesPromise: Promise<ActionApprovalRule[]> | undefined;
@@ -380,7 +312,7 @@ export async function loadSessionConfig(
   const botInstructions = botInstructionsFor(thread.groupId, { ...bot, instructions }, SESSION_TRIGGER);
   // Recruiting gets the SDK preset plus its own role context. Desktop and browser
   // instructions describe tools these sessions do not have.
-  const systemPrompt = runtime === "claude" && hideVendors
+  const systemPrompt = nativeModel && hideVendors
     ? recruitingSystemPrompt(botInstructions, owner?.name, groupContext, messagingContextFor(hasMessagingIdentity, false))
     : runSystemPrompt({
     botInstructions,
@@ -407,7 +339,7 @@ export async function loadSessionConfig(
     botDirectory,
     pluginLine: pluginLineFor(connectedPlugins),
     agentSkillsLine:
-      runtime === "claude"
+      nativeModel
         ? undefined
         : agentSkillsLineFor({
             skills: agentSkills,
@@ -528,11 +460,11 @@ export async function loadSessionConfig(
     }
     return created.afterTool(event);
   };
-  if (runtime === "claude") {
+  if (nativeModel) {
     if (key.sessionId)
       deps.runner.operations?.session(key.sessionId, {
         tools,
-        contextWindow: model.model.contextWindow,
+        contextWindow: model.contextWindow,
       });
     return {
       requiresStageLease: owner?.requiresStageLease === true,
@@ -548,8 +480,8 @@ export async function loadSessionConfig(
       requiresApproval: (id) => created.hasHeldRule(id),
     };
   }
-  const models = createAccountModels({ ...model, tools });
-  if (!models) throw new Error(`Model ${model.model.provider}/${model.model.id} is not available`);
+  const models = createAccountModels({ model, tools });
+  if (!models) throw new Error(`Model ${model.provider}/${model.id} is not available`);
   if (key.sessionId)
     deps.runner.operations?.session(key.sessionId, {
       tools,
@@ -559,7 +491,7 @@ export async function loadSessionConfig(
     ...models,
     storedToolName,
     // A routine's pin, else the agent's setting as it is now (a change in Settings applies to the
-    // next run, as Claude SDK setModel() does), each with the account's own key for it.
+    // next run), each with the account's own key for it.
     modelFor: async (pin, trigger) => {
       const config = pin
         ? await resolveConnectedModelFor(
@@ -584,13 +516,13 @@ export async function loadSessionConfig(
     // Resolved for each tool batch, so a role opened mid-run is the scope of the next call.
     toolContext,
     runFacts,
-    ...(model.model.thinkingLevel ? { thinkingLevel: model.model.thinkingLevel } : {}),
+    ...(model.thinkingLevel ? { thinkingLevel: model.thinkingLevel } : {}),
     systemPrompt,
     tools: [],
     deferred: tools
       .filter((tool) => (tool as ConnectorTool).deferred === true)
       .map((tool) => withExposedName(tool, runnerTools.set.byName.get(tool.name))),
-    maxImagesPerPrompt: model.model.maxImagesPerPrompt,
+    maxImagesPerPrompt: model.maxImagesPerPrompt,
     afterTool,
     guardrails: {
       checkTool: created.checkTool,
@@ -652,7 +584,7 @@ function withExposedName(tool: ConnectorTool, definition?: ToolDefinition): Conn
  * A person's turn that starts with a forced `/Name` of one of the agent's skills runs with that
  * skill's instructions beside its prompt (Pi `formatSkillInvocation`, as the run path expanded it).
  */
-function withForcedSkill(
+export function withForcedSkill(
   currentSkills: () => Promise<readonly SkillRecord[]>,
   facts: ReturnType<typeof runFactsFor>,
   role?: (seen: ContextSeen, afterCompaction?: boolean) => Promise<AgentMessage | undefined>,
@@ -671,15 +603,18 @@ function withForcedSkill(
           : message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
       ).trim();
       const routine = "rakazoRoutine" in message && message.rakazoRoutine === true;
+      const selection = "rakazoSkillSelection" in message
+        ? (message.rakazoSkillSelection as SessionInputPayload["skillSelection"])
+        : (admittedInput?.payload as SessionInputPayload | undefined)?.skillSelection;
       return extractForcedSkillName(text) || (routine && text.includes("@"))
-        ? [{ text, routine }]
+        ? [{ text, routine, selection }]
         : [];
     });
     const skills = references.length ? await currentSkills() : [];
-    const instructions = references.flatMap(({ text, routine }) => {
+    const instructions = references.flatMap(({ text, routine, selection }) => {
       const expanded = routine
         ? expandRoutineSkills(text, skills)
-        : forcedSkillInvocation(text, skills);
+        : forcedSkillInvocation(text, skills, selection);
       return expanded && expanded !== text ? [expanded] : [];
     });
     const [loaded, roleContext] = await Promise.all([facts(prompt, signal, admittedInput), role?.(seen, admittedInput?.afterCompaction)]);

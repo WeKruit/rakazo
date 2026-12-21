@@ -1,4 +1,4 @@
-import type { RecruitingChatContext, RecruitingCorrespondenceReference } from "@rakazo/contracts";
+import type { AgentSkillSelection, RecruitingChatContext, RecruitingCorrespondenceReference } from "@rakazo/contracts";
 import { isServerUnreachable } from "./user-error.js";
 
 /** Waits between tries: seven tries over about a minute. */
@@ -63,6 +63,7 @@ export type ThreadMessageSend = ({ botId: string } | { groupId: string }) & {
   replyQuote?: string;
   correspondenceReference?: RecruitingCorrespondenceReference;
   recruitingContext?: RecruitingChatContext;
+  skillSelection?: AgentSkillSelection;
 };
 
 /**

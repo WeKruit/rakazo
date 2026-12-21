@@ -2,6 +2,7 @@ import type { ComputerCommand, MessageBlock } from "@rakazo/contracts";
 import { findSkillByName, isSkillFilePath, parseSkillMd, redactSecrets } from "@rakazo/core";
 import type { McpServer, Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { skillAtLocation, skillNameAtLocation } from "@rakazo/adapters/modules/agent-skills";
 import {
   buildMcpCredentialBlob,
   isMcpConfigPath,
@@ -153,16 +154,23 @@ export async function registerWorkspaceFile(
   text: string,
 ): Promise<Record<string, unknown>> {
   const { deps } = services;
-  const { run, bot } = await services.operation(call);
-  const owner = { spaceId: run.spaceId, userId: run.userId, botId: bot.id };
   if (isSkillFilePath(filePath)) {
+    const { run, bot, thread } = await services.operation(call);
+    // Recruiting publishes only through recruiting_personal_skills. The file stays a file.
+    if (call.scope.roleId || thread.activeRecruitingRoleId || thread.groupId?.startsWith("recruiting-global-"))
+      return {};
+    const owner = { spaceId: run.spaceId, userId: run.userId, botId: bot.id, threadId: run.threadId };
     const parsed = parseSkillMd(text);
     if ("error" in parsed) return { skill: { error: parsed.error } };
     const existing = findSkillByName(await listAgentSkillRecords(deps.prisma, owner), parsed.name);
+    const location = skillNameAtLocation(filePath);
+    if (location?.includes("/") && (!existing || !skillAtLocation(existing, location)))
+      return { skill: { error: "This skill is unavailable at the requested revision." } };
     const saved =
       existing?.source === "user" && existing.id && !existing.id.startsWith("builtin:")
         ? await skillUpdateFromTool(deps.prisma, owner, {
             skillId: existing.id,
+            expectedRevision: existing.revision,
             content: text,
           })
         : await skillCreateFromTool(deps.prisma, owner, {

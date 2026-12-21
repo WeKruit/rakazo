@@ -6,8 +6,10 @@ import type {
   AgentSkillRoleScope,
   MemoryDocument,
 } from "@rakazo/contracts";
+import { matchesSearchQuery } from "@rakazo/core";
 import {
   Badge,
+  Input,
   Button,
   Skeleton,
   Tabs,
@@ -413,13 +415,12 @@ function SkillUnavailableBadge({ reason }: { reason?: string }) {
 }
 
 function SkillSourceBadge({ source }: { source: AgentSkillCatalogEntry["source"] }) {
-  if (source !== "builtin" && source !== "plugin") return null;
   return (
     <Badge
       variant="secondary"
       className="rounded-full px-1.5 py-0 text-[11px] font-normal text-muted-foreground"
     >
-      {source === "builtin" ? <Trans>Built-in</Trans> : <Trans>Plugin</Trans>}
+      {source === "user" ? <Trans>Personal</Trans> : source === "builtin" ? <Trans>Built-in</Trans> : <Trans>Plugin</Trans>}
     </Badge>
   );
 }
@@ -441,6 +442,7 @@ export function AgentSkills({
 }) {
   const { t } = useLingui();
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
   const [skills, setSkills] = useState<AgentSkillCatalogEntry[]>([]);
   const [open, setOpen] = useState<AgentSkill | null>(null);
   const [creating, setCreating] = useState(false);
@@ -519,6 +521,7 @@ export function AgentSkills({
         });
       }
       setOpen(null);
+      setQuery("");
       setCreating(false);
       setConfirmingDelete(false);
       onSkillsChange?.();
@@ -551,7 +554,7 @@ export function AgentSkills({
     setBusy(true);
     setError(null);
     try {
-      await rpc.agentSkills.remove({ skillId });
+      await rpc.agentSkills.remove({ skillId, expectedRevision: skill.revision });
       if (open?.id === skillId) {
         setOpen(null);
         setConfirmingDelete(false);
@@ -562,8 +565,12 @@ export function AgentSkills({
       } catch {
         setError(t`Could not load`);
       }
-    } catch {
-      setError(t`Could not delete skill`);
+    } catch (cause) {
+      setError(
+        cause && typeof cause === "object" && "code" in cause && cause.code === "CONFLICT"
+          ? t`This skill changed. Reopen it to review the latest version.`
+          : t`Could not delete skill`,
+      );
     } finally {
       setBusy(false);
     }
@@ -587,7 +594,10 @@ export function AgentSkills({
       if (selection.current === current) setBusy(false);
     }
   }
-  const rows = personalOnly ? skills.filter((skill) => skill.source === "user") : skills;
+  const rows = skills.filter((skill) =>
+    (!personalOnly || skill.source === "user") &&
+    (!query.trim() || matchesSearchQuery(query, skill.name, skill.description)),
+  );
   const savedScope = open?.roleScope;
   const dirty =
     creating ||
@@ -604,9 +614,19 @@ export function AgentSkills({
     <div data-testid="bot-knowledge-skills">
       {error ? <div className="px-2.5 pb-2 text-[13px] text-destructive">{error}</div> : null}
       {loading ? <Skeleton className="h-10 w-full" /> : null}
+      {!editorOpen && !loading && (
+        <Input
+          type="search"
+          aria-label={t`Search skills`}
+          placeholder={t`Search skills`}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          className="mb-2"
+        />
+      )}
       {!loading && rows.length === 0 && !editorOpen && !error ? (
         <div className="px-2.5 py-1 text-[13.5px] text-muted-foreground">
-          <Trans>No skills yet</Trans>
+          {query.trim() ? <Trans>No matching skills</Trans> : <Trans>No skills yet</Trans>}
         </div>
       ) : null}
       {!editorOpen

@@ -103,13 +103,9 @@ describe("task catalog", () => {
         where: {
           spaceId: "space-1",
           botId: "bot-1",
+          userId: "user-1",
           status: "saved",
         },
-      }),
-    );
-    expect(prisma.taughtSkill.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.not.objectContaining({ userId: expect.anything() }),
       }),
     );
     expect(result.skills).toEqual(

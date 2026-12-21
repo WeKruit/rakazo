@@ -16,7 +16,7 @@ import {
   createClaudeToolServer,
   namedNotFound,
 } from "./claude-tool-server.js";
-import type { ClaudeRecruitingConfig } from "./session-load.js";
+import type { NativeRecruitingConfig } from "./session-load.js";
 import { parametersFor } from "../../tools/_kit/parameters.js";
 import { recruitingToolText } from "../tools/recruiting/definition.js";
 
@@ -37,9 +37,10 @@ async function fixture(
     source: "builtin",
     readOnly: true,
   }));
+  const privateCopy = { ...skills[0]!, name: "Book or move an interview", source: "user", id: "own", revision: 3, readOnly: false };
   const config = {
-    skills,
-    currentSkills: async () => skills,
+    skills: [...skills, privateCopy],
+    currentSkills: async () => [...skills, privateCopy],
     toolSet: {
       activeTools: ["send_mail"],
       tools: [
@@ -91,6 +92,7 @@ async function fixture(
           },
           execute,
         },
+        { name: "read_file", description: "Read a file", parameters: { type: "object", properties: { path: { type: "string" } } }, execute },
         ...["stop_work", "delegate_work", "wait_for_work"].map((name) => ({
           name,
           description: name,
@@ -129,7 +131,7 @@ async function fixture(
     afterTool: async () => undefined,
     requiresApproval: () => false,
     toolContext: async () => ({ sessionId: "rk:role" }),
-  } as unknown as ClaudeRecruitingConfig;
+  } as unknown as NativeRecruitingConfig;
   const runApproved = vi.fn(async () => ({
     content: [{ type: "text" as const, text: "mailbox id" }],
     isError: false,
@@ -154,7 +156,10 @@ async function fixture(
     title: "Seattle",
     groupId: "original",
   }));
-  const openRole = vi.fn(async (title: string) => ({ title, groupId: "new", address: "role-new" }));
+  const bindSource = vi.fn();
+  const openRole = vi.fn(async (title: string, source: { materialRef?: string }) => ({
+    title, groupId: "new", address: "role-new", ...(source.materialRef && { materialRef: "artifact-a" }),
+  }));
   const selected = vi.fn((id?: string) => id && id !== "human" ? undefined : { messageId: "human" });
   const prepareSend = vi.fn(async (_address: string) => true);
   const deliverRecruiterMessage = vi.fn(async () => "forward-1");
@@ -168,6 +173,7 @@ async function fixture(
       : [{ address: "kruit", label: "Kruit" }], archivedRoles, restoreRole, openRole, prepareSend, roleNow: async () => ({ target: 5, counted: 4, remaining: 1, searching: false, stopped: false }), deliverOpening: async () => "delivery-1", sourceFor: async (_to: string, note: string) => note, deliverRecruiterMessage } as never,
     selected,
     withdrawn,
+    bindSource,
   );
   const [host, worker] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1" });
@@ -195,7 +201,9 @@ async function fixture(
   return {
     client,
     capabilities: endpoint.capabilities,
+    bindSource,
     openRole,
+    restoreRole,
     selected,
     deliverRecruiterMessage,
     prepareSend,
@@ -302,6 +310,22 @@ it("delivers the original inbound email and facts as ordinary SDK input for the 
   expect(claudeUserInput(human, "native", [])).toMatchObject({ origin: { kind: "human" } });
 });
 
+it("keeps the forwarded assignment's selected material separate from the unedited request", () => {
+  const text = "https://a.example/role https://b.example/role https://brief.example";
+  const input = {
+    id: "copy", trigger: "user", messageId: "original", kind: "message" as const,
+    payload: { forwarded: true as const, text, materialRef: "https://a.example/role" },
+  };
+  const content = (forwarded?: true) => claudeUserInput({
+    ...input, payload: { ...input.payload, forwarded },
+  }, "native", []).message.content;
+  expect(content(true)).toEqual([
+    { type: "text", text: JSON.stringify({ materialRef: input.payload.materialRef }) },
+    { type: "text", text },
+  ]);
+  expect(content()).toEqual([{ type: "text", text }]);
+});
+
 it("gives each native specialist its own prompt and an on-demand catalog of only assigned skills", () => {
   const skills = BUILTIN_AGENT_SKILLS.map((row) => ({
     ...row,
@@ -311,7 +335,7 @@ it("gives each native specialist its own prompt and an on-demand catalog of only
   const agents = claudeRecruitingSpecialists({
     skills,
     toolSet: { tools: [], byName: new Map() },
-  } as unknown as ClaudeRecruitingConfig);
+  } as unknown as NativeRecruitingConfig);
   for (const bot of RECRUITING_DEFAULT_BOTS.filter((row) => row.key !== "main")) {
     const agent = agents[bot.key]!;
     expect(agent.prompt.split(RECRUITING_SHARED_INSTRUCTIONS)).toHaveLength(2);
@@ -335,7 +359,7 @@ it("describes exactly the specialist operations allowed by the permission hook",
       tools: [{ name }],
       byName: new Map([[name, { name, family: "recruiting", effect: "send", readOperations: ["read"] }]]),
     },
-  } as unknown as ClaudeRecruitingConfig);
+  } as unknown as NativeRecruitingConfig);
   expect(agents.scheduling!.tools).toContain("mcp__recruiting__" + name);
   expect(agents.scheduling!.prompt).toContain(name + ": read");
   expect(agents.sourcer!.tools).not.toContain("mcp__recruiting__" + name);
@@ -353,18 +377,48 @@ describe("product tools on the Claude SDK", () => {
     }
   });
 
+  it("authorizes one strict new_role call per Kruit tool use and binds the exact material", async () => {
+    const name = "new_role";
+    const args = { title: "Engineer", client: null, peopleWanted: 10, materialRef: "JD A.pdf" };
+    const input = (tool_input: object) => ({ tool_name: "mcp__recruiting__new_role", tool_input });
+    for (const owner of ["role-test", "kruit"]) {
+      const f = await fixture(undefined, undefined, owner);
+      try {
+        const tools = (await f.client.listTools()).tools.filter((tool) => tool.name === name);
+        if (owner !== "kruit") {
+          expect(tools).toHaveLength(0);
+          expect(await f.before("other", input(args))).toMatchObject({ permissionDecision: "deny" });
+          continue;
+        }
+        expect(tools).toHaveLength(1);
+        for (const extra of [{ materialRef: " " }, { materialRef: 1 }, { messageId: "forged" }, { recruiterMessageId: "other" }])
+          expect(await f.before("bad", input({ ...args, ...extra }))).toMatchObject({ permissionDecision: "deny" });
+        expect(tools[0]!.inputSchema).toMatchObject({ additionalProperties: false, properties: { materialRef: { type: "string" } } });
+        expect(await f.before("open", input(args))).toMatchObject({ permissionDecision: "allow" });
+        const call = { name, arguments: args, _meta: { "claudecode/toolUseId": "open" } };
+        await f.client.callTool(call);
+        expect(f.openRole).toHaveBeenCalledWith("Engineer", { messageId: "human", materialRef: "JD A.pdf" }, f.run.showRole, undefined, { peopleWanted: 10 });
+        expect(f.bindSource).toHaveBeenCalledWith("run", "role-new", { messageId: "human", materialRef: "artifact-a" }, true, "delivery-1");
+        await expect(f.client.callTool(call)).rejects.toThrow("no matching permitted call");
+        expect(f.openRole).toHaveBeenCalledTimes(1);
+      } finally {
+        await f.client.close();
+      }
+    }
+  });
+
   it("opens the role Kruit names for the selected request, checking only its structured fields", async () => {
     const f = await fixture(undefined, undefined, "kruit");
     try {
       const role = (await f.client.listTools()).tools.find((tool) => tool.name === "new_role")!;
       expect(role.inputSchema.required).toEqual(expect.arrayContaining(["client", "peopleWanted"]));
-      expect(role.inputSchema.properties?.client).toMatchObject({ type: ["string", "null"] });
+      expect(role.inputSchema.properties?.client).toMatchObject({ anyOf: [{ type: "string" }, { type: "null" }] });
       const input = (tool_input: Record<string, unknown>) => ({ tool_name: "mcp__recruiting__new_role", tool_input });
       expect(await f.before("untitled", input({ title: " " }))).toMatchObject({ permissionDecision: "deny" });
-      expect(await f.before("bad-material", input({ title: "Seattle", priorMaterialMessageId: "elsewhere" }))).toMatchObject({
+      expect(await f.before("bad-material", input({ title: "Seattle", client: null, peopleWanted: 10, priorMaterialMessageId: "elsewhere" }))).toMatchObject({
         permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("not an earlier recruiter message"),
       });
-      expect(await f.before("no-question", input({ title: "Seattle", originalTermsUnchanged: true }))).toMatchObject({
+      expect(await f.before("no-question", input({ title: "Seattle", client: null, peopleWanted: 10, originalTermsUnchanged: true }))).toMatchObject({
         permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("answers none"),
       });
       for (const bad of [{}, { client: " " }, { client: "x".repeat(61) }, { client: 1 }]) {
@@ -426,6 +480,22 @@ describe("product tools on the Claude SDK", () => {
       const result = await resolve("valid", { recruiterMessageId: "human", answered: ["q"], superseded: ["s"] });
       expect(result.isError).not.toBe(true);
       expect(f.run.resolveQuestions).toHaveBeenCalledExactlyOnceWith({ messageId: "human", cardIds: ["q"], superseded: ["s"] });
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it.each([
+    ["read_send_receipts", { scope: "account", recipient: 42 }],
+    ["open_recruiting_chat", { address: "kruit", recruiterMessageId: "human" }],
+    ["restore_role", { roleId: "saved", recruiterMessageId: "human" }],
+  ] as const)("rejects inputs outside the published %s contract before dispatch", async (name, args) => {
+    const f = await fixture(undefined, undefined, name === "restore_role" ? "kruit" : "role-test");
+    try {
+      await f.before(f.id, { tool_name: "mcp__recruiting__" + name, tool_input: args });
+      await expect(f.client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": f.id } })).rejects.toThrow(/recipient|recruiterMessageId/);
+      expect(f.prepareSend).not.toHaveBeenCalled();
+      expect(f.restoreRole).not.toHaveBeenCalled();
     } finally {
       await f.client.close();
     }
@@ -552,6 +622,40 @@ describe("product tools on the Claude SDK", () => {
       await Promise.all([main.client.close(), role.client.close()]);
     }
   });
+
+  it("binds a specialist's personal skill read to its id and revision, independent of a product title", async () => {
+    const f = await fixture();
+    try {
+      const read = (path: string) => f.before(path, {
+        agent_id: "sourcing-instance",
+        agent_type: "sourcer",
+        tool_name: "mcp__recruiting__read_file",
+        tool_input: { path },
+      });
+      expect(await read("skills/personal/own/3/SKILL.md")).toMatchObject({ permissionDecision: "allow" });
+      expect(await read("skills/personal/own/2/SKILL.md")).toMatchObject({ permissionDecision: "deny" });
+      expect(await read("skills/personal/foreign/3/SKILL.md")).toMatchObject({ permissionDecision: "deny" });
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it.each([["outreach", "allow"], ["scheduling", "allow"], ["sourcer", "deny"], ["unknown", "deny"]])(
+    "matches receipt access to the registered specialist %s",
+    async (agent_type, permissionDecision) => {
+      const f = await fixture();
+      try {
+        expect(await f.before("receipt", {
+          agent_id: "worker",
+          agent_type,
+          tool_name: "mcp__recruiting__read_send_receipts",
+          tool_input: {},
+        })).toMatchObject({ permissionDecision });
+      } finally {
+        await f.client.close();
+      }
+    },
+  );
 
   it("denies an unassigned skill read by the temporary specialist at the actual permission hook", async () => {
     const f = await fixture();

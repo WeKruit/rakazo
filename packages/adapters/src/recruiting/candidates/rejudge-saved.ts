@@ -40,6 +40,7 @@ type Deps = Parameters<typeof saveJudgedPeople>[0] & {
   judge?: { resolve(): Promise<Pick<TextJudge, "criteria"> | undefined> };
   fetch?: typeof fetch;
   apiKey?: string;
+  signal?: AbortSignal;
 };
 
 /** The full profile text the search returned for each of these people, where it was kept. */
@@ -64,7 +65,7 @@ export async function savedProfileTexts(
     select: { id: true, runId: true },
   });
   for (const source of sources) {
-    const [call] = await listRunToolResults(prisma, actor as Actor, source.runId, 1, 0, source.id).catch(() => []);
+    const [call] = await listRunToolResults(prisma, actor as Actor, source.runId, 1, 0, source.id);
     if (!call) continue;
     for (const person of peopleFromSearch(call.result, call.endpoint, call.toolName)) {
       const key = linkedinPersonKey(person.linkedin_url);
@@ -118,13 +119,19 @@ function judgedPerson(
   };
 }
 
+// The queue signal covers shutdown. A recruiter stop is persisted on the original run.
+async function runCancelled(prisma: PrismaClient, id: string) {
+  return !(await prisma.run.findFirst({ where: { id, status: { not: "cancelled" } }, select: { id: true } }));
+}
+
 export async function rejudgeSavedPeople(
   deps: Deps,
   payload: BackgroundJobPayloads["recruiting_recheck.rejudge"],
 ): Promise<void> {
   const log = getLogger();
+  deps.signal?.throwIfAborted();
   const run = await deps.prisma.run.findFirst({
-    where: { id: payload.runId, threadId: payload.threadId, botId: payload.botId },
+    where: { id: payload.runId, threadId: payload.threadId, botId: payload.botId, status: { not: "cancelled" } },
     select: { id: true, spaceId: true, userId: true, botId: true, threadId: true, sourceMessageId: true },
   });
   if (!run?.botId) return log.info("recruiting.rejudge.skipped", { ...payload, reason: "no run" });
@@ -154,10 +161,9 @@ export async function rejudgeSavedPeople(
     },
     select: { candidateKey: true, exaEvidence: true },
   });
-  // Findings carried over for unchanged requirements leave the new ones open: a person is done
-  // only when this request's findings cover every current hard requirement.
+  // Automatic jobs reuse complete findings for this revision. A named recheck owns its own read.
   const covers = (evidence: unknown) => {
-    if (record(evidence)?.creationKey !== creationKey) return false;
+    if (!payload.automatic && record(evidence)?.creationKey !== creationKey) return false;
     const found = record(evidence)?.hardCriteria;
     const ids = Array.isArray(found) ? found.map((f) => record(f)?.id) : [];
     return hardCriteria.every((criterion) => ids.includes(criterion.id));
@@ -182,14 +188,16 @@ export async function rejudgeSavedPeople(
   // Each person's newest saved row, and their full profile: one contents read per person (text
   // saved before 12-15 was cut at 12,000 characters, P3), else the full text the search returned.
   const texts = await savedProfileTexts(deps.prisma, run, scope.roleId, keys);
+  // Record receipts from completed batches even when a later batch is cancelled.
+  let failure: string | undefined;
   const fresh = await readProfileRows(
     keys.map((key) => `https://www.linkedin.com${key.slice("linkedin:".length)}`),
-    deps,
-  ).catch((error: unknown) => {
-    log.warn("recruiting.rejudge.profile_read_failed", { ...payload, error: String(error) });
-    return { results: [], costUsd: 0 };
-  });
+    { ...deps, cancelled: () => runCancelled(deps.prisma, run.id) },
+    (_, reason) => { failure ??= reason; },
+  );
   await recordSearchCost(deps.prisma, run, creationKey, fresh.costUsd);
+  deps.signal?.throwIfAborted();
+  if (failure) log.warn("recruiting.rejudge.profile_read_failed", { ...payload, error: failure });
   for (const item of fresh.results) {
     const key = linkedinPersonKey(item.url);
     if (key && keys.includes(key) && typeof item.text === "string" && item.text.trim()) texts.set(key, item.text);
@@ -242,6 +250,8 @@ export async function rejudgeSavedPeople(
     runId: creationKey,
   };
   const startedAt = Date.now();
+  if (await runCancelled(deps.prisma, run.id)) return;
+  deps.signal?.throwIfAborted();
   const saved = await saveJudgedPeople(
     deps,
     {
@@ -256,8 +266,13 @@ export async function rejudgeSavedPeople(
     },
     people,
     // A person the judge could not answer for keeps their findings and stays for the next re-check (P11).
-    (person) =>
-      judge.criteria!({ profile: String(person.item.text) }, [...questions, ...preferred]).catch(() => undefined),
+    async (person) => {
+      deps.signal?.throwIfAborted();
+      const answer = await judge.criteria!({ profile: String(person.item.text) }, [...questions, ...preferred], deps.signal)
+        .catch(() => undefined);
+      deps.signal?.throwIfAborted();
+      return answer;
+    },
   );
   log.info("recruiting.rejudge.saved", {
     ...payload,
@@ -284,20 +299,30 @@ async function rejudgePreferences(
   preferred: readonly { id: string; statement: string }[],
 ): Promise<void> {
   const log = getLogger();
+  const creationKey = `rejudge-preferences:${scope.roleId}:${revision}:${createHash("sha256").update(`${payload.invocationId ?? payload.runId}|${[...payload.candidateKeys].sort().join(",")}|${preferred.map((p) => p.id).join(",")}`).digest("hex").slice(0, 24)}`;
+  let keys = payload.candidateKeys;
+  if (payload.automatic) {
+    const missing = new Set(await shownPeopleMissingPreferences(deps.prisma, scope.roleId, preferred.map(p => p.id)));
+    keys = keys.filter(key => missing.has(key));
+    if (!keys.length) return tellRole(deps, run, scope, creationKey, payload, payload.candidateKeys);
+  }
   const judge = await deps.judge?.resolve().catch(() => undefined);
   if (!judge?.criteria || !preferred.length)
     return log.info("recruiting.rejudge.skipped", { ...payload, reason: preferred.length ? "no judge" : "no preferences" });
-  const texts = await savedProfileTexts(deps.prisma, run, scope.roleId, payload.candidateKeys);
+  const texts = await savedProfileTexts(deps.prisma, run, scope.roleId, keys);
+  if (await runCancelled(deps.prisma, run.id)) return;
   const findings = await Promise.all(
     [...texts].map(async ([candidateKey, text]) => {
       const url = `https://www.linkedin.com${candidateKey.slice("linkedin:".length)}`;
-      const answer = await judge.criteria!({ profile: text }, [...preferred]).catch(() => undefined);
+      deps.signal?.throwIfAborted();
+      const answer = await judge.criteria!({ profile: text }, [...preferred], deps.signal).catch(() => undefined);
+      deps.signal?.throwIfAborted();
       return answer ? [{ candidateKey, findings: quickFindings([...preferred], answer, url) }] : [];
     }),
   );
   const read = findings.flat();
-  // A person not read is saved as not read (P11), so the next turn end does not read them again.
-  const unread = payload.candidateKeys
+  // Preserve missing evidence as a finding so an automatic refresh does not repeat the read.
+  const unread = keys
     .filter((candidateKey) => !read.some((person) => person.candidateKey === candidateKey))
     .map((candidateKey) => ({
       candidateKey,
@@ -314,7 +339,6 @@ async function rejudgePreferences(
   log.info("recruiting.rejudge.preferences_saved", { ...payload, people: payload.candidateKeys.length, saved });
   if (!run.botId || !saved) return;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
-  const creationKey = `rejudge-preferences:${scope.roleId}:${revision}:${createHash("sha256").update(`${payload.invocationId ?? payload.runId}|${[...payload.candidateKeys].sort().join(",")}|${preferred.map((p) => p.id).join(",")}`).digest("hex").slice(0, 24)}`;
   if (payload.automatic) return tellRole(deps, run, scope, creationKey, payload, payload.candidateKeys);
   const byKey = new Map(read.map((person) => [person.candidateKey, person.findings]));
   // Facts only: each person's nice-to-have findings as saved in Results.

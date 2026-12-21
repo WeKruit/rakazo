@@ -146,6 +146,19 @@ it("stops at a service failure and separates untouched links from failed attempt
   expect(text).not.toContain("not indexed");
 });
 
+it("keeps the first contents receipt and stops before the next batch on cancellation", async () => {
+  const stop = new AbortController();
+  const fetch = vi.fn(async () => {
+    stop.abort();
+    return Response.json({ results: [{ url: link(0) }], costDollars: { total: 0.002 } });
+  });
+  const result = await readProfileRows(Array.from({ length: 26 }, (_, i) => link(i)), {
+    apiKey: "offline", fetch, signal: stop.signal,
+  }, vi.fn());
+  expect(result).toMatchObject({ results: [{ url: link(0) }], costUsd: 0.002 });
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
 it("keeps the original failure contract for searches without a supplied-person notice", async () => {
   await expect(readProfileRows([link(0)], {
     apiKey: "offline", fetch: async () => new Response(null, { status: 503 }),

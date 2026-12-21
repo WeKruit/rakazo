@@ -1788,6 +1788,7 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     round: z.number().int().min(1).optional(),
     roleId: RecruitingId.optional(),
   }),
+  z.strictObject({ operation: z.literal("recheck_outdated") }),
   // The recruiter's re-check (P3): these people are judged again on the role's latest
   // requirements. As for resolve, a roleId the agent adds is ignored.
   z.strictObject({

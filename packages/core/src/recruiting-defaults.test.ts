@@ -19,6 +19,17 @@ import {
 import { namesSupplier } from "./vendor-names.js";
 
 describe("maintained recruiting defaults", () => {
+  it("keeps role execution and product defaults out of recruiter instructions", () => {
+    const intake = readFileSync(
+      join(import.meta.dirname, "../../agent/skills/start-a-role-and-show-the-first-ten/SKILL.md"),
+      "utf8",
+    );
+    expect(intake).not.toContain("standing must-have");
+    expect(intake).toContain("product default");
+    expect(RECRUITING_SHARED_INSTRUCTIONS).not.toContain("Show an initial sample");
+    expect(RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS).toContain("assignmentDispatched");
+  });
+
   it("delivers the same approved skills in the distributable harness plugin", () => {
     const directory = new URL(
       "../../../docs/wekruit/handoff-2026-11-30/bakeoff/bundle/plugin/skills/",

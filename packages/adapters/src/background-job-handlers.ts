@@ -230,10 +230,11 @@ export function createBackgroundJobHandlers(deps: {
         payload,
       );
     },
-    "recruiting_recheck.rejudge": async (payload) => {
+    "recruiting_recheck.rejudge": async (payload, signal) => {
       if (!deps.artifacts) return;
       await rejudgeSavedPeople(
         {
+          signal,
           prisma: deps.prisma,
           artifacts: deps.artifacts,
           jobs: deps.jobs,

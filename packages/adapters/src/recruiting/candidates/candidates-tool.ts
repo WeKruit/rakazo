@@ -1,3 +1,4 @@
+import { recheckShownPeople, type RecheckBatch } from "./recheck-shown.js";
 import { createHash } from "node:crypto";
 import type {
   AdapterContext,
@@ -301,7 +302,7 @@ export async function executeRecruitingCandidatesTool(
     connector?: Pick<ConnectorProvider, "execute">;
     /** Web app origin, for the link to the role's Results. */
     webOrigin?: string;
-    recheck?: (candidateKeys: string[], evidence?: string, preferencesOnly?: true) => Promise<unknown>;
+    recheck?: (batch: RecheckBatch) => Promise<unknown>;
   },
   trusted: RecruitingRunContext,
   untrusted: unknown,
@@ -505,10 +506,17 @@ export async function executeRecruitingCandidatesTool(
         matches.push(...(await withRecord(id, across.matches.filter((match) => match.roleId === id))));
       return { ...across, matches };
     }
-    if (input.operation === "recheck") {
+    if (input.operation === "recheck" || input.operation === "recheck_outdated") {
       if (!roleId) throw new Error("Re-checking people runs in the role's own conversation.");
       if (!deps.recheck) throw new Error("This role has no assigned people-search connection.");
-      const result = await deps.recheck(input.candidateKeys, input.evidence, input.preferencesOnly);
+      if (input.operation === "recheck_outdated") {
+        const result = await recheckShownPeople(deps.prisma, { ...trusted.actor, roleId }, deps.recheck, context.signal);
+        itemCount = result.submitted;
+        succeeded = !result.failures.length;
+        return { operation: input.operation, ...result };
+      }
+      const result = await deps.recheck({ ...input, roleId });
+      context.signal.throwIfAborted();
       itemCount = input.candidateKeys.length;
       succeeded = true;
       return { operation: input.operation, search: result };

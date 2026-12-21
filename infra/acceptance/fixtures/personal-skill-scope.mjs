@@ -166,10 +166,10 @@ async function skillEditor(origin, cookie) {
           allowed,
           "browser scoped catalog payload",
         );
-        const option = tab.getByRole("button", { name: `Skill ${name}`, exact: true });
+        const option = tab.getByRole("button", { name: `Skill ${name} · Personal`, exact: true });
         if (allowed) {
           await option.click();
-          await expect(tab.getByTestId("skill-chip")).toHaveText(name);
+          await expect(tab.getByTestId("skill-chip")).toHaveText(`${name} · Personal`);
         } else {
           await expect(option).toHaveCount(0);
         }
@@ -196,7 +196,7 @@ export function createPersonalSkillProbe() {
     description: "Use my internal cohort review format.",
     body: body(0),
   };
-  let active;
+  let active, skill;
   const evidence = {
     automation:
       "real product RPC, Graphile worker, recruiting Claude SDK and standard Pi runtime with scripted loopback providers",
@@ -235,8 +235,8 @@ export function createPersonalSkillProbe() {
         input:
           current.management ??
           (current.tool === "native"
-            ? { skill: `kruit-recruiting:${slug}` }
-            : { path: `skills/${slug}/SKILL.md` }),
+            ? { skill: `kruit-recruiting:personal-${hash(skill.id).slice(0, 24)}` }
+            : { path: `skills/personal/${skill.id}/${skill.revision}/SKILL.md` }),
       };
     }
     if (current.callId) {
@@ -357,7 +357,7 @@ export function createPersonalSkillProbe() {
           ...definition,
           roleScope: { kind: "selected", roleIds: [one.roleId] },
         });
-      let skill = await account.rpc("agentSkills/get", { name: slug });
+      skill = await account.rpc("agentSkills/get", { name: slug });
       assert.equal(skill.enabled, true);
       assert.deepEqual(skill.roleScope, { kind: "selected", roleIds: [one.roleId] });
       if (editor) {

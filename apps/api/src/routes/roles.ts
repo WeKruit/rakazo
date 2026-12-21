@@ -13,6 +13,13 @@ import { resolveGroupTargets, resolveThreadTarget } from "../thread-target.js";
 
 export function recruitingRolesRoutes(host: any) {
   const { deps, authed, groupRepos, mcpOAuth, productIdentityStatus } = host;
+  async function roleEdited(actor, input, saved) {
+    const threadId = input.threadId ?? saved.role.sourceThreadId;
+    await notifyRecruitingChange(deps, actor, threadId);
+    const edit = await requirementsEdit(deps.prisma, input.expectedRevision, saved);
+    if (edit) await wakeRoleOnPageEdit(deps, actor, threadId, edit);
+    return saved;
+  }
   return {
       analyticsPeople: authed.recruiting.analyticsPeople.handler(async ({ context, input }) => {
         if (context.stillAuthorized && !(await context.stillAuthorized()))
@@ -193,42 +200,25 @@ export function recruitingRolesRoutes(host: any) {
         }),
       ),
       editCriteria: authed.recruiting.editCriteria.handler(async ({ context, input }) => {
-        const target = { threadId: input.threadId };
-        const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
+        // This edit alone can merge an older page onto the current revision or leave it untouched.
+        const before = await getRecruitingWorkspace(deps.prisma, context.actor, { threadId: input.threadId });
         const saved = await editRecruitingCriteria(deps.prisma, context.actor, input);
-        await notifyRecruitingChange(deps, context.actor, input.threadId);
-        const edit = await requirementsEdit(deps.prisma, before, saved);
-        await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
-        return saved;
+        if (before?.revision.id === saved.revision.id) return saved;
+        return roleEdited(context.actor, input, saved);
       }),
       editRequirements: authed.recruiting.editRequirements.handler(async ({ context, input }) => {
-        const target = { threadId: input.threadId };
-        const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
         const saved = await editRecruitingRequirements(deps.prisma, context.actor, input);
-        await notifyRecruitingChange(deps, context.actor, input.threadId);
-        const edit = await requirementsEdit(deps.prisma, before, saved);
-        await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
-        return saved;
+        return roleEdited(context.actor, input, saved);
       }),
       editIdeals: authed.recruiting.editIdeals.handler(async ({ context, input }) => {
-        const target = { threadId: input.threadId };
-        const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
         const saved = await editRecruitingRoleIdeals(deps.prisma, context.actor, input);
-        await notifyRecruitingChange(deps, context.actor, input.threadId);
-        const edit = await requirementsEdit(deps.prisma, before, saved);
-        await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
-        return saved;
+        return roleEdited(context.actor, input, saved);
       }),
       editRoleFacts: authed.recruiting.editRoleFacts.handler(async ({ context, input }) => {
-        const target = { threadId: input.threadId };
-        const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
         const saved = await recruitingAuthenticated(() =>
           editRecruitingRoleFacts(deps.prisma, context.actor, input),
         );
-        await notifyRecruitingChange(deps, context.actor, input.threadId);
-        const edit = await requirementsEdit(deps.prisma, before, saved);
-        await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
-        return saved;
+        return roleEdited(context.actor, input, saved);
       }),
       idealProfiles: authed.recruiting.idealProfiles.handler(({ context, input }) =>
         recruitingAuthenticated(() =>
@@ -246,13 +236,8 @@ export function recruitingRolesRoutes(host: any) {
       ),
       restorePreviousCriteria: authed.recruiting.restorePreviousCriteria.handler(
         async ({ context, input }) => {
-          const target = { threadId: input.threadId };
-          const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
           const saved = await restorePreviousRecruitingCriteria(deps.prisma, context.actor, input);
-          await notifyRecruitingChange(deps, context.actor, input.threadId);
-          const edit = await requirementsEdit(deps.prisma, before, saved);
-          await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
-          return saved;
+          return roleEdited(context.actor, input, saved);
         },
       ),
       createRole: authed.recruiting.createRole.handler(async ({ context, input }) => {
@@ -270,8 +255,7 @@ export function recruitingRolesRoutes(host: any) {
       }),
       reviseRole: authed.recruiting.reviseRole.handler(async ({ context, input }) => {
         const saved = await reviseRecruitingRole(deps.prisma, context.actor, input);
-        await notifyRecruitingChange(deps, context.actor, saved.role.sourceThreadId);
-        return saved;
+        return roleEdited(context.actor, input, saved);
       }),
       archiveRole: authed.recruiting.archiveRole.handler(async ({ context, input }) => {
         const { archived, ...rest } = input;

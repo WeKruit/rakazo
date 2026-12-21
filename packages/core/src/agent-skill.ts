@@ -212,14 +212,6 @@ export function extractRoutineSkillMentions(prompt: string, knownNames: string[]
   return found;
 }
 
-/** Keep user-owned skills reachable when a later builtin claims the same name. */
-export function mergeBuiltinSkills<T extends { name: string }>(
-  builtins: readonly T[],
-  userSkills: readonly T[],
-): T[] {
-  return [...builtins.filter((skill) => !findSkillByName(userSkills, skill.name)), ...userSkills];
-}
-
 export function findSkillByName<T extends { name: string }>(
   skills: readonly T[],
   name: string,

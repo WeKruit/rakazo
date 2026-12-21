@@ -1,3 +1,4 @@
+import type { AgentSkillSelection } from "@rakazo/contracts";
 import type { JobPublisher, RealtimeFanout } from "../ports/index.js";
 import { sessionDriveJob } from "../jobs/requests.js";
 import { getLogger } from "@rakazo/logging";
@@ -11,10 +12,13 @@ import { ensureConversationSession, submitSessionInput } from "./conversation-se
  */
 export interface SessionInputPayload {
   text: string;
+  skillSelection?: AgentSkillSelection;
   /** Written by the server or a teammate, not by the person. */
   internal?: true;
   /** The recruiter's message as Kruit copied it into a role's conversation from its own chat. */
   forwarded?: true;
+  /** The exact recruiter URL or attachment artifact id assigned to this role in the full request. */
+  materialRef?: string;
   /** The routine whose saved prompt this is. */
   routineId?: string;
   /** For a routine's scheduled wake: the occurrence it fired for (ISO time). */

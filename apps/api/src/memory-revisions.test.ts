@@ -3,7 +3,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { createDb } from "@rakazo/db";
+import { createDb, createThreadMessage } from "@rakazo/db";
 import { MarkdownMemoryStore } from "@rakazo/memory";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { MemoryDocumentDeps } from "./memory-revisions.js";
@@ -239,6 +239,7 @@ describePostgres("native memory API ownership and revocation (PostgreSQL)", () =
       await db.prisma.organization.deleteMany({
         where: { id: { in: [owner.spaceId, otherSpace.spaceId] } },
       });
+      await db.prisma.user.deleteMany({ where: { id: owner.userId } });
     } finally {
       await db.prisma.$disconnect();
       await db.pool.end();
@@ -306,6 +307,51 @@ describePostgres("native memory API ownership and revocation (PostgreSQL)", () =
     await expect(client.memory.exportMarkdown({ botId })).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
+  });
+
+  it("wakes only the active role for changed preferences and verification settings", async () => {
+    const { spaceId, userId } = owner;
+    await db.prisma.user.create({ data: { id: userId, name: "Owner", email: userId + "@example.test" } });
+    const group = await db.prisma.chatGroup.create({
+      data: { spaceId, userId, name: "Role", members: { create: { botId } } },
+    });
+    const { id: threadId } = await db.prisma.thread.create({ data: { spaceId, userId, groupId: group.id } });
+    const original = await createThreadMessage(db.prisma, {
+      threadId, role: "user", blocks: [{ kind: "text", text: "Find engineers" }],
+    });
+    const wakeSessions = vi.fn();
+    const client = createRouterClient(createRouter({
+      ...routerDeps(deps), events: { wakeSessions, notify: vi.fn() },
+    } as unknown as RouterDeps), { context: { actor: owner } });
+    const sourceRefs = [{
+      id: "brief", kind: "original_material" as const, readState: "read" as const,
+      readAt: new Date().toISOString(),
+      anchor: { kind: "message" as const, messageId: original.id, locator: "text:0" },
+    }];
+    const criterion = {
+      id: "language", priority: "hard" as const, sourceRefs, definitionQuestions: [],
+      expression: { kind: "atom" as const, id: "language", statement: "French" },
+    };
+    const definition = { title: "Engineer", criteria: [criterion], preferences: [], sourceRefs, definitionQuestions: [] };
+    const { role } = await client.recruiting.createRole({ ...definition, expectedRevision: 0, sourceThreadId: threadId });
+    const update = { ...definition, roleId: role.id, preferences: ["Payments"] };
+    const preferred = await client.recruiting.reviseRole({ ...update, expectedRevision: 1 });
+    await client.recruiting.reviseRole({ ...update, expectedRevision: 2 });
+    const changed = await client.recruiting.editCriteria({
+      roleId: role.id, threadId, expectedRevision: 1,
+      criteria: [{ criterionId: criterion.id, priority: "hard", verificationMethod: "spoken_language",
+        atoms: [{ atomId: criterion.id, statement: "French" }] }],
+    });
+    const notices = await db.prisma.sessionInput.findMany({
+      where: { session: { threadId, botId } }, orderBy: { seq: "asc" },
+    });
+    expect(notices.map(n => n.payload)).toMatchObject([
+      { wakeKey: `role-page-edit:${preferred.revision.id}`, text: expect.stringContaining("Payments") },
+      { wakeKey: `role-page-edit:${changed.revision.id}`, text: expect.stringContaining("spoken_language") },
+    ]);
+    // A stale edit merged onto the newer brief keeps the intervening preference on both sides.
+    expect(JSON.stringify(notices[1]!.payload).match(/Payments/g)).toHaveLength(2);
+    expect(wakeSessions).toHaveBeenCalledTimes(2);
   });
 
   it("lists, edits and reads the history of a role conversation's memory only for its owner", async () => {

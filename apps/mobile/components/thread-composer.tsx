@@ -6,12 +6,15 @@ import {
   mentionChipKey,
   SLASH_ACTIONS,
   serializeComposerPrompt,
+  skillLabel,
+  slashSkills,
   truncateSlashDescription,
 } from "@rakazo/core";
 import type { Ref } from "react";
 import { useEffect, useImperativeHandle, useMemo, useState } from "react";
 import type { ViewStyle } from "react-native";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { rpc } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native";
 import type { ComposerSnapshot } from "../lib/thread-feedback";
@@ -28,7 +31,7 @@ export type ThreadComposerHandle = {
 
 type ThreadComposerProps = {
   ref: Ref<ThreadComposerHandle>;
-  agentSkills: AgentSkillCatalogEntry[];
+  skillThreadId?: string;
   composerMentionTargets: ReturnType<typeof buildComposerMentionOptions>;
   composerPrompt: string;
   replyTargetId?: string;
@@ -54,7 +57,7 @@ type ThreadComposerProps = {
 
 export function ThreadComposer({
   ref,
-  agentSkills,
+  skillThreadId,
   composerMentionTargets,
   composerPrompt,
   replyTargetId,
@@ -110,17 +113,24 @@ export function ThreadComposer({
       .slice(0, 10);
   }, [composerMentionTargets, mentionQuery]);
   const slashQueryNormalized = slashQuery?.trim().toLowerCase() ?? null;
+  const [catalog, setCatalog] = useState<{ threadId: string; skills: AgentSkillCatalogEntry[] }>();
+  const slashOpen = slashQuery !== null && mentionQuery === null;
+  useEffect(() => {
+    setCatalog(undefined);
+    if (!slashOpen || !skillThreadId) return;
+    const controller = new AbortController();
+    void rpc<AgentSkillCatalogEntry[]>("agentSkills/list", { threadId: skillThreadId }, { signal: controller.signal })
+      .then((skills) => {
+        if (!controller.signal.aborted) setCatalog({ threadId: skillThreadId, skills });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCatalog(undefined);
+      });
+    return () => controller.abort();
+  }, [skillThreadId, slashOpen]);
   const slashSkillOptions =
-    slashQuery !== null && mentionQuery === null
-      ? agentSkills
-          .filter((skill) => {
-            if (!slashQueryNormalized) return true;
-            return (
-              skill.name.toLowerCase().includes(slashQueryNormalized) ||
-              skill.description.toLowerCase().includes(slashQueryNormalized)
-            );
-          })
-          .slice(0, 8)
+    slashOpen && catalog && catalog.threadId === skillThreadId
+      ? slashSkills(catalog.skills, slashQuery)
       : [];
   const slashActionOptions =
     slashQuery !== null && mentionQuery === null
@@ -253,7 +263,7 @@ export function ThreadComposer({
           {slashSkillOptions.map((skill) => (
             <Pressable
               key={skill.id}
-              accessibilityLabel={t("Skill {name}", { name: skill.name })}
+              accessibilityLabel={t("Skill {name}", { name: skillLabel(skill) })}
               onPress={() => insertSkill(skill)}
               style={{
                 flexDirection: "row",
@@ -270,7 +280,7 @@ export function ThreadComposer({
                 color={tokens.mutedForeground}
               />
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={{ color: tokens.foreground, fontSize: 14 }}>{skill.name}</Text>
+                <Text style={{ color: tokens.foreground, fontSize: 14 }}>{skillLabel(skill)}</Text>
                 <Text
                   numberOfLines={1}
                   style={{ color: tokens.mutedForeground, fontSize: 12.5, marginTop: 2 }}
@@ -371,10 +381,10 @@ export function ThreadComposer({
                   numberOfLines={1}
                   style={{ color: tokens.foreground, fontSize: 13, flexShrink: 1 }}
                 >
-                  {selectedSkill.name}
+                  {skillLabel(selectedSkill)}
                 </Text>
                 <Pressable
-                  accessibilityLabel={t("Remove skill {name}", { name: selectedSkill.name })}
+                  accessibilityLabel={t("Remove skill {name}", { name: skillLabel(selectedSkill) })}
                   hitSlop={8}
                   onPress={() => setSelectedSkill(null)}
                 >

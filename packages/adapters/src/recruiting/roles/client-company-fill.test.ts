@@ -299,3 +299,27 @@ it("cannot mark the corrected page as read when the prior lookup completes", asy
   expect(result.filled).toBe(0);
   expect(current).toMatchObject({ linkedinUrl: corrected, industry: null, lookedUpAt: null });
 });
+
+it("uses verified company descriptions without accepting domain prefixes or non-web links", async () => {
+  const rows = [
+    { title: "Acorn Labs", summary: { name: "Acorn Labs", website: "https://acornlabs.test", industry: "Wrong" } },
+    { title: "Maple | LinkedIn", entities: [{ type: "company", properties: { description: "Makes sensors." } }] },
+    { title: "Oak", summary: { website: "javascript:alert(1)", industry: "Design" } },
+    { title: "银河 AI", summary: { industry: "Wrong" } },
+  ];
+  const sections = ["Acorn", "Maple", "Oak", "星河 AI"].map(name => ({
+    id: name, name, spaceId: "s", userId: "u", recruitingClientCompany: null,
+  }));
+  const createMany = vi.fn(async (_input: { data: unknown }) => ({ count: 1 }));
+  const prisma = { botSection: { findMany: async () => sections }, recruitingClientCompany: { createMany } };
+  const fetch = vi.fn(async () => {
+    const row = rows.shift()!;
+    return Response.json({ results: [{ ...row, url: "https://www.linkedin.com/company/" + row.title.split(" ")[0] }] });
+  });
+  await fillClientCompanies({ prisma: prisma as never, fetch, apiKey: "k" });
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect.soft(createMany.mock.calls[0]![0].data).toMatchObject({ website: null, industry: null, linkedinUrl: null });
+  expect.soft(createMany.mock.calls[1]![0].data).toMatchObject({ description: "Makes sensors." });
+  expect.soft(createMany.mock.calls[2]![0].data).toMatchObject({ website: null, industry: "Design" });
+  expect(createMany.mock.calls[3]![0].data).toMatchObject({ industry: null });
+});

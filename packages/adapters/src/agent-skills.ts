@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import type { Skill } from "@earendil-works/pi-agent-core";
 import { formatSkillInvocation, formatSkillsForSystemPrompt } from "@earendil-works/pi-agent-core";
+import type { AgentSkillSelection } from "@rakazo/contracts";
 import type { RecruitingAgentScope, SkillRecord } from "@rakazo/core";
 import { expandSkillReferencesInPrompt, parseSkillMd } from "@rakazo/core";
 
@@ -14,12 +15,23 @@ import { expandSkillReferencesInPrompt, parseSkillMd } from "@rakazo/core";
  */
 const SKILLS_DIR = "skills/";
 const SKILL_FILE = "/SKILL.md";
-const skillLocation = (name: string) => `${SKILLS_DIR}${name}${SKILL_FILE}`;
+const skillLocation = (skill: SkillRecord) =>
+  skill.source !== "builtin" && skill.id
+    ? `${skill.source === "user" ? "personal" : skill.source}/${skill.id}/${skill.revision ?? 1}`
+    : skill.name;
 
-/** The skill name a listed location names (`skills/<name>/SKILL.md`), else undefined. */
+export function skillAtLocation(skill: SkillRecord, location: string): boolean {
+  return skill.source !== "builtin"
+    ? skillLocation(skill) === location
+    : skill.name.toLowerCase() === location.toLowerCase();
+}
+
+/** Product title or saved skill identity and revision from the listed path. */
 export function skillNameAtLocation(path: string): string | undefined {
   const normalized = posix.normalize(path.trim().replaceAll("\\", "/"));
-  return /(?:^|\/)skills\/([^/]+)\/SKILL\.md$/.exec(normalized)?.[1];
+  return /(?:^|\/)skills\/((?:(?:personal|plugin)\/[^/]+\/)?[^/]+)\/SKILL\.md$/.exec(
+    normalized,
+  )?.[1];
 }
 
 /**
@@ -37,22 +49,20 @@ export function readsSkillFile(toolName: string, args: unknown): boolean {
  * `disableModelInvocation` from it and whose listing leaves such a skill out (harness/skills.js,
  * harness/system-prompt.js).
  */
-function piSkill(skill: Pick<SkillRecord, "name" | "description" | "content">): Skill {
+function piSkill(skill: SkillRecord): Skill {
   const parsed = parseSkillMd(skill.content);
   return {
     name: skill.name,
     description: skill.description,
     content: "error" in parsed ? skill.content : parsed.body.trim(),
-    filePath: skillLocation(skill.name),
+    filePath: `${SKILLS_DIR}${skillLocation(skill)}${SKILL_FILE}`,
     disableModelInvocation:
       !("error" in parsed) && parsed.frontmatter["disable-model-invocation"] === true,
   };
 }
 
 /** Pi's skill listing for this run, or undefined when no skill is listed. */
-export function formatAgentSkillsListing(
-  entries: readonly Pick<SkillRecord, "name" | "description" | "content" | "unavailable">[],
-): string | undefined {
+export function formatAgentSkillsListing(entries: readonly SkillRecord[]): string | undefined {
   const listing = formatSkillsForSystemPrompt(
     entries.map((entry) => ({
       ...piSkill(entry),
@@ -77,7 +87,9 @@ export function skillsForAgent<T extends Pick<SkillRecord, "name" | "source">>(
   if (!scope) return [...skills];
   const own = new Set(scope.skills.map((name) => name.trim().toLowerCase()));
   return skills.filter((skill) =>
-    skill.source === "user" ? scope.userSkills !== false : own.has(skill.name.trim().toLowerCase()),
+    skill.source === "user"
+      ? scope.userSkills !== false
+      : skill.source === "builtin" && own.has(skill.name.trim().toLowerCase()),
   );
 }
 
@@ -95,8 +107,16 @@ export function expandForcedSkill(prompt: string, skills: readonly SkillRecord[]
 export function forcedSkillInvocation(
   prompt: string,
   skills: readonly SkillRecord[],
+  selection?: AgentSkillSelection,
 ): string | undefined {
-  const expanded = expandForcedSkill(prompt, skills);
+  // An explicit pick can only expand its published revision, even after a rename or deletion.
+  const expanded = selection
+    ? expandSkillReferencesInPrompt(
+        prompt,
+        skills.filter((row) => row.id === selection.id && (row.revision ?? 1) === selection.revision),
+        (row) => piSkill(row).content,
+      )
+    : expandForcedSkill(prompt, skills);
   return expanded === prompt ? undefined : expanded;
 }
 

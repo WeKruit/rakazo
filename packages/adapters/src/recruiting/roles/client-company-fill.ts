@@ -8,6 +8,12 @@ import { findCompanyPages, readCompanyPages } from "../candidates/profile-conten
 const BATCH = 20;
 const TEXT_MAX = 1_500;
 
+function webAddress(value: unknown) {
+  const url = typeof value === "string" ? URL.parse(value) : null;
+  return url && (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password
+    ? url : null;
+}
+
 /** The provider's structured summary may arrive as JSON text or an object. */
 function summary(page: Record<string, unknown> | undefined) {
   try {
@@ -17,9 +23,10 @@ function summary(page: Record<string, unknown> | undefined) {
       typeof parsed[key] === "string" && parsed[key].trim()
         ? parsed[key].trim().slice(0, TEXT_MAX)
         : null;
+    const website = typeof parsed.website === "string" ? parsed.website.trim() : "";
     return {
       name: field("name"),
-      website: field("website"),
+      website: website.length <= TEXT_MAX && webAddress(website) ? website : null,
       industry: field("industry"),
       description: field("what_it_does"),
     };
@@ -42,17 +49,8 @@ function companyDescription(page: Record<string, unknown> | undefined) {
 function identity(name: string) {
   return name
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
-}
-
-/** The first label of a site's host, without www: creatify for https://www.creatify.ai/. */
-function siteName(website: string | null | undefined) {
-  try {
-    return website ? new URL(website).hostname.replace(/^www\./, "").split(".")[0]! : "";
-  } catch {
-    return "";
-  }
 }
 
 /**
@@ -65,12 +63,13 @@ function samePage(
   facts: { name?: string | null; website?: string | null },
 ) {
   const wanted = identity(name);
-  if (!page || !wanted) return false;
+  if (!page || !wanted || !webAddress(page.url)) return false;
   const title = typeof page.title === "string" ? page.title.split(/\s[|\-–—:]\s/)[0]! : "";
   if ([facts.name ?? "", title].some((candidate) => identity(candidate) === wanted)) return true;
-  const site = siteName(facts.website);
+  const site = webAddress(facts.website)?.hostname.replace(/^www\./, "");
   const compact = wanted.replace(/ /g, "");
-  return site.length >= 3 && (compact.startsWith(site) || site.startsWith(compact));
+  return !!site && compact.length >= 3 &&
+    [site, site.split(".").slice(0, -1).join(".")].some(part => identity(part).replace(/ /g, "") === compact);
 }
 
 /**
@@ -139,7 +138,7 @@ export async function fillClientCompanies(
     const data = {
       website: match ? (facts.website ?? null) : null,
       industry: match ? (facts.industry ?? null) : null,
-      description: match ? (facts.description ?? (page ? companyDescription(result) : null)) : null,
+      description: match ? (facts.description ?? (page || linkedinUrl ? companyDescription(result) : null)) : null,
       linkedinUrl,
     };
     // Only the empty fields: what the recruiter or the role wrote stays.

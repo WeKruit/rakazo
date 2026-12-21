@@ -18,6 +18,7 @@ import {
   uuidv7,
 } from "@earendil-works/pi-agent-core";
 import type { UserMessage } from "@earendil-works/pi-ai";
+import type { SessionInputPayload } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
 import { pausedApprovalEffectId } from "@rakazo/adapters/modules/approval-effect";
 import type { RakazoToolContext } from "./harness-tools.js";
@@ -140,6 +141,7 @@ export type SessionInputMessage = UserMessage & {
   rakazoInputId: string;
   rakazoMessageId?: string;
   rakazoRoutine?: true;
+  rakazoSkillSelection?: SessionInputPayload["skillSelection"];
 };
 
 const HARNESS_EVENT_TYPES: readonly HarnessEventType[] = [
@@ -206,11 +208,13 @@ function inputText(payload: unknown): string {
  */
 /** The person's words only; the date and every other code-written fact are the run's facts (run-facts.ts). */
 export function inputMessage(input: SessionInputRow): SessionInputMessage {
+  const skillSelection = (input.payload as SessionInputPayload | null)?.skillSelection;
   return {
     role: "user",
     content: [{ type: "text", text: inputText(input.payload) }],
     timestamp: Date.now(),
     rakazoInputId: input.id,
+    ...(skillSelection ? { rakazoSkillSelection: skillSelection } : {}),
     ...(input.trigger === "routine" ? { rakazoRoutine: true as const } : {}),
     ...(input.messageId ? { rakazoMessageId: input.messageId } : {}),
   };

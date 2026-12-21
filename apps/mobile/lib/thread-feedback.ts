@@ -1,4 +1,4 @@
-import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
+import type { AgentSkillCatalogEntry, AgentSkillSelection } from "@rakazo/contracts";
 import type { ComposerMention, resolveComposerSendPlan } from "@rakazo/core";
 import { isServerUnreachable, sendThreadMessage } from "@rakazo/core";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -24,6 +24,7 @@ export function settleComposer(submitted: ComposerSnapshot, current: ComposerSna
 export type SendPayload = {
   originThreadKey: string;
   displayText: string;
+  skillSelection?: AgentSkillSelection;
   replyPreview: string | null;
   initialBotTarget?: string;
   botTarget?: string;
@@ -94,6 +95,7 @@ export async function deliverSend(
     ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
     clientNonce: attempt.clientNonce,
     text: plan.trimmed,
+    skillSelection: payload.skillSelection,
     uiLocale: getActiveUiLocale(),
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
     mentions: plan.mentionPayload,
