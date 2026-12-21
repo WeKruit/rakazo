@@ -36,6 +36,7 @@ import { startCall } from "../../shared/call-session";
 import { desktopBridge } from "../../shared/desktop";
 import { withFeatureMessages } from "../../shared/i18n";
 import { clampWidth } from "../../shared/pane-width";
+import { SIDE_BY_SIDE_CHAT_MIN_WIDTH } from "../../shared/bots-sidebar-pref";
 import { rpc, selectedSpaceId } from "../../shared/rpc";
 import { errorText } from "../../shared/user-error";
 import { LongSearchChoiceContext } from "../../shared/work-estimate";
@@ -361,7 +362,8 @@ export function ShellConversation({
       inGroup &&
       activeSnapshot?.threadId &&
       liveSearchRole &&
-      !(roleChatWorkspace && viewportWidth > 940) &&
+      !roleChatHidden &&
+      !(roleChatWorkspace && viewportWidth >= SIDE_BY_SIDE_CHAT_MIN_WIDTH) &&
       (!activeGroup || activeGroup.id === liveSearchRole) &&
       (!liveSearchProgress?.requestId || searchingInChat(liveSearchProgress)) ? (
         <div
@@ -383,7 +385,7 @@ export function ShellConversation({
           />
         </div>
       ) : null,
-    [inGroup, activeSnapshot?.threadId, liveSearchRole, roleChatWorkspace, viewportWidth, activeGroup?.id, liveSearchProgress, liveSearchRoleId, recruitingRefresh, t],
+    [inGroup, activeSnapshot?.threadId, liveSearchRole, roleChatWorkspace, roleChatHidden, viewportWidth, activeGroup?.id, liveSearchProgress, liveSearchRoleId, recruitingRefresh, t],
   );
   // While another role opens, its predecessor's pages and chat are not shown under its name.
   const switchingRole = Boolean(openingCrmRole && !openingCrmRole.error);

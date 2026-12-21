@@ -34,16 +34,15 @@ describe("bots sidebar collapse preference", () => {
     expect(readBotsSidebarCollapsed("user-1")).toBe(true);
     writeBotsSidebarCollapsed("user-1", false);
     expect(readBotsSidebarCollapsed("user-1")).toBe(false);
-    // The role chat is open by default where it fits, and stays collapsed per user across reloads.
-    expect(readRoleChatOpen("user-1")).toBe(true);
+    expect(readRoleChatOpen("user-1")).toBeUndefined();
     writeRoleChatOpen("user-1", false);
     expect(readRoleChatOpen("user-1")).toBe(false);
-    expect(readRoleChatOpen("user-2")).toBe(true);
+    expect(readRoleChatOpen("user-2")).toBeUndefined();
     expect(readBotsSidebarCollapsed("user-1")).toBe(false);
     writeRoleChatOpen("user-1", true);
     expect(readRoleChatOpen("user-1")).toBe(true);
     (window as { innerWidth: number }).innerWidth = 390;
-    expect(readRoleChatOpen("user-2")).toBe(false);
+    expect(readRoleChatOpen("user-2")).toBeUndefined();
     expect(readRoleChatOpen("user-1")).toBe(true);
     vi.unstubAllGlobals();
   });

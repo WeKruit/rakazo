@@ -2828,6 +2828,30 @@ it("opens a saved candidate subset from the conversation message on reload", asy
   expect(allResults?.getAttribute("href")).toBe("/app/g/group-1?view=results");
 });
 
+it("opens role chat when it first fits beside the page, respecting a later manual collapse", async () => {
+  const previousWidth = window.innerWidth;
+  const resize = (value: number) => act(() => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value });
+    window.dispatchEvent(new Event("resize"));
+  });
+  try {
+    await resize(940);
+    const view = await renderFeedbackShell("group", undefined, {
+      isDeploymentOwner: false, openFeedback: false, initialPath: "/app/g/group-1?view=inbox",
+    });
+    const chat = container!.querySelector<HTMLElement>('section[aria-label="Role conversation"]')!;
+    expect(chat.hidden).toBe(true);
+    await resize(941);
+    expect(chat.hidden).toBe(false);
+    await view.click("Collapse role chat");
+    await resize(940);
+    await resize(941);
+    expect(chat.hidden).toBe(true);
+  } finally {
+    await resize(previousWidth);
+  }
+});
+
 it("opens the requested mobile role inbox with its pending approval available in chat", async () => {
   const previousWidth = window.innerWidth;
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
@@ -4253,7 +4277,7 @@ it("keeps one live people table when the role's request is saved", async () => {
   expect(document.querySelector("[data-live-search-slot]")).toBe(before);
 });
 
-it.each([[1440, false], [390, true]] as const)(
+it.each([[1440, false], [941, false], [940, true], [390, true]] as const)(
   "shows the live people table in the chat only when Results is not beside it (width %i)",
   async (width, shown) => {
     const previousWidth = window.innerWidth;
@@ -4263,6 +4287,7 @@ it.each([[1440, false], [390, true]] as const)(
       const view = await renderFeedbackShell("group", [], {
         isDeploymentOwner: false, openFeedback: false, initialPath: "/app/g/group-1?view=results",
       });
+      expect(container!.querySelector("[data-live-search-slot]")).toBeNull();
       await view.openRoleChat();
       const slot = container!.querySelector("[data-live-search-slot]");
       expect(Boolean(slot)).toBe(shown);

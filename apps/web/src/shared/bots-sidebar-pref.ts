@@ -40,20 +40,16 @@ export function writeBotsSidebarCollapsed(
 /** Widths where the role chat sits beside a role's pages instead of covering them. */
 export const SIDE_BY_SIDE_CHAT_MIN_WIDTH = 941;
 
-/**
- * Whether the role chat beside a role's pages is open. It is open by default where it fits beside
- * the page, and stays closed only after the recruiter collapses it; a reload shows it as it was.
- */
-export function readRoleChatOpen(userId: string | null | undefined): boolean {
-  let stored: string | null = null;
+/** Leave the default to the live viewport until the recruiter chooses a layout. */
+export function readRoleChatOpen(userId: string | null | undefined): boolean | undefined {
+  if (!userId) return;
   try {
-    stored = userId ? window.localStorage.getItem(`${ROLE_CHAT_PREFIX}${userId}`) : null;
+    const stored = window.localStorage.getItem(`${ROLE_CHAT_PREFIX}${userId}`);
+    if (stored === "1") return true;
+    if (stored === "0") return false;
   } catch {
-    stored = null;
+    return undefined;
   }
-  if (stored === "1") return true;
-  if (stored === "0") return false;
-  return window.innerWidth >= SIDE_BY_SIDE_CHAT_MIN_WIDTH;
 }
 
 export function writeRoleChatOpen(userId: string | null | undefined, open: boolean): void {

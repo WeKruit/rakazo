@@ -179,7 +179,7 @@ export function useShellController(visit: string | null) {
   const [recruitingRefresh, setRecruitingRefresh] = useState(0);
   // Reading a workspace keeps its space; a new waiting card still opens the chat below.
   // Open or closed is remembered, so a reload shows the same role chat with its history.
-  const [roleChatOpen, setRoleChatOpenState] = useState(() => readRoleChatOpen(userId));
+  const [roleChatChoice, setRoleChatOpenState] = useState(() => readRoleChatOpen(userId));
   useEffect(() => {
     setRoleChatOpenState(readRoleChatOpen(userId));
     if (userId) return watchRoleChatOpen(userId, setRoleChatOpenState);
@@ -469,6 +469,8 @@ export function useShellController(visit: string | null) {
   }, [readScope]);
   const call = useCallSession(userId, bootstrapMe?.spaceId);
   const viewportWidth = useViewportWidth();
+  const sideBySideChat = viewportWidth >= SIDE_BY_SIDE_CHAT_MIN_WIDTH;
+  const roleChatOpen = roleChatChoice ?? sideBySideChat;
   const [botsSidebarWidth, setBotsSidebarWidth] = usePaneWidth(
     "rakazo:bots-sidebar-width",
     showToolActivity ? 316 : 240,
@@ -866,7 +868,6 @@ export function useShellController(visit: string | null) {
   const pendingAskKey = currentAnswerableAskIds.join(",");
   // Same cards keep the same list, so the transcript does not re-render for unrelated changes.
   const answerableAskIds = useMemo(() => currentAnswerableAskIds, [pendingAskKey]);
-  const sideBySideChat = viewportWidth >= SIDE_BY_SIDE_CHAT_MIN_WIDTH;
   const roleThreadId = roleChatWorkspace ? validatedSnapshot?.threadId : undefined;
   const previousAsks = useRef<RoleAskSnapshot | null>(null);
   useEffect(() => {
