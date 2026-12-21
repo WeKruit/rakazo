@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CriterionVerdict } from "../judge/judge.js";
-import { quickFindings, quickGrade, quickSearchResult } from "./quick-search.js";
+import { quickFindings, quickGrade, quickReason, quickSearchResult } from "./quick-search.js";
 
 const url = "https://www.linkedin.com/in/ada";
 const hard = [
@@ -38,9 +38,11 @@ describe("quickFindings", () => {
   });
 
   it("distinguishes a skipped question from an answered one with no supporting detail", () => {
-    const [read, skipped] = quickFindings(hard, new Map([["a", verdict("silent", "")]]), url);
+    const findings = quickFindings(hard, new Map([["a", verdict("silent", "")]]), url);
+    const [read, skipped] = findings;
     expect(read?.verificationIssue).toBeUndefined();
     expect(skipped?.verificationIssue).toBe("read_failed");
+    expect(quickReason(findings)).toBe("Kubernetes in production: not shown on the profile; Austin, TX: check failed");
   });
 
   it("marks a requirement the profile shows unmet as contradicted", () => {

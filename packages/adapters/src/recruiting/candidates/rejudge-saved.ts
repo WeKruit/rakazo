@@ -466,10 +466,7 @@ async function rejudgePreferences(
   if (sessions.length) await deps.events.wakeSessions(sessions);
 }
 
-/**
- * Facts only: how many saved full profiles the judge read, each person's nice-to-have findings as
- * saved in Results, and for anyone unread whether the profile text was absent or the judge gave no answer.
- */
+/** Report this attempt. Results can retain earlier evidence when a check fails. */
 export function preferenceCheckNotice(
   candidateKeys: readonly string[],
   texts: ReadonlyMap<string, string>,

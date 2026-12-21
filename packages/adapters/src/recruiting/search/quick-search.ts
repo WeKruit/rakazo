@@ -109,6 +109,7 @@ export function quickFindings(
 export function quickReason(findings: readonly Finding[]): string | undefined {
   const parts = findings.flatMap((f) => {
     if (f.verificationMethod === "spoken_language") return [];
+    if (f.verificationIssue === "read_failed") return [`${f.statement}: check failed`];
     const passage = f.evidence?.replace(/\s+/g, " ").trim();
     const quoted = passage
       ? `“${passage.length > REASON_PASSAGE_MAX ? `${passage.slice(0, REASON_PASSAGE_MAX).trimEnd()}…` : passage}”`
