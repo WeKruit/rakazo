@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { createRequire } = require("node:module");
 const { resolve } = require("node:path");
 const test = require("node:test");
-const { readRoleMemory, accountSpendingReads, accountLimitFacts, roleChatSource, providerReceipt } = require("./reviewer-stage-memory.cjs");
+const { readRoleMemory, accountSpendingReads, accountLimitFacts, roleChatSource, providerReceipt, observation } = require("./reviewer-stage-memory.cjs");
 
 test("records only the native provider request maximum as the ceiling for that call", () => {
   const args = { budget: { maxCostDollars: 999 } };
@@ -30,6 +30,27 @@ const conversation = {surface:"role_chat",groupId:"role-group"};
 const mainGroupId = "recruiting-global-" + require("node:crypto").createHash("sha256").update(JSON.stringify(["space","user"])).digest("hex");
 const envelope = { scope: "account", period: "calendar_month_utc", currency: "USD", monthly };
 const content = (value) => [{ type: "text", text: JSON.stringify(value) }];
+
+test("only the default sender's display name and dated receipt reach role review", async () => {
+  const read = { id: "receipt", updatedAt: timestamp, defaultMailbox: "selected",
+    senders: [{ email: "other", displayName: "Other" }, { email: "selected", displayName: "Outreach" }] };
+  const db = { async query(sql, params) {
+    if (sql.includes("FROM chat_groups")) return { rows: [role] };
+    if (!sql.includes("native_instantly_ensure_sender")) return { rows: [] };
+    assert.deepEqual(params, [role.id, role.userId, role.spaceId, role.roleId, timestamp]);
+    return { rows: [read, { ...read, defaultMailbox: "missing" },
+      { ...read, senders: [{ email: "selected", displayName: "private@invalid" }] }] };
+  } };
+  const { reviewedRole, reviewerContext } = await import("./reviewer-recruiting-evidence.mjs");
+  const observed = await observation(db, {
+    groupId: conversation.groupId, startedAt: timestamp, email: undefined, sessionProof: undefined,
+    searchEvidence: false, reportingSearch: false,
+  });
+  const saved = await reviewedRole(assert.fail, { group: { id: conversation.groupId }, messages: [] }, observed);
+  assert.deepEqual(saved.senderReads,
+    [{ effectId: "receipt", completedAt: timestamp, displayName: "Outreach" }]);
+  assert.ok(reviewerContext({ role: saved }).includes(JSON.stringify(saved.senderReads)));
+});
 
 test("account evidence contains only explicit ledger amounts and a dated UTC reset", async () => {
   const rows = [

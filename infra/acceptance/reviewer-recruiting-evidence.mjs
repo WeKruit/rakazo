@@ -165,6 +165,7 @@ export async function reviewedRole(rpc, chat, observed) {
     candidateNotes: observed.candidateNotes,
     ...(candidateProfiles.length ? {candidateProfiles} : {}),
     effects: observed.effects,
+    senderReads: observed.senderReads,
     ...(observed.search ? { search: observed.search } : {}),
     observedAt: observed.observedAt,
     sendCards: chat.messages

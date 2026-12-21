@@ -121,6 +121,25 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
     JOIN runs r ON r.id=e."runId" WHERE r."threadId"=$1 AND r."userId"=$2 AND r."spaceId"=$3 GROUP BY e.kind,e.status`,
     [role.id, role.userId, role.spaceId],
   );
+  const { rows: reads } = await db.query(
+    `SELECT e.id, e."updatedAt", receipt.body->>'defaultMailbox' AS "defaultMailbox", receipt.body->'senders' AS senders
+     FROM external_effects e JOIN runs r ON r.id=e."runId" AND r."spaceId"=e."spaceId"
+     JOIN recruiting_role_revisions rev ON rev.id=r."initialRecruitingRoleRevisionId"
+     CROSS JOIN LATERAL (SELECT e.result#>'{structuredContent,result}' AS body) receipt
+     WHERE r."threadId"=$1 AND r."userId"=$2 AND r."spaceId"=$3 AND rev."roleId"=$4
+       AND e."createdAt">=to_timestamp($5::double precision / 1000) AND e.status='completed'
+       AND e.request#>>'{2,route,connectorId}'='mcp'
+       AND e.request#>>'{2,route,toolName}'='native_instantly_ensure_sender'
+       AND e.request#>>'{2,args,operation}'='read'
+     ORDER BY e."updatedAt", e.id`,
+    [role.id, role.userId, role.spaceId, role.roleId, startedAt],
+  );
+  const senderReads = reads.flatMap(({ id, updatedAt, defaultMailbox, senders }) => {
+    if (!defaultMailbox || !Array.isArray(senders)) return [];
+    const name = senders.find((sender) => sender?.email === defaultMailbox)?.displayName;
+    return typeof name === "string" && name.trim() && !name.includes("@")
+      ? [{ effectId: id, completedAt: updatedAt, displayName: name }] : [];
+  });
   const { rows: candidateNotes } = await db.query(
     `SELECT id, "candidateKey", body, "artifactIds", "updatedAt" FROM recruiting_candidate_notes
      WHERE "ownerUserId"=$1 AND "spaceId"=$2 AND "roleId"=$3 AND "deletedAt" IS NULL
@@ -177,6 +196,7 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
     referencedArtifacts,
     candidateNotes,
     effects,
+    senderReads,
     observedAt: role.observedAt,
   };
   if (!searchEvidence) return record;
