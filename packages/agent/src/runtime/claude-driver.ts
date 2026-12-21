@@ -2203,13 +2203,11 @@ async function runClaudeQuery(
             if (
               (!endpoint.recruiting || (recruiterTurn && !workedThisTurn)) &&
               !activeMailInput() &&
-              !(input?.kind === "cardAnswer" && input.payload.effectId)
+              !(input?.kind === "cardAnswer" && input.payload.effectId) &&
+              !isExactNoResponse(text) && !postedAtStop.has(text)
             ) {
-              // The silent reply shows nothing here too, as at the turn's result (stage 12-13:
-              // after a Stop-hook continuation the recruiter saw a message reading "NO_RESPONSE").
-              if ([...submitted.values()].some((i) => i.payload.nativePeer))
-                withheld.push(lastAnswer);
-              else if (!isExactNoResponse(text) && !postedAtStop.has(text)) {
+              if ([...submitted.values()].some((i) => i.payload.nativePeer)) withheld.push(lastAnswer);
+              else {
                 await projection.postText(run.id, text, m.uuid);
                 preview = undefined;
                 shownLive.add(m.uuid);
@@ -2333,20 +2331,7 @@ async function runClaudeQuery(
         const stoppedEntry = m.subtype === "success" ? postedAtStop.get(m.result) : undefined;
         const answerId = stoppedEntry ??
           (m.subtype === "success" && lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid);
-        if (incoming.length && !held && !error && m.subtype === "success" && m.result.trim()) {
-          // Bind the true final SDK answer before exposing it. A worker that dies after
-          // publication can acknowledge this exact message without asking the model again.
-          await db.sessionInput.updateMany({
-            where: {
-              sessionId: key.sessionId,
-              id: { in: incoming.map((i) => i.id) },
-              deliveredAt: null,
-            },
-            data: { piEntryId: answerId, operationId: id },
-          });
-          await projection.postText(id, m.result, answerId);
-        }
-        if (!incoming.length && !held && !error) {
+        if (!held && !error) {
           const answeredSteer = consumed.some((uuid) => {
             const input = submitted.get(uuid);
             return (
@@ -2370,18 +2355,27 @@ async function runClaudeQuery(
           // question stays open as a held-open card, not by hiding replies (round CY 12-13: a
           // hidden reply dropped the final "50 found" the recruiter had asked for).
           const silentReply = m.subtype === "success" && isExactNoResponse(m.result);
-          const publicAnswer = !cardOnlyCancellation && !silentReply && (resolvedMail ||
-            (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground))));
-          if (publicAnswer && m.subtype === "success" && m.result.trim() && !stoppedEntry) {
-            // An approved card's send result is the paused tool call's result; the agent reports
-            // it in its own words (Agent SDK, "Handle approvals and user input").
+          const publicAnswer = incoming.length > 0 || (!cardOnlyCancellation && (resolvedMail ||
+            (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground)))));
+          if (publicAnswer && !silentReply && m.subtype === "success" && m.result.trim() && !stoppedEntry) {
+            // Only a published answer can prove a peer delivery after a worker restart.
+            if (incoming.length) {
+              await db.sessionInput.updateMany({
+                where: {
+                  sessionId: key.sessionId,
+                  id: { in: incoming.map((i) => i.id) },
+                  deliveredAt: null,
+                },
+                data: { piEntryId: answerId, operationId: id },
+              });
+            }
             if (answerId !== postedLive) await projection.postText(id, m.result, answerId);
-          } else if (silentReply && stoppedDraft && !awaitingBackground && !mailInputId && !cardOnlyCancellation) {
+          } else if (silentReply && !incoming.length && stoppedDraft && !awaitingBackground && !mailInputId && !cardOnlyCancellation) {
             await projection.postText(id, stoppedDraft.text, stoppedDraft.uuid);
           } else if (silentReply) {
             // Rounds BF: without a reply the tool steps stood alone as an empty-looking message.
             projection.dropSteps(id);
-          } else if (!mailInputId) {
+          } else if (!incoming.length && !mailInputId) {
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }

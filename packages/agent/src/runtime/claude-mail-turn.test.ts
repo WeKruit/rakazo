@@ -848,7 +848,7 @@ it("keeps the recruiter's run when a background task finishes during admission",
   expect(native.finish.mock.calls.map(([id]) => id)).toEqual([human.id, "second"]);
 });
 
-it("lets Kruit verify a journaled peer report before the SDK echoes its result", async () => {
+it.each(["Done", "NO_RESPONSE"])("settles a peer report and respects the SDK reply %s", async (result) => {
   native.title = "kruit";
   const rows: { id: string }[] = [human];
   await worker(rows, async function* (_stop, next) {
@@ -875,10 +875,15 @@ it("lets Kruit verify a journaled peer report before the SDK echoes its result",
     await Promise.all([call("hook"), call("hook"), call("hook")]);
     expect((await active()).id).toBe("entry");
     expect(native.opened.mock.calls.map(([id]) => id)).toEqual([human.id, "entry"]);
-    yield { ...success("entry"), origin: { kind: "peer", msg_id: peer.id } };
+    yield { type: "assistant", uuid: "peer-answer", message: { content: [{ type: "text", text: result }] } };
+    yield { ...success("entry"), result, origin: { kind: "peer", msg_id: peer.id } };
   });
   expect(native.finish.mock.calls.map(([id]) => id)).toEqual([human.id, "entry"]);
   expect(native.delivered.mock.calls.map((call) => call[2])).toEqual([human.id, "peer-input"]);
+  expect(native.post.mock.calls.filter(([id]) => id === "entry")).toEqual(
+    result === "NO_RESPONSE" ? [] : [["entry", result, "peer-answer"]],
+  );
+  expect(native.bind).toHaveBeenCalledTimes(result === "NO_RESPONSE" ? 0 : 1);
 });
 
 // The CLI journals a peer folded into an active Kruit turn as a queued command and echoes no
