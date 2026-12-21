@@ -7440,7 +7440,8 @@ export async function saveRecruiterSuppliedContact(
     const saved = await tx.recruitingCandidate.upsert({
       where: { roleId_candidateKey: { roleId: role.id, candidateKey } },
       create: { roleId: role.id, candidateKey, contactName: input.name, contactEmail: email },
-      update: { removedAt: null, ...(input.name ? { contactName: input.name } : {}), ...(email ? { contactEmail: email } : {}) },
+      // Only a resume decision puts a removed person back on the role.
+      update: { ...(input.name ? { contactName: input.name } : {}), ...(email ? { contactEmail: email } : {}) },
       select: { contactName: true, sourcingName: true },
     });
     const result = {

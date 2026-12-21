@@ -256,4 +256,45 @@ export function candidateDecisionTests(fixture: () => {
     expect(await list()).toMatchObject({ items: [{ candidateKey: key }], total: 1, counts: { shortlisted: 0 } });
     await expect(decide(alias, revision + 2, true)).rejects.toThrow(recruiting.RecruitingConflictError);
   });
+
+  it("keeps a removal through later decisions and a supplied address until resume starts a new episode", async () => {
+    const { prisma, actor, roleRunFixture } = fixture();
+    const { role, message, thread, run } = await roleRunFixture("Remove Ada");
+    const roleId = role.role.id;
+    const candidateKey = "linkedin:/in/ada-supplied";
+    await prisma.recruitingCandidate.create({
+      data: { roleId, candidateKey, contactName: "Ada", contactEmail: "old@example.test" },
+    });
+    const say = (text: string) => createThreadMessage(prisma, { threadId: thread.id, role: "user", blocks: [{ kind: "text", text }] });
+    const decide = (human: typeof message, operation: "hold" | "pass" | "resume", expectedRevision: number, remove = false) =>
+      prisma.$transaction(tx => recruiting.setCandidateDecisionInTransaction(
+        tx, actor, roleId, [candidateKey], [{ candidateKey, expectedRevision }], operation,
+        { ...human, externalTranscriptFor: null }, operation, false, remove,
+      ));
+    const row = () => prisma.recruitingCandidate.findUniqueOrThrow({ where: { roleId_candidateKey: { roleId, candidateKey } } });
+    const listed = async () => (await recruiting.listRecruitingCandidates(prisma, actor, { roleId })).items
+      .some(item => item.candidateKey === candidateKey);
+    expect(await decide(message, "pass", 0, true)).toBe("recorded");
+    expect(await decide(await say("Hold Ada for now"), "hold", 1)).toBe("recorded");
+    expect(await row()).toMatchObject({ removedAt: expect.any(Date), consideration: { operation: "hold", removalMessageIds: [message.id] } });
+    // A new address for a removed person is not a resume.
+    const supplied = await say("Ada's address is new@example.test");
+    const request = { operation: "save_contact" as const, sourceMessageId: supplied.id, linkedinUrl: "https://www.linkedin.com/in/ada-supplied", email: "new@example.test" };
+    const effect = await prisma.externalEffect.create({ data: {
+      spaceId: actor.spaceId, runId: run.id, kind: "recruiting_research", idempotencyKey: crypto.randomUUID(), status: "executing", request,
+    } });
+    expect(await recruiting.saveRecruiterSuppliedContact(prisma, actor, run.id, effect.id, request)).toMatchObject({ candidateKey });
+    expect(await row()).toMatchObject({
+      contactEmail: "new@example.test", removedAt: expect.any(Date), consideration: { removalMessageIds: [message.id] },
+    });
+    expect(await listed()).toBe(false);
+    const { revision } = await row();
+    expect(await decide(await say("Put Ada back"), "resume", revision)).toBe("recorded");
+    expect(await row()).toMatchObject({ removedAt: null, consideration: { operation: "resume" } });
+    expect((await row()).consideration).not.toHaveProperty("removalMessageIds");
+    expect(await listed()).toBe(true);
+    const again = await say("Remove Ada again");
+    expect(await decide(again, "pass", revision + 1, true)).toBe("recorded");
+    expect(await row()).toMatchObject({ removedAt: expect.any(Date), consideration: { removalMessageIds: [again.id] } });
+  });
 }

@@ -1254,6 +1254,54 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     }
   });
 
+  it("finishes a removal's queue after a later hold, never after resume and a new removal", async () => {
+    const roleId = approvalRole, candidateKey = "profile:held-" + id, effectId = randomUUID();
+    const [removed, held, again] = [randomUUID(), randomUUID(), randomUUID()];
+    const runId = randomUUID();
+    const context = {
+      ...scope, operationId: runId, traceId: runId, runId, botId: bot, signal: new AbortController().signal,
+    };
+    const email = "held-" + id + "@example.test";
+    const receipt = { effectId, sourceMessageId: removed, queued: [{ candidateKey, email }] };
+    const where = { roleId_candidateKey: { roleId, candidateKey } };
+    const decision = (operation: "hold" | "pass", messageId: string, removalMessageIds: string[]) => ({
+      operation, removalMessageIds, source: {
+        actor: scope, messageId, threadId: roleId, createdAt: new Date().toISOString(), seq: 1, quote: operation,
+      },
+    });
+    // The decision state setCandidateDecisionInTransaction writes for a hold after a removal.
+    await prisma.recruitingCandidate.create({
+      data: { roleId, candidateKey, removedAt: new Date(), revision: 2, consideration: decision("hold", held, [removed]) },
+    });
+    const bindingId = randomUUID();
+    await createRoleCampaign(prisma, { ...scope, roleId, key: bindingId, mcpServerId: source, link: "own" }, {
+      campaignId: randomUUID(), leads: { [candidateKey]: { email, leadId: "held-lead" } },
+    });
+    const calls: unknown[] = [];
+    const connector: Pick<ConnectorProvider, "execute"> = {
+      async *execute(call, ctx) {
+        await ctx.reauthorize!();
+        calls.push(call.args);
+        yield { type: "result", data: { structuredContent: { result: { stopped: true, email, roleId } } } };
+      },
+    };
+    const reconcile = () => reconcileRemovedOutreach({ prisma, connector }, actor, context, roleId, [candidateKey], receipt);
+    try {
+      expect(await reconcile()).toMatchObject({ status: "verified", verified: [candidateKey] });
+      expect(calls).toEqual([{ scope: "role", role_id: roleId, email }]);
+      // Resume ends the episode. A later removal carries only its own message.
+      await prisma.recruitingCandidate.update({
+        where, data: { revision: 4, consideration: decision("pass", again, [again]) },
+      });
+      calls.length = 0;
+      expect(await reconcile()).toMatchObject({ status: "unverified", unverified: [candidateKey] });
+      expect(calls).toEqual([]);
+    } finally {
+      await prisma.recruitingCandidate.delete({ where });
+      await prisma.recruitingRoleCampaign.deleteMany({ where: { roleId, key: bindingId } });
+    }
+  });
+
   it("keeps a contacted role member and their dated send after removal, and reenables only their account email", async () => {
     const address = `optout-${id}@example.test`, key = "email:" + address, campaignId = randomUUID();
     const run = await prisma.run.create({

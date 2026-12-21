@@ -198,8 +198,10 @@ export async function reconcileRemovedOutreach(
           select: { removedAt: true, consideration: true, revision: true },
         });
         const decision = current && candidateConsideration(actor, current.consideration);
-        if (!current?.removedAt || current.revision !== person.revision || decision?.operation !== "pass" ||
-          decision.source.messageId !== removal.sourceMessageId) throw new IsolationError();
+        // A later hold or pass keeps the removal episode. Resume ends it and drops its message ids.
+        const removals = decision?.removalMessageIds ?? (decision?.operation === "pass" ? [decision.source.messageId] : []);
+        if (!current?.removedAt || current.revision !== person.revision || !removals.includes(removal.sourceMessageId))
+          throw new IsolationError();
       };
       const candidateKeys = [...new Set([person.stateKey, person.candidateKey, person.requestedKey])];
       // A later address edit cannot expand the removal authorized by this decision.
