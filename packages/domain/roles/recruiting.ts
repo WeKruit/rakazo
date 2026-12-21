@@ -7304,6 +7304,8 @@ export async function setCandidateShortlistInTransaction(
     where: {
       roleId: role.id,
       candidateKey: candidate.stateKey,
+      // A batch can read a fresh revision after the recruiter has taken this person off the role.
+      ...(input.shortlisted ? { removedAt: null } : {}),
       revision: input.expectedRevision,
     },
     data: {

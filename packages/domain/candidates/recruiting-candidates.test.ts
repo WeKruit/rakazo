@@ -1063,7 +1063,7 @@ describe("candidate listing and shortlist boundaries", () => {
       ],
     });
     expect(f.tx.recruitingCandidate.updateMany).toHaveBeenCalledWith({
-      where: { roleId: "role", candidateKey: f.candidate.candidateKey, revision: 0 },
+      where: { roleId: "role", candidateKey: f.candidate.candidateKey, revision: 0, removedAt: null },
       data: {
         shortlisted: true,
         shortlistedAt: expect.any(Date),
