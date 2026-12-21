@@ -802,9 +802,9 @@ export function createClaudeToolServer(
   return {
     server,
     catalogDigest,
-    // The withdrawn stub only resumes a past decision. Never advertise it as an action.
+    // The SDK already supplies always-loaded definitions. Only deferred tools need discovery hints.
     capabilities: catalog.tools
-      .filter(tool => tool.name !== withdrawn?.name)
+      .filter(tool => tool.name !== withdrawn?.name && tool._meta?.["anthropic/alwaysLoad"] !== true)
       .map(({ name, inputSchema }) => {
         const operations = toolOperations(inputSchema);
         return operations.length ? name + ": " + operations.join(", ") : name;

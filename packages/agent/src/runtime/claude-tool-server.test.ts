@@ -576,9 +576,13 @@ describe("product tools on the Claude SDK", () => {
     // redelivering its completion notice for ten hours.
     const f = await fixture();
     try {
-      const names = (await f.client.listTools()).tools.map((tool) => tool.name);
+      const listed = (await f.client.listTools()).tools;
+      const names = listed.map(tool => tool.name);
       expect(names).toContain("stop_work");
-      expect(f.capabilities.split("\n").map(line => line.split(":")[0])).toEqual(names);
+      expect(names).toContain("open_recruiting_chat");
+      const deferred = listed.filter(tool => tool._meta?.["anthropic/alwaysLoad"] !== true);
+      expect(f.capabilities.split("\n").map(line => line.split(":")[0])).toEqual(deferred.map(tool => tool.name));
+      expect(f.capabilities).not.toContain("open_recruiting_chat");
       const research = f.capabilities.split("\n").find(line => line.startsWith("recruiting_research:"))!;
       expect(research).toContain("import_csv");
       expect(research).toContain("save_contact");
@@ -626,6 +630,7 @@ describe("product tools on the Claude SDK", () => {
     const role = await fixture();
     try {
       expect(main.capabilities.split("\n")).toContain(name);
+      expect(main.capabilities.split("\n")).not.toContain("new_role");
       expect(role.capabilities).not.toContain(name);
       expect((await main.client.listTools()).tools.map((tool) => tool.name)).toContain(name);
       expect((await role.client.listTools()).tools.map((tool) => tool.name)).not.toContain(name);

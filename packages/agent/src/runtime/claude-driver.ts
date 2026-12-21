@@ -1606,7 +1606,7 @@ async function runClaudeQuery(
             `In a recruiter turn, text before the first tool call and the final answer are visible. Intermediate notes are private. Other turns show only the final answer. A reply of exactly NO_RESPONSE posts nothing. For scheduled routines: ${ROUTINE_SILENT_REPLY}`,
           ]
         : []),
-      "Use ToolSearch to load deferred tools. Session tool catalog at startup:",
+      "Use ToolSearch for tools deferred at startup:",
       tools.capabilities,
       "Open relevant procedures with Skill by plugin-qualified name. Use native ListAgents and SendMessage for peers.",
       "Current peers:",
