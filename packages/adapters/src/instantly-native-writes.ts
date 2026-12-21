@@ -495,7 +495,7 @@ export const nativeInstantlyWrites = [
     "send_test_email",
     SendTestEmailInput,
     false,
-    "Sends the role's saved emails, or the drafts given, as a test (subject starts with [Test]) from the role's sending mailbox to the addresses given, at once, after its confirmation card. Nobody in the role is emailed, and the role's emails, people and sending do not change.",
+    "Request confirmation to deliver a test email now. For a preview alone, show the copy in chat without this action. A test requires the role's sending mailbox and saved campaign binding, even for supplied drafts. Sends the saved emails or supplied drafts with [Test] subjects only to the given addresses. The campaign and its recipients are unchanged.",
   ),
   tool(
     "email_interview_guests",

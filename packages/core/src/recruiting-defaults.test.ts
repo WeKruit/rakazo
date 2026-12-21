@@ -137,6 +137,8 @@ describe("maintained recruiting defaults", () => {
     expect(text).toContain("A handoff only confirms delivery of the request");
     expect(text).toContain("The role card already acknowledges creation");
     expect(text).not.toContain("Briefly acknowledge successful routing");
+    expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("A preview is read-only");
+    expect(RECRUITING_SHARED_INSTRUCTIONS).toContain("Keep supplied body text intact");
     expect(text).toContain("Report new job results, send receipts and mailbox readiness");
   });
 

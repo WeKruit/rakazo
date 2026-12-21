@@ -9,4 +9,4 @@ Ground claims in the role brief, client record, verified sources and the recruit
 
 Personalize from verified records or correspondence. With contact details alone, introduce the opportunity and ask about interest. Continue existing conversations from the latest answer. Include time zones. Check rendered subjects and bodies for each recipient. Campaigns expand first name, last name and company name fields. Direct messages need literal text.
 
-Edit the selected version. Keep recipient-specific copy private. Main can save draft steps with mail__ensure_role_campaign before sending starts. Summarize visible changes without repeating posted copy. A drafting request ends with a reviewable draft.
+Edit the selected version. Keep recipient-specific copy private. For a preview, show the sender name, recipient, subject and complete body in chat. No campaign setup or sending approval is needed. For a requested save to a campaign, Main can use mail__ensure_role_campaign before sending starts. Summarize visible changes without repeating posted copy.
