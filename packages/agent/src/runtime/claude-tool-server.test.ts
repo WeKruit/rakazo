@@ -513,7 +513,9 @@ describe("product tools on the Claude SDK", () => {
       expect(absent.isError).toBe(true);
       expect(absent.content).toMatchObject([{ text: expect.stringContaining("recruiting_candidates") }]);
       expect((await open("role-1")).isError).not.toBe(true);
-      expect(f.deliverRecruiterMessage).toHaveBeenCalledExactlyOnceWith("role-1", expect.any(String), { messageId: "human" });
+      expect(f.deliverRecruiterMessage).toHaveBeenCalledExactlyOnceWith(
+        "role-1", expect.any(String), { messageId: "human" }, expect.any(AbortSignal),
+      );
     } finally {
       await f.client.close();
     }
@@ -558,7 +560,9 @@ describe("product tools on the Claude SDK", () => {
       expect(await f.before("forward", input)).toMatchObject({ permissionDecision: "allow" });
       const opened = await f.client.callTool({ name: "open_recruiting_chat", arguments: input.tool_input, _meta: { "claudecode/toolUseId": "forward" } });
       expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({ address: "role-1", deliveryId: "forward-1", assignmentDispatched: true, roleRequestNow: { target: 5, counted: 4, remaining: 1, searching: false, stopped: false } }) }]);
-      expect(f.deliverRecruiterMessage).toHaveBeenCalledExactlyOnceWith("role-1", expect.any(String), { messageId: "human" });
+      expect(f.deliverRecruiterMessage).toHaveBeenCalledExactlyOnceWith(
+        "role-1", expect.any(String), { messageId: "human" }, f.run.signal,
+      );
       // Stage 12-15: the role answered a forwarded tag request where the recruiter had no way in.
       expect(f.run.showRole).toHaveBeenCalledExactlyOnceWith({ groupId: "group-1", title: "Role 1" }, "forward-role:forward-1");
     } finally {

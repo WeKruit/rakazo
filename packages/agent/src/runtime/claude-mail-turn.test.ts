@@ -7,6 +7,7 @@ import { openClaudePeer } from "./claude-peers.js";
 import { createClaudeToolServer } from "./claude-tool-server.js";
 
 const native = vi.hoisted(() => ({
+  sourceFor: vi.fn(async (_to: string, message: string) => message),
   query: vi.fn(),
   compact: vi.fn(async function* (_options: unknown): AsyncGenerator<unknown> {}),
   prepareTool: vi.fn(async () => ({})),
@@ -94,7 +95,7 @@ vi.mock("./claude-peers.js", async (load) => ({
     closed: vi.fn(),
     addresses: async () => [],
     prepareSend: async (to: string) => to === "kruit",
-    sourceFor: async (_to: string, message: string) => message,
+    sourceFor: native.sourceFor,
     verifiedOrigin: async () => "kruit",
     receivedRecruiterSource: async () => ({ messageId: "original" }),
   })),
@@ -1694,6 +1695,215 @@ it.each([true, false])("binds return only for a server-forwarded role input (for
     yield success(id);
   }, state);
 });
+
+it("relays the note receipt for a direct role correction with a distinct SDK hook prompt id", async () => {
+  const row = { ...human, messageId: "correction" };
+  await worker([row], async function* (_stop, next) {
+    const id = await next();
+    yield {
+      type: "assistant", session_id: "native", uuid: "write", parent_tool_use_id: null,
+      user_message_uuid: id, user_message_uuids: [id], message: { content: [] },
+    };
+    const active = vi.mocked(createClaudeToolServer).mock.lastCall![3];
+    const tool = await active("sdk-prompt");
+    const note = {
+      id: "direct-note", roleId: "one", candidateKey: "sourced:key", body: "private", attachments: [],
+      createdBy: "agent", createdAt: "2026-12-20T12:00:00Z", updatedAt: "2026-12-20T12:00:00Z",
+    };
+    await tool.ended("recruiting_notes", "save", { content: [], details: note }, false,
+      { operation: "create", candidateKey: note.candidateKey });
+    const hooks = native.query.mock.lastCall![0].options.hooks;
+    const pre = hooks.PreToolUse.find((rule: { matcher: string }) => rule.matcher === "SendMessage");
+    await pre.hooks[0]({
+      hook_event_name: "PreToolUse", session_id: "native", tool_name: "SendMessage",
+      tool_use_id: "send", tool_input: { to: "kruit", message: "Updated" },
+    });
+    expect(native.sourceFor.mock.lastCall?.[1]).toContain('"sourceMessageId":"correction"');
+    expect(native.sourceFor.mock.lastCall?.[1]).not.toContain(note.body);
+    yield success(id);
+  });
+});
+
+it("does not bind a direct answer or its compaction to a queued forward", async () => {
+  const state = new Map<string, unknown>();
+  const direct = { ...human, id: "a", messageId: "direct" };
+  const queued = { ...human, id: "b", messageId: "copy-b", payload: { text: "b", forwarded: true, materialRef: "file-b" } };
+  await worker([direct, queued], async function* (stop, next) {
+    const a = await next();
+    const b = await next();
+    yield {
+      type: "assistant", session_id: "native", uuid: "first", parent_tool_use_id: null,
+      user_message_uuid: a, user_message_uuids: [a],
+      message: { content: [{ type: "text", text: "One update" }] },
+    };
+    const hooks = native.query.mock.lastCall![0].options.hooks;
+    const result = await hooks.SessionStart[0].hooks[0]({ hook_event_name: "SessionStart", source: "compact", session_id: "native" });
+    expect(JSON.stringify(result)).not.toContain("file-b");
+    const pre = hooks.PreToolUse.find((rule: { matcher: string }) => rule.matcher === "SendMessage");
+    await pre.hooks[0]({
+      hook_event_name: "PreToolUse", session_id: "native", tool_name: "SendMessage",
+      tool_use_id: "send", tool_input: { to: "kruit", message: "Role update." },
+    });
+    expect(JSON.stringify(native.sourceFor.mock.lastCall)).not.toContain("copy-b");
+    expect(state.has("peerReturn")).toBe(false);
+    expect(await stop()).toEqual({});
+    yield success(a);
+    expect(state.get("peerReturn")).toMatchObject({ runId: b, sourceMessageId: "copy-b" });
+    yield success(b);
+  }, state);
+});
+
+it("keeps the return for a forwarded steer consumed after Kruit's first receipt", async () => {
+  const state = new Map<string, unknown>();
+  const rows = ["a", "b"].map(id => ({
+    ...human, id, messageId: "copy-" + id, payload: { text: id, forwarded: true },
+  }));
+  await worker(rows, async function* (stop, next) {
+    const a = await next();
+    const b = await next();
+    const hooks = native.query.mock.lastCall![0].options.hooks;
+    const event = {
+      session_id: "native", tool_name: "SendMessage", tool_use_id: "send",
+      tool_input: { to: "kruit", message: "First update." },
+    };
+    const pre = hooks.PreToolUse.find((rule: { matcher: string }) => rule.matcher === "SendMessage");
+    const post = hooks.PostToolUse.find((rule: { matcher: string }) => rule.matcher === "^SendMessage$");
+    await pre.hooks[0]({ ...event, hook_event_name: "PreToolUse" });
+    await post.hooks[0]({ ...event, hook_event_name: "PostToolUse",
+      tool_response: { success: true, msg_id: "receipt" } });
+    expect(await stop()).toEqual({});
+    state.set("transcriptInputs", [{ id: JSON.stringify(["claude", "", b]) }]);
+    expect(await stop()).toMatchObject({ decision: "block" });
+    expect(state.get("peerReturn")).toMatchObject({ sourceMessageId: "copy-b" });
+    yield { ...success(a), user_message_uuids: [a, b] };
+  }, state);
+});
+
+it("includes a forward consumed between tool rounds even if the first frame named only the opening", async () => {
+  const state = new Map<string, unknown>();
+  const rows = ["a", "b"].map(id => ({
+    ...human, id, messageId: "copy-" + id, payload: { text: id, forwarded: true, materialRef: "file-" + id },
+  }));
+  await worker(rows, async function* (_stop, next) {
+    const a = await next();
+    const b = await next();
+    yield {
+      type: "assistant", session_id: "native", uuid: "first", parent_tool_use_id: null,
+      user_message_uuid: a, user_message_uuids: [a], message: { content: [] },
+    };
+    const hooks = native.query.mock.lastCall![0].options.hooks;
+    const compact = async () => (await hooks.SessionStart[0].hooks[0]({
+      hook_event_name: "SessionStart", source: "compact", session_id: "native",
+    })).hookSpecificOutput?.additionalContext;
+    expect(await compact()).toContain("file-a");
+    yield { type: "system", subtype: "compact_boundary" };
+    state.set("transcriptInputs", [{ id: JSON.stringify(["claude", "", b]) }]);
+    yield {
+      type: "assistant", session_id: "native", uuid: "second", parent_tool_use_id: null,
+      message: { content: [{ type: "tool_use", name: "SendMessage", id: "call" }] },
+    };
+    expect(await compact()).toContain("file-b");
+    const pre = hooks.PreToolUse.find((rule: { matcher: string }) => rule.matcher === "SendMessage");
+    await pre.hooks[0]({
+      hook_event_name: "PreToolUse", session_id: "native", tool_name: "SendMessage",
+      tool_use_id: "call", tool_input: { to: "kruit", message: "Update" },
+    });
+    expect(native.sourceFor).toHaveBeenCalledWith("kruit", "Update", { messageId: "copy-a" }, ["copy-a", "copy-b"]);
+    yield { ...success(a), user_message_uuids: [a, b] };
+  }, state);
+});
+
+it.each([["a"], ["a", "b"]].map(consumed => ({ consumed })))(
+  "cites only SDK-consumed forwards in a combined role update ($consumed)",
+  async ({ consumed }) => {
+    const inputs = ["a", "b"].map(id => ({
+      ...human, id, messageId: "copy-" + id, payload: { text: id, forwarded: true },
+    }));
+    await worker(inputs, async function* (_stop, next) {
+      for (const row of inputs) expect(await next()).toBe(row.id);
+      const event = {
+        session_id: "native", tool_name: "SendMessage", tool_use_id: "send",
+        tool_input: { to: "kruit", message: "Role update." },
+      };
+      yield {
+        type: "assistant", session_id: "native", uuid: "combined", parent_tool_use_id: null,
+        user_message_uuid: consumed.at(-1), user_message_uuids: consumed,
+        message: { content: [{ type: "tool_use", name: event.tool_name, id: event.tool_use_id }] },
+      };
+      const active = vi.mocked(createClaudeToolServer).mock.lastCall![3];
+      const note = {
+        id: "note", roleId: "one", candidateKey: "sourced:key", body: "private", attachments: [],
+        createdBy: "agent", createdAt: "2026-12-20T12:00:00Z", updatedAt: "2026-12-20T12:00:00Z",
+      };
+      await (await active("a")).ended("recruiting_notes", "create", { content: [], details: note }, false,
+        { operation: "create", candidateKey: note.candidateKey });
+      const hooks = native.query.mock.lastCall![0].options.hooks;
+      const pre = hooks.PreToolUse.find((rule: { matcher: string }) => rule.matcher === "SendMessage");
+      await pre.hooks[0]({ ...event, hook_event_name: "PreToolUse" });
+      expect(native.sourceFor).toHaveBeenCalledWith(
+        "kruit", expect.stringContaining('"toolCallId":"create"'), { messageId: "copy-a" }, consumed.map(id => "copy-" + id),
+      );
+      expect(native.sourceFor.mock.lastCall?.[1]).not.toContain(note.body);
+      const post = hooks.PostToolUse.find((rule: { matcher: string }) => rule.matcher === "^SendMessage$");
+      await post.hooks[0]({ ...event, hook_event_name: "PostToolUse",
+        tool_response: { success: true, msg_id: "receipt" } });
+      yield { ...success("a"), user_message_uuids: consumed };
+    });
+  },
+);
+
+it.each([[1, 2], [2, 2], [1, 3], [2, 3], [3, 3]])(
+  "rebinds unconsumed forwards after a partial result (%i before reservation, %i total)",
+  async (count, total) => {
+    const state = new Map<string, unknown>();
+    const inputs = ["a", "b", "c"].slice(0, total).map(id => ({
+      ...human, id, messageId: "copy-" + id, payload: { text: id, forwarded: true },
+    }));
+    const rows: { id: string }[] = inputs.slice(0, count);
+    await worker(rows, async function* (stop, next) {
+      for (const row of rows) expect(await next()).toBe(row.id);
+      const hooks = native.query.mock.lastCall![0].options.hooks;
+      const event = {
+        session_id: "native", tool_name: "SendMessage", tool_use_id: "send-a",
+        tool_input: { to: "kruit", message: "Role update." },
+      };
+      const pre = hooks.PreToolUse.find((rule: { matcher: string }) => rule.matcher === "SendMessage");
+      const result = await pre.hooks[0]({ ...event, hook_event_name: "PreToolUse" });
+      expect(result.hookSpecificOutput.permissionDecision).toBe("allow");
+      rows.push(...inputs.slice(count));
+      for (const row of inputs.slice(count)) expect(await next()).toBe(row.id);
+      const post = hooks.PostToolUse.find((rule: { matcher: string }) => rule.matcher === "^SendMessage$");
+      await post.hooks[0]({
+        ...event, hook_event_name: "PostToolUse",
+        tool_response: { success: true, msg_id: "receipt-a" },
+      });
+      // A queued request has not entered this turn. Only its own turn owes the reply.
+      expect(await stop()).toEqual({});
+      yield success("a");
+      expect(new Set(native.delivered.mock.calls.map(call => call[2]))).toEqual(new Set(["a"]));
+      expect(state.get("peerReturn")).toMatchObject({ runId: "b", sourceMessageId: "copy-b" });
+      expect(await stop()).toMatchObject({ decision: "block" });
+      if (total === 3) {
+        yield success("b");
+        expect(state.get("peerReturn")).toMatchObject({ runId: "c", sourceMessageId: "copy-c" });
+      }
+      if (count !== 1 || total !== 3) return;
+      const runId = inputs.at(-1)!.id;
+      const cancel = { id: "stop", kind: "stop", payload: { runId } };
+      rows.push(cancel);
+      await vi.waitFor(() => expect(state.has("peerReturn")).toBe(false), { timeout: 3000 });
+      yield success(runId);
+    }, state);
+    if (count === 2 && total === 2) {
+      await worker(inputs.slice(1), async function* (stop, next) {
+        expect(await next()).toBe("b");
+        expect(state.get("peerReturn")).toMatchObject({ runId: "b", sourceMessageId: "copy-b" });
+        expect(await stop()).toMatchObject({ decision: "block" });
+        yield success("b");
+      }, state);
+    }
+  },
+);
 
 it("resumes a forwarded input from its durable copy before a return call was submitted", async () => {
   const row = { ...human, messageId: "copy", payload: { text: "Review the files", forwarded: true } };

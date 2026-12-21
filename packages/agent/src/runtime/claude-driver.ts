@@ -19,8 +19,6 @@ import {
   type StopHookInput,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
-  type RecruitingCandidateSubsetResult,
-  RecruitingCandidateSubsetResultSchema,
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -90,7 +88,7 @@ import { loadSessionConfig } from "./session-load.js";
 import { verifyStageLease } from "./stage-model-gateway.js";
 import { isUniqueViolation } from "../tools/builtin/define.js";
 
-import { RoleHandoffs } from "./claude-role-handoff.js";
+import { RoleHandoffs, roleResults } from "./claude-role-handoff.js";
 import { ROLE_CONTEXT_KEY } from "../input/role-context.js";
 import { ownSearchRunning } from "@rakazo/adapters/modules/work-estimate";
 import { admitResidentSession, makeRoomForSessions } from "./resident-sessions.js";
@@ -178,8 +176,8 @@ export function claudeUserInput(
 }
 type Run = {
   id: string;
-  lastPrompt?: Input;
-  materialRef?: string;
+  promptIds?: Set<string>;
+  forwardedForReturn?: Set<string>;
   mailInputId?: string;
   continuedAfterCancellation?: boolean;
   stopKind?: RunBudgetLimit | "model_blocked";
@@ -188,7 +186,7 @@ type Run = {
   source?: Source;
   recruiterSources?: Map<string, Source>;
   handoffs?: RoleHandoffs;
-  candidateSubsets?: Map<string, RecruitingCandidateSubsetResult>;
+  results?: ReturnType<typeof roleResults>;
   answer?: ClaudeCardAnswer;
 };
 function isRecruiterMessage(input: Input | undefined) {
@@ -200,6 +198,11 @@ function isRecruiterMessage(input: Input | undefined) {
     !input.payload.forwarded &&
     !input.payload.nativePeer
   );
+}
+
+function forwardedMessageId(input?: Input) {
+  return input?.kind === "message" && input.trigger === "user" &&
+    input.payload.forwarded && !input.payload.internal ? input.messageId : undefined;
 }
 
 function roleMailInputId(input: Input | undefined) {
@@ -331,7 +334,7 @@ async function runClaudeQuery(
   let lastActivity = Date.now();
   let backgroundTasks = new Set<string>();
   let releaseResident: (() => void) | undefined;
-  let run: (Run & { tools: AbortController }) | undefined;
+  let run: (Run & { tools: AbortController; signal: AbortSignal }) | undefined;
   let openingRun: Promise<void> | undefined;
   // The input pump, peer stream and concurrent hooks can all observe an idle session.
   // Serialize only admission so the winner owns a single run before the next check.
@@ -401,7 +404,11 @@ async function runClaudeQuery(
   const start = async (input: Run, configureEffort = true) => {
     pendingDraft = undefined;
     predictionController?.abort();
-    const r = { ...input, id: await openableRunId(input.id), tools: new AbortController() };
+    const toolController = new AbortController();
+    const r = {
+      ...input, id: await openableRunId(input.id), tools: toolController,
+      signal: AbortSignal.any([allSignals, toolController.signal]),
+    };
     run = r;
     observedMailInputs.clear();
     lastActivity = Date.now();
@@ -595,10 +602,6 @@ async function runClaudeQuery(
         if (requireLease) await verifyStageLease(true, endpoint.stageGateway, key.spaceId);
         await discardPreview();
         const input = next.uuid ? submitted.get(next.uuid) : undefined;
-        if (run && input) {
-          run.lastPrompt = input;
-          if (input.payload.forwarded) run.materialRef = input.payload.materialRef;
-        }
         previewPrompt = endpoint.recruiting && isRecruiterMessage(input) && !input?.payload.answeredCardId
           ? next.uuid : undefined;
         // A forwarded recruiter message steers the role just like one typed there.
@@ -731,12 +734,28 @@ async function runClaudeQuery(
         await saveReturn({ ...owed, following: request });
     };
     const forwardedReturn = async (input: Input, id: string) => {
-      if (roleAgent && input.kind === "message" && input.trigger === "user" &&
-          input.payload.forwarded && !input.payload.internal && input.messageId) {
+      const messageId = forwardedMessageId(input);
+      if (roleAgent && messageId) {
         await expectReturn(id, {
-          sourceMessageId: input.messageId, replyAddress: "kruit", request: input.payload.text,
+          sourceMessageId: messageId, replyAddress: "kruit", request: input.payload.text,
         });
       }
+    };
+    // The SDK may pull the next prompt before consuming it. Its first frame names
+    // the opening batch. Later steers can reach the native journal between tool rounds.
+    const turnPrompts = async (current: Run) => {
+      const prompts = [...submitted.values()];
+      const accepted = (input: Input) => current.promptIds?.has(input.id) ?? input.id === current.input?.id;
+      const recorded = await inTranscript(prompts.filter(input => !accepted(input)));
+      return prompts.filter(input => accepted(input) || recorded.includes(input));
+    };
+    const pendingForwards = async (current: NonNullable<typeof run>) => {
+      const pending = (await turnPrompts(current)).filter(i =>
+        forwardedMessageId(i) && !current.forwardedForReturn?.has(i.id));
+      const next = pending[0];
+      if (next && !current.signal.aborted && (owed?.runId !== current.id || currentReturnReceipt(owed)))
+        await forwardedReturn(next, current.id);
+      return pending;
     };
     const confirmReturn = (current: PeerReturn, callId: string, receipt: string) => {
       const updated = acknowledgePeerReturn(current, callId, receipt);
@@ -785,6 +804,7 @@ async function runClaudeQuery(
         // A fact only (Development standard 7 and 12): the turn is never failed over it.
         if (error) reasons.push(error.message);
       }
+      if (roleAgent && run && submitted.size > 1) await pendingForwards(run);
       if (owed && owed.runId === run?.id && !currentReturnReceipt(owed)) {
         for (const send of peerSends(owed).filter((send) => !send.receipt)) {
           const receipt = await originalReceipt(send.callId);
@@ -828,8 +848,11 @@ async function runClaudeQuery(
     // files and todos. Each SessionStart hook's additionalContext is capped at 10,000 characters
     // (code.claude.com/docs/en/hooks, hook output); a brief that still runs longer goes in parts.
     let compactRead: Promise<string[]> | undefined;
-    const factsAfterCompaction = async (input: Input) => {
-      const materialRef = input.payload.forwarded ? input.payload.materialRef : run?.materialRef;
+    const factsAfterCompaction = async (currentRun: Run) => {
+      const prompts = await turnPrompts(currentRun);
+      const input = prompts.at(-1) ?? currentRun.input;
+      if (!input) return [];
+      const materialRef = (prompts.findLast(i => i.payload.forwarded) ?? input).payload.materialRef;
       const [facts, current] = await Promise.all([readFacts(input, true), assignedSkills()]);
       const skills = skillNames.filter((_, index) => current.has(config.skills[index]!));
       return contextParts([
@@ -1109,11 +1132,15 @@ async function runClaudeQuery(
       await openingRun;
       if (!run) throw new Error("A native tool call has no authenticated conversation turn.");
       const current = run;
-      const prompt = promptId ? submitted.get(promptId) : undefined;
+      // A hook prompt_id can differ from the client's UUID. Only a single
+      // stamped input can resolve it without choosing among simultaneous requests.
+      const single = submitted.size === 1 && current.promptIds?.size === 1 && current.input &&
+        current.promptIds.has(current.input.id) ? submitted.get(current.input.id) : undefined;
+      const prompt = promptId ? submitted.get(promptId) ?? single : undefined;
+      const promptMessageId = isRecruiterMessage(prompt) ? prompt?.messageId : forwardedMessageId(prompt);
       return {
         id: current.id,
-        ...(prompt?.messageId && (isRecruiterMessage(prompt) || prompt.payload.forwarded)
-          ? { promptMessageId: prompt.messageId } : {}),
+        ...(promptMessageId ? { promptMessageId } : {}),
         resolveQuestions: async (input) => {
           const seq = await answerHeldOpenQuestions(db, key, input);
           if (seq !== null) await deps.projection.events.notify(key.threadId, seq);
@@ -1140,7 +1167,7 @@ async function runClaudeQuery(
             if (!previous) throw error;
             return previous;
           }),
-        signal: AbortSignal.any([allSignals, current.tools.signal]),
+        signal: current.signal,
         earlierMaterial: (currentId, earlierId) => earlierRoleMaterial(db, key, currentId, earlierId),
         openingBrief: (original) => openingQuestionBrief(db, key, original),
         pauseApproval: async (effectId) => {
@@ -1207,14 +1234,11 @@ async function runClaudeQuery(
             current.continuedAfterCancellation = true;
           return projection.startTool(current.id, name, id, args);
         },
-        ended: async (name, id, result, isError) => {
+        ended: async (name, id, result, isError, args) => {
           await projection.endTool(current.id, name, id, result, isError);
-          if (!roleAgent || isError || config.storedToolName(name) !== "recruiting_candidates") return;
-          const subset = RecruitingCandidateSubsetResultSchema.safeParse(result.details);
-          if (subset.success && endpoint.title === `role-${subset.data.roleId}`) {
-            current.candidateSubsets ??= new Map();
-            current.candidateSubsets.set(id, subset.data);
-          }
+          if (!roleAgent || isError) return;
+          current.results ??= roleResults(endpoint.title);
+          current.results.record(config.storedToolName(name), id, result.details, promptMessageId ?? undefined, args);
         },
       };
     };
@@ -1438,7 +1462,7 @@ async function runClaudeQuery(
           type: "text" as const,
           text: `This conversation's instructions changed after its system prompt was recorded. Current instructions, superseding the recorded system prompt:\n\n${delivered.text}`,
         });
-      await forwardedReturn(i, run!.id);
+      if (run!.input?.id === i.id) await forwardedReturn(i, run!.id);
       submitted.set(i.id, i);
       // The SDK can background in-flight tools on a human steer. A queued request
       // stays a separate turn. Only a targeted stop calls interrupt().
@@ -1704,9 +1728,8 @@ async function runClaudeQuery(
             matcher: "compact",
             hooks: [
               async (e: HookInput) => {
-                const input = run?.lastPrompt ?? run?.input;
-                if (e.hook_event_name !== "SessionStart" || e.source !== "compact" || !input) return {};
-                compactRead ??= factsAfterCompaction(input);
+                if (e.hook_event_name !== "SessionStart" || e.source !== "compact" || !run) return {};
+                compactRead ??= factsAfterCompaction(run);
                 const text = (await compactRead)[part];
                 return text
                   ? { hookSpecificOutput: { hookEventName: "SessionStart" as const, additionalContext: text } }
@@ -1867,7 +1890,7 @@ async function runClaudeQuery(
                     const children = await listSubagents(endpoint.nativeSessionId, {
                       sessionStore,
                     });
-                    if (children.includes(target) && run?.id === intendedRun.id)
+                    if (children.includes(target) && run === intendedRun && !intendedRun.signal.aborted)
                       return {
                         hookSpecificOutput: {
                           hookEventName: "PreToolUse",
@@ -1879,23 +1902,26 @@ async function runClaudeQuery(
                     typeof target === "string" &&
                     typeof raw.message === "string" &&
                     raw.message.trim().length > 0 &&
-                    (await endpoint.prepareSend(target, allSignals));
+                    intendedRun && !intendedRun.signal.aborted &&
+                    (await endpoint.prepareSend(target, intendedRun.signal).catch(error => {
+                      if (!intendedRun.signal.aborted) throw error;
+                      return false;
+                    }));
                   const recorded =
                     online &&
                     roleAgent &&
                     target === "kruit" &&
                     (await originalReceipt(event.tool_use_id));
                   let roleBody = raw.message;
+                  let forwarded: Input[] = [];
                   if (online && !recorded && roleAgent && target === "kruit") {
-                    const subsets = intendedRun?.candidateSubsets;
-                    if (subsets?.size)
-                      roleBody = [
-                        roleBody,
-                        "Candidate subset results from this role and turn, in completion order, with the members and count returned for each criterion.",
-                        JSON.stringify([...subsets.values()]),
-                      ].join("\n\n");
-                    const sourceId = owed?.runId === intendedRun?.id ? owed?.sourceMessageId : undefined;
-                    roleBody = await endpoint.sourceFor(target, roleBody!, sourceId ? { messageId: sourceId } : handoffSource());
+                    forwarded = await pendingForwards(intendedRun);
+                    const sourceId = owed?.runId === intendedRun.id ? owed.sourceMessageId : undefined;
+                    const source = sourceId ? { messageId: sourceId } : handoffSource();
+                    const ids = forwarded.map(input => input.messageId!);
+                    if (!ids.length && source) ids.push(source.messageId);
+                    roleBody = intendedRun.results?.report(raw.message!, ids) ?? raw.message;
+                    roleBody = await endpoint.sourceFor(target, roleBody!, source, ids);
                   }
                   // Reserve the native call before another hook can observe the same ID.
                   const returning =
@@ -1908,7 +1934,7 @@ async function runClaudeQuery(
                     returning &&
                     reservePeerReturn(returning, event.tool_use_id, peerBodyHash(roleBody!));
                   const reason =
-                    !intendedRun || run?.id !== intendedRun.id
+                    !intendedRun || run !== intendedRun || intendedRun.signal.aborted
                       ? "The originating conversation turn is no longer active."
                       : recorded
                         ? "Kruit's delivery receipt is already recorded for this native tool call."
@@ -1924,14 +1950,17 @@ async function runClaudeQuery(
                       ? "Several recruiter messages are active. Use open_recruiting_chat with this address and the recruiterMessageId of the request you intend to forward."
                       : undefined;
                   const ok = online && !reason && !sourceError;
-                  if (ok && reservation && !("reason" in reservation))
+                  if (ok && reservation && !("reason" in reservation)) {
+                    intendedRun.forwardedForReturn ??= new Set();
+                    for (const input of forwarded) intendedRun.forwardedForReturn.add(input.id);
                     await saveReturn(reservation);
+                  }
                   const text = ok && !roleAgent
                     ? await endpoint.sourceFor(target!, raw.message!, original)
                     : roleBody;
                   const delivered =
-                    ok && !roleAgent && original
-                      ? await endpoint.deliverRecruiterMessage(target!, text!, original)
+                    ok && !roleAgent && original && !intendedRun.signal.aborted
+                      ? await endpoint.deliverRecruiterMessage(target!, text!, original, intendedRun.signal)
                       : undefined;
                   if (delivered) {
                     intendedRun?.handoffs?.submitting(target!, event.tool_use_id);
@@ -1945,12 +1974,13 @@ async function runClaudeQuery(
                       },
                     };
                   }
-                  if (ok && target) intendedRun?.handoffs?.submitting(target, event.tool_use_id);
+                  const allowed = ok && !intendedRun.signal.aborted;
+                  if (allowed && target) intendedRun.handoffs?.submitting(target, event.tool_use_id);
                   return {
                     hookSpecificOutput: {
                       hookEventName: "PreToolUse",
-                      permissionDecision: ok ? "allow" : "deny",
-                      ...(ok
+                      permissionDecision: allowed ? "allow" : "deny",
+                      ...(allowed
                         ? {
                             updatedInput: { ...raw, to: target, message: text },
                           }
@@ -2035,6 +2065,11 @@ async function runClaudeQuery(
       for await (const m of settledSpecialistResults(client!)) {
         if (allSignals.aborted) break;
         lastActivity = Date.now();
+        if (run && (m.type === "assistant" || m.type === "stream_event") &&
+            m.session_id === endpoint.nativeSessionId && !m.parent_tool_use_id && m.user_message_uuid) {
+          run.promptIds ??= new Set();
+          for (const uuid of m.user_message_uuids ?? [m.user_message_uuid]) run.promptIds.add(uuid);
+        }
         if (m.type === "stream_event") {
           await streamPreview(m);
           continue;

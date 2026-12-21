@@ -160,7 +160,9 @@ export async function openClaudePeer(scope: PeerScope) {
     target: Pick<Endpoint, "threadId" | "groupId">,
     source: RoleSource,
     body: () => string | Promise<string>,
+    signal?: AbortSignal,
   ) {
+    signal?.throwIfAborted();
     const copied = await prisma.message.findFirst({
       where: {
         threadId: target.threadId,
@@ -179,6 +181,7 @@ export async function openClaudePeer(scope: PeerScope) {
         where: { messageId: copied.id, session: { threadId: targetId, botId } },
         select: { id: true, sessionId: true },
       });
+      signal?.throwIfAborted();
       const submitted = earlier
         ? { sessionId: earlier.sessionId, inputId: earlier.id }
         : await submitConversationInput(
@@ -191,6 +194,7 @@ export async function openClaudePeer(scope: PeerScope) {
         ...actor, botId, sourceThreadId: threadId, roleThreadId: targetId, roleGroupId: groupId,
         sourceMessageId: source.messageId, deliveryId: submitted.inputId,
       }) : undefined;
+      signal?.throwIfAborted();
       return { ...submitted, link };
     });
     // The input is durable. The session reconciler picks up missed wakes.
@@ -288,13 +292,14 @@ export async function openClaudePeer(scope: PeerScope) {
   }
   async function prepareSend(to: string, signal?: AbortSignal) {
     const target = await endpointFor(to);
-    if (!target) return false;
+    if (!target || signal?.aborted) return false;
     if (await online(target)) return true;
     const session = await ensureConversationSession(prisma, {
       ...actor,
       threadId: target.threadId,
       botId,
     });
+    if (signal?.aborted) return false;
     await scope.wake(session.id);
     const deadline = Date.now() + 20000;
     do {
@@ -344,15 +349,16 @@ export async function openClaudePeer(scope: PeerScope) {
     },
     verifiedPeer,
     verifiedOrigin: async (pid: number | undefined) => (await verifiedPeer(pid))?.title,
-    async sourceFor(to: string, message: string, source?: RecruiterSource) {
+    async sourceFor(to: string, message: string, source?: RecruiterSource, forwarded?: string[]) {
       const target = await endpointFor(to);
       if (!target) throw new Error("The selected session is outside this recruiting conversation.");
       if (!home && role && target.address === "kruit") {
-        // Carry the current request only when it is a human original in the sending role.
-        const requests = source ? await prisma.message.findMany({
-          where: { id: source.messageId, threadId, role: "user", botId: null, externalTranscriptFor: null },
+        const ids = forwarded ?? (source ? [source.messageId] : []);
+        const requests = ids.length ? await prisma.message.findMany({
+          where: { id: { in: ids }, threadId, role: "user", botId: null, externalTranscriptFor: null },
           select: { id: true, blocks: true },
         }) : [];
+        requests.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
         const recruiterRequests = requests.map(({ id, blocks }) => ({
           messageId: id,
           text: (Array.isArray(blocks) ? blocks : []).flatMap(block =>
@@ -397,11 +403,11 @@ export async function openClaudePeer(scope: PeerScope) {
      * takes typed text as the answer); while it works, it steers that turn like a typed message.
      * Returns the delivery id, or undefined when there is no copied recruiter message to deliver.
      */
-    async deliverRecruiterMessage(to: string, body: string, source: RecruiterSource) {
+    async deliverRecruiterMessage(to: string, body: string, source: RecruiterSource, signal?: AbortSignal) {
       if (!home) return undefined;
       const target = await endpointFor(to);
       if (!target) return undefined;
-      return deliverCopied(target, source, () => body);
+      return deliverCopied(target, source, () => body, signal);
     },
     /**
      * The recruiter's original request reaches a role Kruit just opened at once, as the request
@@ -413,13 +419,14 @@ export async function openClaudePeer(scope: PeerScope) {
     async deliverOpening(
       opened: { address: string; threadId: string; groupId: string; materialRef?: string },
       source: RecruiterSource,
+      signal?: AbortSignal,
     ) {
       if (!home || !source?.messageId) return undefined;
       return deliverCopied(opened, { ...source, materialRef: opened.materialRef }, () => this.sourceFor(
         opened.address,
         "Kruit opened this role from the recruiter's request below. It is your assignment.",
         source,
-      ));
+      ), signal);
     },
     async recordOpeningReceipt(
       tx: Prisma.TransactionClient,

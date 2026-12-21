@@ -1,3 +1,5 @@
+import { RecruitingCandidateNoteSchema, RecruitingCandidateSubsetResultSchema, type RecruitingCandidateSubsetResult } from "@rakazo/contracts";
+import { z } from "zod";
 import type { RoleSource } from "@rakazo/adapters/modules/recruiting/roles/role-start";
 
 type RequestSource = RoleSource & { words?: string };
@@ -64,4 +66,54 @@ export class RoleHandoffs {
       ...(uncertain.length ? ["A native send was submitted without a verified delivery receipt for these addresses: " + uncertain.map(({ address }) => address).join(", ") + "."] : []),
     ].join(" ");
   }
+}
+
+const savedNote = RecruitingCandidateNoteSchema.extend({ notesPage: z.url().optional() });
+type NoteReceipt = Pick<z.infer<typeof savedNote>, "id" | "roleId" | "candidateKey" | "updatedAt" | "notesPage"> & {
+  sourceMessageId: string;
+  toolCallId: string;
+  operation: "create" | "update";
+};
+
+/** One role run. The tool hook supplies the origin at invocation, never at report time. */
+export function roleResults(address: string) {
+  const subsets = new Map<string, { sourceMessageId?: string; result: RecruitingCandidateSubsetResult }>();
+  const notes = new Map<string, NoteReceipt>();
+  const deleted = new Set<string>();
+  return {
+    record(name: string, toolCallId: string, details: unknown, sourceMessageId?: string, args?: Record<string, unknown>) {
+      if (name === "recruiting_candidates") {
+        const subset = RecruitingCandidateSubsetResultSchema.safeParse(details);
+        if (subset.success && address === `role-${subset.data.roleId}`)
+          subsets.set(toolCallId, { sourceMessageId, result: subset.data });
+        return;
+      }
+      if (name !== "recruiting_notes" || !args) return;
+      const { operation } = args;
+      if (operation === "delete" && typeof args.id === "string") {
+        if (details && typeof details === "object" && "ok" in details && details.ok === true) deleted.add(args.id);
+        return;
+      }
+      if (!sourceMessageId || (operation !== "create" && operation !== "update")) return;
+      const note = savedNote.safeParse(details);
+      if (!note.success) return;
+      const { id, roleId, candidateKey, updatedAt, notesPage } = note.data;
+      if (!roleId || address !== `role-${roleId}` ||
+          (operation === "create" ? args.candidateKey !== candidateKey : args.id !== id)) return;
+      notes.set(toolCallId, { sourceMessageId, toolCallId, operation, id, roleId, candidateKey, updatedAt, notesPage });
+    },
+    report(message: string, forwarded: readonly string[]) {
+      const parts = [message];
+      const members = [...subsets.values()].flatMap(({ sourceMessageId, result }) =>
+        !sourceMessageId || forwarded.includes(sourceMessageId) ? [result] : [],
+      );
+      if (members.length) parts.push(
+        "Candidate subset results from this role and turn, in completion order, with the members and count returned for each criterion.",
+        JSON.stringify(members),
+      );
+      const receipts = [...notes.values()].filter(note => !deleted.has(note.id) && forwarded.includes(note.sourceMessageId));
+      if (receipts.length) parts.push("Note writes at the recorded times, by source message and tool call.", JSON.stringify(receipts));
+      return parts.join("\n\n");
+    },
+  };
 }

@@ -177,6 +177,23 @@ it("wakes the chosen idle role and authenticates the OS process in the same acco
   expect((await stat(lead.runtimeDir)).mode & 0o777).toBe(0o700);
   await lead.closed();
 });
+it("does not submit or wake a role when stopped while waiting for its thread lock", async () => {
+  const f = await fixture();
+  const lead = await f.open("lead-thread");
+  const controller = new AbortController();
+  vi.mocked(submitConversationInput).mockClear();
+  f.prisma.$transaction.mockImplementationOnce(async run => run({
+    $queryRaw: async () => { controller.abort(); return []; },
+    sessionInput: { findFirst: f.earlierInput },
+  }));
+  await expect(lead.deliverRecruiterMessage(
+    "role-pl", "handoff", { messageId: "request" }, controller.signal,
+  )).rejects.toMatchObject({ name: "AbortError" });
+  expect(submitConversationInput).not.toHaveBeenCalled();
+  expect(f.wake).not.toHaveBeenCalled();
+  await lead.closed();
+});
+
 it("gives every recruiter message Kruit forwards to a role as the recruiter's own message, like the opening (round J 12-09)", async () => {
   const f = await fixture();
   const lead = await f.open("lead-thread");
@@ -220,6 +237,21 @@ it("gives every recruiter message Kruit forwards to a role as the recruiter's ow
   expect(await role.deliverRecruiterMessage("kruit", "handoff", source)).toBeUndefined();
 });
 
+it("cites the scoped recruiter originals in consumption order, excluding unverified IDs", async () => {
+  const f = await fixture();
+  const role = await f.open("role-thread");
+  const first = f.message;
+  const second = { ...first, id: "second" };
+  f.prisma.message.findMany.mockResolvedValueOnce([second, first]);
+  const ids = [first.id, second.id, "foreign"];
+  const body = await role.sourceFor("kruit", "Update", { messageId: first.id }, ids);
+  expect(f.prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { id: { in: ids }, threadId: "role-thread", role: "user", botId: null, externalTranscriptFor: null },
+  }));
+  expect(JSON.parse(body.split("\n\n").at(-1)!).recruiterRequests.map((x: { messageId: string }) => x.messageId))
+    .toEqual([first.id, second.id]);
+});
+
 it("relays the actual recruiter's cross-role audit request from the sending role", async () => {
   const f = await fixture();
   const role = await f.open("role-thread");
@@ -229,7 +261,7 @@ it("relays the actual recruiter's cross-role audit request from the sending role
   const body = await role.sourceFor("kruit", "Please check the other roles.", { messageId: source.id });
   expect(body).toContain(JSON.stringify({ messageId: source.id, text: words }));
   expect(f.prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
-    where: { id: source.id, threadId: "role-thread", role: "user", botId: null, externalTranscriptFor: null },
+    where: { id: { in: [source.id] }, threadId: "role-thread", role: "user", botId: null, externalTranscriptFor: null },
   }));
   f.prisma.message.findMany.mockResolvedValueOnce([]);
   expect(await role.sourceFor("kruit", "A role update.", { messageId: "foreign" })).not.toContain(words);

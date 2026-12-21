@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RoleHandoffs } from "./claude-role-handoff.js";
+import { RoleHandoffs, roleResults } from "./claude-role-handoff.js";
 
 describe("native role handoff", () => {
   it("keeps the same opening receipt when a retry adds background to the bound brief", () => {
@@ -51,5 +51,52 @@ describe("native role handoff", () => {
     handoffs.prepare("role-a", { messageId: "revised" });
     handoffs.acknowledge("native-1", "original-receipt");
     expect(handoffs.beforeStop()).toContain("revised");
+  });
+});
+
+describe("role return evidence", () => {
+  const note = {
+    id: "note", roleId: "one", candidateKey: "sourced:a", body: "private", attachments: [],
+    createdBy: "agent", createdAt: "2026-12-20T00:00:00.000Z", updatedAt: "2026-12-20T00:00:00.000Z",
+    notesPage: "https://example.test/notes",
+  };
+
+  it("keeps the exact forwarded source and call without copying private contents", () => {
+    const results = roleResults("role-one");
+    const create = { operation: "create", candidateKey: note.candidateKey };
+    results.record("recruiting_notes", "c", note, "a", create);
+    results.record("recruiting_notes", "c", note, "a", create);
+    results.record("recruiting_notes", "foreign", { ...note, roleId: "two" }, "a", create);
+    results.record("recruiting_notes", "unknown", note, undefined, create);
+    results.record("recruiting_notes", "read", note, "a", { operation: "list" });
+    expect(results.report("ok", ["b"])).toBe("ok");
+    expect(JSON.parse(results.report("ok", ["a", "b"]).split("\n").at(-1)!)).toEqual([{
+      sourceMessageId: "a", toolCallId: "c", operation: "create", roleId: "one",
+      candidateKey: note.candidateKey, id: note.id, updatedAt: note.updatedAt, notesPage: note.notesPage,
+    }]);
+  });
+
+  it("removes only the deleted note even if an earlier update finishes late", () => {
+    const results = roleResults("role-one");
+    const update = { operation: "update", id: note.id };
+    results.record("recruiting_notes", "u", note, "a", update);
+    results.record("recruiting_notes", "v", { ...note, id: "other", notesPage: undefined }, "a", { ...update, id: "other" });
+    results.record("recruiting_notes", "d", { ok: true }, "b", { operation: "delete", id: note.id });
+    results.record("recruiting_notes", "late", note, "a", update);
+    const receipts = JSON.parse(results.report("ok", ["a"]).split("\n").at(-1)!);
+    expect(receipts).toMatchObject([{ operation: "update", id: "other", toolCallId: "v" }]);
+    expect(receipts[0]).not.toHaveProperty("notesPage");
+  });
+
+  it("keeps validated subsets in completion order for this role only", () => {
+    const results = roleResults("role-one");
+    const subset = { operation: "subset", roleId: "one", roleRevisionId: "rev", round: 1, criterion: "sales",
+      populationCount: 0, members: [], otherReviewed: [], count: 0, unresolvedKeys: [], complete: true };
+    results.record("recruiting_candidates", "b", subset);
+    results.record("recruiting_candidates", "a", { ...subset, criterion: "support" });
+    results.record("recruiting_candidates", "forward", subset, "prior");
+    results.record("recruiting_candidates", "other", { ...subset, roleId: "two" });
+    results.record("recruiting_candidates", "bad", { ...subset, count: 1 });
+    expect(JSON.parse(results.report("ok", ["later"]).split("\n").at(-1)!)).toEqual([subset, { ...subset, criterion: "support" }]);
   });
 });

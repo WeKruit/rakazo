@@ -168,7 +168,7 @@ export interface ClaudeToolRun {
   resolveQuestions(input: { messageId: string; cardIds: string[]; superseded: string[] }): Promise<boolean>;
   pauseApproval(effectId: string): Promise<void>;
   started(name: string, id: string, args: Record<string, unknown>): Promise<void>;
-  ended(name: string, id: string, output: ToolResult<unknown>, error: boolean): Promise<void>;
+  ended(name: string, id: string, output: ToolResult<unknown>, error: boolean, args?: Record<string, unknown>): Promise<void>;
 }
 
 /**
@@ -404,7 +404,7 @@ export function createClaudeToolServer(
     });
     if (patch?.content) result.content = patch.content;
     const endedAt = Date.now();
-    await run.ended(name, toolId, result, isError);
+    await run.ended(name, toolId, result, isError, args);
     // Each phase of a tool call that took a second or more, by name, to find where the time goes.
     const phases = {
       ...slowPhases.get(toolId),
@@ -480,7 +480,7 @@ export function createClaudeToolServer(
         invoke: () => prepared.invoke(async (title, request, client, search) => {
           const role = await peer.openRole(title, request, run.showRole, client, search);
           const assignment = { ...request, materialRef: role.materialRef };
-          const delivered = await peer.deliverOpening(role, assignment).catch((error: unknown) => {
+          const delivered = await peer.deliverOpening(role, assignment, run.signal).catch((error: unknown) => {
             getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) });
             return undefined;
           });
@@ -706,7 +706,7 @@ export function createClaudeToolServer(
           // forwards answered 10.6–13.5 s after the message).
           try {
             const body = await peer.sourceFor(to, "Kruit forwarded the recruiter's message below to this role.", forwarded);
-            delivered = await peer.deliverRecruiterMessage(to, body, forwarded);
+            delivered = await peer.deliverRecruiterMessage(to, body, forwarded, item.run.signal);
           } catch (error) {
             getLogger().warn("recruiting.forward.failed", { address: to, error: String(error) });
             return { isError: true, content: [{ type: "text", text: JSON.stringify({
