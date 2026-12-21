@@ -567,7 +567,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       const picked = await Promise.all(cards.map((card) => this.pickedInStack(card.messageId)));
       return cards.filter((_, at) => !picked[at]);
     },
-    /** Presses a card's button, whichever language the page shows it in. */
+    /** Presses the exact label visible on the chosen card. */
     async clickLabel(label, { messageId, editedReply } = {}) {
       // A card on a question stack shows only on its own page: turn the stack to it first.
       const stack = messageId && page.locator(`[data-question-ids~=${JSON.stringify(messageId)}]`);
