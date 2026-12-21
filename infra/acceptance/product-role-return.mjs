@@ -84,7 +84,7 @@ const instructionProbe =
     : undefined;
 const cardMode = ["edit", "withdraw", "stop"].includes(mode);
 const wakeText = "Independent research update " + randomUUID();
-const typedText = "Use the corrected schedule in my latest note.";
+const typedText = "按改过的那个吧";
 let supervisorAnswersRequested = 0;
 let crashPending = false,
   allowRetry = false,
@@ -95,7 +95,7 @@ let replayedReturn = false;
 let steeringTurnStarted = false;
 const lookupReady = Promise.withResolvers();
 const steerOpening = "I’ll check the outgoing interview emails.";
-const steerText = "Check only the new time of 16:30.";
+const steerText = "no just the later one";
 const steerAnswer = "I found no sent email for 16:30.";
 let queuedDecisions = 0;
 const nextQuestion = "Which ten names were confirmed?";
@@ -411,9 +411,9 @@ try {
       addressing: "coordinator",
       text:
         mode === "decision"
-          ? "Check the review and ask me which of the two schedules to use."
+          ? "先帮我过一下，时间我还没定"
           : mode === "steer"
-          ? "Did the interview update go out?"
+          ? "interview was 3 then 4:30. did those go out?"
           : "Open a new Platform Product role, and have its lead confirm this exact request.",
     });
   if (instructionProbe) {

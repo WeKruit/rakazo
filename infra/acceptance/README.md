@@ -24,6 +24,12 @@ timer: polling burned the shared request quota once. Extend the session client w
 
 ## Index
 
+### Terse recruiting conversations
+
+Use `--mechanism terse-recruiter --ui --samples 1` with the simulated customer on an isolated build. The ten non-search plays cover references to list order, two contacts sharing a first name, a job screenshot, a draft revision and a test-only interruption. Each has separate English and mixed-language wording. Four additional plays require authorized search spend and `--paid`. They cover pay corrections, preferences and parallel work.
+
+The harness opens one isolated role and types only the next recruiter's line, including typos. The product chooses every tool and reply. Goals go to the reviewers. Verify the delivered lines against the actual conversation, the saved target after corrections, and every person's shortlist status. Keep the anonymous contact addresses offline. No play grants permission to send. Passing the local transport tests alone does not establish a live-model score.
+
 Create one new role through Kruit and one through New role in shared stage. Pass their conversation group IDs from /app/g/<group-id> to the read-only check:
 `RAKAZO_SESSION_FILE=<private stage session> node infra/acceptance/stage-mail-contacts.mjs --inspect <kruit-role-group-id> <new-role-group-id>`.
 It reads each role’s candidate directory and checks that Noah.Liu@wekruit.com, Adam.ylol@wekruit.com and Admin1@wekruit.com resolve to three separate candidate identities. Run the same command with `--profiles` to compare stored education and work history across the role directory and account Contacts. Mailbox delivery and interview RSVP require separate receipts.

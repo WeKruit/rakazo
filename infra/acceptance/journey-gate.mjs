@@ -141,7 +141,7 @@ export const BLOCKING = new Set([
 const textPresent = (value) => typeof value === "string" && Boolean(value.trim());
 
 /** Bind the recruiter’s turns to the role that already existed when the play began. */
-export function initialRoleProblem(result) {
+export function initialRoleProblem(result, recruiterLines) {
   const role = result?.initialRole;
   if (!role?.roleId || !role.groupId || !role.threadId || !role.requestId || !role.deliveryId)
     return "no verified existing role before the first request";
@@ -155,7 +155,9 @@ export function initialRoleProblem(result) {
   const requests = result.turns?.filter((turn) => turn.move?.action === "say") ?? [];
   if (!chat || requests.length < 2) return "the original role has no observed recruiter requests and follow-up";
   const linked = new Set();
-  for (const turn of requests) {
+  if (recruiterLines && requests.length !== recruiterLines.length)
+    return "the recruiter did not exercise the full exchange";
+  for (const [index, turn] of requests.entries()) {
     const actions = turn.replyTo ?? [];
     if (!actions.length || actions.some((action) => action.groupId !== role.groupId))
       return "a recruiter request was not sent to the existing role";
@@ -165,6 +167,8 @@ export function initialRoleProblem(result) {
         : Number.isInteger(action.seq) && action.seq === m.seq));
       if (!received || !chat.messages.some((m) => m.role === "bot" && m.requestMessageIds?.includes(received.id)))
         return "the existing role has no reply linked to a recruiter request";
+      if (recruiterLines && (received.text !== recruiterLines[index] || turn.move.text !== received.text))
+        return "the recruiter message was rewritten before reaching the role";
       if (linked.has(received.id)) return "two recruiter requests claim the same recruiter message";
       linked.add(received.id);
     }
@@ -319,8 +323,18 @@ export function strictJourneyBar(
   const problem = readingProblem(journey, result, verdict);
   const checks = problem ? [problem] : [];
   if (journey.initialRole) {
-    const scoped = initialRoleProblem(result);
+    const scoped = initialRoleProblem(result, journey.recruiterLines);
     if (scoped) checks.push(scoped);
+    const role = result?.records?.find(record => record.roleId === result.initialRole?.roleId);
+    if (journey.expectedTarget != null && role?.requestProgress?.target !== journey.expectedTarget)
+      checks.push("the saved sourcing target is missing or changed after steering");
+    if (journey.expectedShortlist) {
+      const expected = Object.entries(journey.expectedShortlist);
+      const people = role?.candidates ?? [];
+      if (people.length !== expected.length || expected.some(([name, selected]) =>
+        !people.some(person => person.name === name && person.shortlisted === selected)))
+        checks.push("the role's saved shortlist does not match the recruiter's final selection");
+    }
   }
   if (journey.requireLoopbackMail) {
     const { drafts, letters } = result?.connectionDelivery ?? {};

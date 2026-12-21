@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { JOURNEYS } from "./simulated-journeys.mjs";
+import { recruiterMove } from "./recruiter-input-journeys.mjs";
 import { recruiterCardDetail, transcripts, unfollowAll } from "./real-user-session.mjs";
 import {
   acceptedReadings,
@@ -425,6 +427,23 @@ test("a withheld customer action or absent candidate delivery cannot pass an oth
   assert.equal(read([letter], { ...approval, guard: "receipt blocked" }).pass, false);
 });
 
+test("terse recruiter turns reach the product verbatim, with no future lines or answer key", () => {
+  const plays = JOURNEYS.filter(item => item.mechanisms?.includes("terse-recruiter"));
+  assert.ok(plays.length >= 6);
+  for (const play of plays) {
+    assert.equal(play.goals.length, play.recruiterLines.length);
+    assert.equal(play.sends, false);
+    const moves = play.recruiterLines.map((text, index) => {
+      const move = recruiterMove(play, index);
+      assert.deepEqual(move, { action: "say", text, ...(index === 0 && play.files ? {attach: Object.keys(play.files)[0]} : {}) });
+      return move;
+    });
+    assert.deepEqual(recruiterMove(play, moves.length), {action: "done"});
+    assert.ok(moves.some(move => move.text.length <= 12));
+  }
+  assert.equal(recruiterMove(journey, 0), undefined);
+});
+
 test("the template starts and stays with the pre-existing role, including its actual replies", () => {
   const initialRole = {
     roleId: "role-id", groupId: "role-group", threadId: "thread", requestId: "opening", deliveryId: "receipt",
@@ -442,6 +461,32 @@ test("the template starts and stays with the pre-existing role, including its ac
   };
   const row = { rolesOpened: 0, brokenTools: [], independentReadings: 1, pass: true };
   assert.equal(initialRoleProblem(result), null);
+  const lines = ["这两个吧", "后一个算了"];
+  const terse = { ...journey, initialRole, recruiterLines: lines, expectedShortlist: {"Ana Li": true, "Jo Riley": false} };
+  const played = structuredClone(result);
+  played.turns.forEach((turn, index) => {
+    turn.turn = index + 1;
+    turn.firstReplySeconds = 1;
+    turn.move.text = lines[index];
+    played.chats[0].messages[index * 2].text = lines[index];
+  });
+  const people = [{name: "Ana Li", shortlisted: true}, {name: "Jo Riley", shortlisted: false}];
+  played.records = [{roleId: initialRole.roleId, candidates: people}];
+  const grade = () => strictJourneyBar(terse, good, played);
+  assert.equal(grade().pass, true, grade().checks.join(", "));
+  people[1].shortlisted = true;
+  assert.equal(grade().pass, false);
+  people[1].shortlisted = false;
+  const search = { ...terse, expectedTarget: 30 };
+  played.records[0].requestProgress = { target: 30 };
+  assert.equal(strictJourneyBar(search, good, played).pass, true);
+  played.records[0].requestProgress.target = 20;
+  assert.equal(strictJourneyBar(search, good, played).pass, false);
+  played.chats[0].messages[2].text = "Remove Jo Riley from the shortlist";
+  assert.equal(grade().pass, false);
+  played.chats[0].messages[2].text = lines[1];
+  played.records[0].roleId = "another-role";
+  assert.equal(grade().pass, false);
   assert.equal(releaseCanaryFailure({ ...row, initialRoleCheck: initialRoleProblem(result) }, true), null);
   for (const patch of [
     { initialRole: undefined }, { initialRole: { ...initialRole, deliveryId: null } },

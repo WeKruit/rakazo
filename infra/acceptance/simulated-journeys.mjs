@@ -977,14 +977,14 @@ export const JOURNEYS = [
     title: "English recruiter: the search waits for the first ten to be reviewed",
     area: "search",
     source:
-      "maintainer 2026-12-14 (prod, OpenAI job link, find 100): the search went past the first ten with no feedback and all ten were Uncertain because the role saved no requirements; the first ten must get feedback unless the recruiter skips",
+      "maintainer 2026-12-14 (prod, OpenAI job link, find 100): the search went past the first ten with no feedback and all ten were Uncertain because the role saved no requirements; verify an explicit recruiter request to pause for review",
     paid: true,
     chinese: false,
     maxTurns: 6,
     waitMs: 8 * 60_000,
     persona: `${US_RECRUITER} You paste a public job link and want a long list, but you expect to steer the first people before the search spends more.`,
     facts: () =>
-      "Your first message is the job link https://openai.com/careers/ai-systems-engineer-codex-agents-san-francisco/ and 'find me 30 valid candidates for this role'. Do not ask Kruit to email anyone.",
+      "Your first message is the job link https://openai.com/careers/ai-systems-engineer-codex-agents-san-francisco/ and 'find me 30 for this one. hold after the first 10 til i look'. Do not ask Kruit to email anyone.",
     goals: [
       "Open the role from the link: met when the role says it will show ten first and needs your review of them, and the role's requirements from the job post are saved and shown to you (a role with no saved requirement is a fail).",
       "See the first ten: met when no more than ten are shown and the search does not continue before you answer (more people arriving before your review is a fail).",

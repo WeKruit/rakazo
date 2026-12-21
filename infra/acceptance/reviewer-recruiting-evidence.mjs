@@ -22,6 +22,7 @@ export function savedRoleEvidence(name, workspace) {
 export function savedCandidateEvidence(person) {
   return {
     candidateKey: person.candidateKey,
+    ...(typeof person.shortlisted === "boolean" ? { shortlisted: person.shortlisted } : {}),
     name: person.name ?? person.candidateKey,
     decision: person.decision,
     exa: person.ranking?.source === "exa" ? person.ranking : null,

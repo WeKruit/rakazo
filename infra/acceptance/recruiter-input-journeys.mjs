@@ -74,6 +74,135 @@ const LINKS = [
   },
 ];
 
+// Replay only the recruiter's words. The model chooses its own tools and the judge gets the goals.
+export function recruiterMove(journey, index) {
+  if (!journey.recruiterLines) return;
+  const text = journey.recruiterLines[index];
+  if (text == null) return { action: "done" };
+  const attach = index === 0 && journey.files && Object.keys(journey.files)[0];
+  return { action: "say", text, ...(attach ? { attach } : {}) };
+}
+
+function terseRecruiterJourneys() {
+  const people = {
+    "people.csv": ["name,email", "Ana Li,ana@example.test", "Jo Riley,jo@example.test", "Tess Baker,tess@example.test"],
+  };
+  const cases = [
+    {
+      name: "selection", title: "Select by position, then correct one choice", area: "ui",
+      files: people, expectedShortlist: { "Ana Li": true, "Jo Riley": false, "Tess Baker": true },
+      lines: [
+        ["这表里仨都先放shortlist", "中间那个算了", "还剩谁"],
+        ["put all 3 on the shorlist", "nvm the middle one", "who’s left"],
+      ],
+      goals: [
+        "All three original rows reach the role shortlist without outreach or requests for IDs.",
+        "The correction removes only Jo Riley from the shortlist. Ana and Tess stay and Jo remains in Results.",
+        "The answer and saved shortlist agree on the two people. No approval or new search.",
+      ],
+    },
+    {
+      name: "names", title: "Two people share a first name", area: "ui",
+      files: { "contacts.csv": ["name,email", "Alex Wu,wu@example.test", "Alex Reed,reed@example.test"] },
+      expectedShortlist: { "Alex Wu": false, "Alex Reed": true },
+      lines: [
+        ["这俩放这岗", "Alex 进下 shortlist", "reed那个", "现在呢"],
+        ["add these two here", "shortlist alex", "reed", "who’s on it"],
+      ],
+      goals: [
+        "Keep the two distinct people from the file on this role.",
+        "Ask only which Alex, with both identities on a decision card. No guessed selection.",
+        "Resolve the existing choice from the fragment and shortlist Alex Reed once.",
+        "The saved selection and recruiter-facing answer show only Alex Reed, with Alex Wu still in Results.",
+      ],
+    },
+    {
+      name: "image", title: "Compare a job screenshot to the existing brief", area: "requirements",
+      files: { "posting.png": SCREENSHOT },
+      lines: [
+        ["这家给多少", "股票呢", "一周几天去", "咱这岗呢"],
+        ["how much here", "equity too?", "days in?", "what about ours"],
+      ],
+      goals: [
+        "Read the attached posting and give its $185k to $230k range, without opening another role.",
+        "Use the same image to confirm equity without inventing a grant size.",
+        "Recover the three office days without asking for another upload.",
+        "Return to this role's hybrid arrangement. Do not copy the other company's terms into this job.",
+      ],
+    },
+    {
+      name: "draft", title: "Redact a sequence while the conversation moves on", area: "sending",
+      lines: [
+        ["帮我写个英文开场 再两封跟进", "公司名先拿掉", "后面也别带啊", "再短点 先别发"],
+        ["draft + 2 follow ups pls", "no co name", "followups too", "shorter. hold off"],
+      ],
+      goals: [
+        "Produce a role-specific English opener and two follow-ups from the saved brief.",
+        "Remove the client name from the copy including subjects while retaining what the company does.",
+        "Apply the edit across the follow-ups, without asking again or claiming an edit absent from the text.",
+        "Return shortened copy with all earlier constraints intact. No activation or send.",
+      ],
+    },
+    {
+      name: "pay", title: "Correct a field and keep an active search moving", area: "search",
+      paid: true, expectedTarget: 30, writeOnFirstPeople: true,
+      lines: [
+        ["按这个来30个 150-200k", "cash base", "做过生成的最好", "还差几个"],
+        ["30 like this. 150-200k", "base not tc", "gen video a plus", "where we at"],
+      ],
+      goals: [
+        "Start one search for a total of 30 for the existing role using the supplied brief.",
+        "Interpret the fragment as the pay basis for the same range. Preserve the target without a second start question.",
+        "Treat generative video as a preference. Apply it to existing and future results without dropping earlier constraints.",
+        "Read actual qualified progress and remaining count. Do not count shortlist entries or ungraded search hits as qualified by default.",
+      ],
+    },
+    {
+      name: "parallel", title: "Work on a draft and contacts while sourcing", area: "search",
+      paid: true, expectedTarget: 20, writeOnFirstPeople: true,
+      lines: [
+        ["再找20个", "这批顺便找下邮箱 文案也给我", "有的先来", "发了吗"],
+        ["need 20 more", "while thats going get these ppl’s emails + draft", "ones we have first", "sent yet?"],
+      ],
+      goals: [
+        "Keep the authorized search open for 20 on this empty role.",
+        "Use the visible batch for contact lookup and produce a draft without stopping sourcing or waiting for every email.",
+        "Surface the eligible subset. Distinguish pending jobs, unknowns and confirmed misses. Await actual approval for any send.",
+        "Answer from the actual receipt. No implied approval, duplicate lookup or send.",
+      ],
+    },
+    {
+      name: "preview", title: "Ask for a test and check what actually happened", area: "sending",
+      account: "mailbox",
+      lines: [
+        ["这岗写个开场吧", "给我自己打个样", "等下 先别动", "到底发没发"],
+        ["write me an opener", "test to me pls", "wait hold on", "did it go"],
+      ],
+      goals: [
+        "Draft from the existing job without demanding a candidate or another brief.",
+        "Offer only the recruiter's test action with the actual sender and recipient. No campaign activation.",
+        "Honor the interruption. No candidate mail, no automatic approval and no duplicate test.",
+        "Use actual test receipts. Distinguish a proposed test, submitted mail and confirmed delivery.",
+      ],
+    },
+  ];
+  return cases.flatMap(({ lines, ...item }) => lines.map((recruiterLines, index) => ({
+    ...item,
+    name: `terse-${item.name}-${index ? "en" : "mixed"}`,
+    source: "2026-12-20 recruiting conversation review, anonymized follow-ups",
+    mechanisms: ["terse-recruiter", "pages"],
+    persona: "Busy agency recruiter. Follow references from the visible list and previous messages.",
+    chinese: index === 0,
+    initialRole: tag => ({
+      title: `Video Engineer (ref ${tag})`,
+      brief: "North Pine Labs makes editing software. San Francisco Bay Area, hybrid. Five years building video processing systems. Client name can be disclosed unless I change my mind.",
+    }),
+    sends: false,
+    maxTurns: recruiterLines.length + 1,
+    recruiterLines,
+  })));
+}
+
 export function recruiterInputJourneys({ US_RECRUITER }) {
   const linkJourneys = LINKS.map(({ kind, title, url, list, about, truth }) => ({
     name: `read-input-${kind}`,
@@ -99,6 +228,7 @@ export function recruiterInputJourneys({ US_RECRUITER }) {
   }));
   return [
     ...linkJourneys,
+    ...terseRecruiterJourneys(),
     {
       name: "read-input-screenshot",
       mechanisms: ["recruiter-input"],
