@@ -107,6 +107,37 @@ const offeredToday = [...builtinAgentTools, completionEmailTool]
   .filter((name) => !name.startsWith("recruiting_"));
 
 describe("builtin and coordination catalogs", () => {
+  it("allows one normalized site for the run owner and applies the network only after saving", async () => {
+    const upsert = vi.fn().mockRejectedValueOnce(new Error("write failed")).mockResolvedValue({});
+    const applyNetwork = vi.fn();
+    const env = operation();
+    const ready = { id: "computer", botId: "bot", kind: "docker" as const, providerRef: "computer" };
+    env.computer = { ...env.computer, ready, applyNetwork };
+    const services = builtinServices({ prisma: { actionApprovalRule: { upsert } } }, env);
+    const site = builtinDefinitions(services).find((entry) => entry.name === "allow_computer_site")!;
+    if (site.effect === "send") throw new Error("allow_computer_site is not a send");
+    const call = {
+      scope, invocationId: "inv-1", operationId: "run-1", signal: new AbortController().signal,
+      progress: () => undefined, memo: invocation, services: toolServices,
+    };
+    await expect(site.run({ site: "*" }, call)).rejects.toThrow();
+    expect(upsert).not.toHaveBeenCalled();
+    await expect(site.run({ site: "example.com" }, call)).rejects.toThrow("write failed");
+    expect(applyNetwork).not.toHaveBeenCalled();
+    const key = {
+      spaceId: env.run.spaceId, createdByUserId: env.run.userId,
+      effect: "always_allow", matchKind: "egress", matchValue: "example.com",
+    };
+    for (const value of ["https://EXAMPLE.com/path", "example.com"]) {
+      await site.run({ site: value }, call);
+      expect(upsert).toHaveBeenLastCalledWith({
+        where: { spaceId_createdByUserId_effect_matchKind_matchValue: key }, create: key, update: {},
+      });
+    }
+    expect(applyNetwork).toHaveBeenCalledTimes(2);
+    expect(applyNetwork).toHaveBeenCalledWith(ready);
+  });
+
   it("requires a durable update_bot event even for notifyOnFinish alone", async () => {
     const updated = { id: "bot", name: "Kruit", title: "", description: "", color: "blue", notifyOnFinish: false };
     const create = vi.fn().mockRejectedValueOnce(new Error("event unavailable")).mockResolvedValue({ seq: 4 });

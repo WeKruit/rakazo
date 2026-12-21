@@ -3,7 +3,7 @@ import { ORPCError } from "@orpc/server";
 import { routineJobKey } from "@rakazo/adapter-kit";
 import { EGRESS_ALL_SITES, egressHost } from "@rakazo/adapters";
 import type { ActionApprovalRule } from "@rakazo/contracts";
-import { listApprovalRules, listStandingChoices, removeApprovalRule, removeStandingChoice } from "@rakazo/domain/approvals";
+import { listApprovalRules, listStandingChoices, removeApprovalRule, removeStandingChoice, setApprovalRule } from "@rakazo/domain/approvals";
 import { savePreferencesFile, wakeRoleOnMemoryEdit } from "../memory-revisions.js";
 
 export function approvalsRoutes(host: any) {
@@ -21,25 +21,7 @@ export function approvalsRoutes(host: any) {
             throw new ORPCError("BAD_REQUEST", { message: "Enter a site such as example.com." });
           input = { ...input, matchValue: host };
         }
-        const row = await deps.prisma.actionApprovalRule.upsert({
-          where: {
-            spaceId_createdByUserId_effect_matchKind_matchValue: {
-              spaceId: context.actor.spaceId,
-              createdByUserId: context.actor.userId,
-              effect: input.effect,
-              matchKind: input.matchKind,
-              matchValue: input.matchValue,
-            },
-          },
-          create: {
-            spaceId: context.actor.spaceId,
-            createdByUserId: context.actor.userId,
-            effect: input.effect,
-            matchKind: input.matchKind,
-            matchValue: input.matchValue,
-          },
-          update: {},
-        });
+        const row = await setApprovalRule(deps.prisma, context.actor, input);
         return {
           id: row.id,
           effect: row.effect as ActionApprovalRule["effect"],

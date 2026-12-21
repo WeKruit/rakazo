@@ -39,6 +39,25 @@ export async function listApprovalRules(
   }));
 }
 
+export async function setApprovalRule(
+  prisma: Pick<PrismaClient, "actionApprovalRule">,
+  actor: Scope,
+  input: Pick<ActionApprovalRule, "effect" | "matchKind" | "matchValue">,
+) {
+  const key = {
+    spaceId: actor.spaceId,
+    createdByUserId: actor.userId,
+    effect: input.effect,
+    matchKind: input.matchKind,
+    matchValue: input.matchValue,
+  };
+  return prisma.actionApprovalRule.upsert({
+    where: { spaceId_createdByUserId_effect_matchKind_matchValue: key },
+    create: key,
+    update: {},
+  });
+}
+
 /**
  * Remove one of the recruiter's own rules; true when it existed. `effect` limits which kind may
  * go: an agent removes only "always_allow" rules, so a removal only ever asks more, never lifts a

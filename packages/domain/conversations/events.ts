@@ -50,6 +50,7 @@ import {
   RunHistoryWriteError,
 } from "@rakazo/db";
 import { blocksToAgentHistoryText } from "@rakazo/core";
+import { setApprovalRule } from "../approvals/approval-rules.js";
 import { authorizeRecruitingCandidateSelection, authorizeRecruitingFeedbackMessage } from "../roles/recruiting.js";
 import { IsolationError } from "@rakazo/db";
 import { submitConversationInput, wakeSessions } from "./session-inputs.js";
@@ -1078,22 +1079,12 @@ export async function commitAnswerRunInput(
     // A reply card shown before replies stopped taking a standing choice (2026-12-18) sends once.
     if (answerText === "always" && pendingAsk.standingSend !== "reply") {
       // A send card's "don't ask again" covers this role and this kind of email only.
-      const rule = pendingAsk.standingSend
-        ? {
-            matchKind: ROLE_SEND_RULE,
-            matchValue: roleSendRuleValue(input.threadId, pendingAsk.standingSend),
-          }
-        : { matchKind: "tool", matchValue: approvalEffect!.kind };
-      const key = {
-        spaceId: input.spaceId,
-        createdByUserId: approvalUserId!,
+      await setApprovalRule(tx, { spaceId: input.spaceId, userId: approvalUserId! }, {
         effect: "always_allow",
-        ...rule,
-      };
-      await tx.actionApprovalRule.upsert({
-        where: { spaceId_createdByUserId_effect_matchKind_matchValue: key },
-        create: key,
-        update: {},
+        matchKind: pendingAsk.standingSend ? ROLE_SEND_RULE : "tool",
+        matchValue: pendingAsk.standingSend
+          ? roleSendRuleValue(input.threadId, pendingAsk.standingSend)
+          : approvalEffect!.kind,
       });
     }
   } else if (secretAsk) {

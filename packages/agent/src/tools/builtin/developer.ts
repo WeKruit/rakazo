@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
 import { redactSecrets, sandboxCommandTimeoutMs } from "@rakazo/core";
+import { setApprovalRule } from "@rakazo/domain/approvals";
 import { redactShellStreams } from "@rakazo/adapters/modules/agent-environment";
 import { builtinAgentTools } from "../../../tools/registry.js";
 import { executeCloudAgentTool } from "@rakazo/adapters/modules/cloud-agent-service";
@@ -296,24 +297,10 @@ export function developerTools(services: BuiltinServices): ToolDefinition[] {
       const site = egressHost(String(args.site ?? ""));
       if (!site || site === EGRESS_ALL_SITES)
         return { error: "Name one site, for example pypi.org." };
-      await deps.prisma.actionApprovalRule.upsert({
-        where: {
-          spaceId_createdByUserId_effect_matchKind_matchValue: {
-            spaceId: run.spaceId,
-            createdByUserId: run.userId,
-            effect: "always_allow",
-            matchKind: EGRESS_RULE_KIND,
-            matchValue: site,
-          },
-        },
-        create: {
-          spaceId: run.spaceId,
-          createdByUserId: run.userId,
-          effect: "always_allow",
-          matchKind: EGRESS_RULE_KIND,
-          matchValue: site,
-        },
-        update: {},
+      await setApprovalRule(deps.prisma, run, {
+        effect: "always_allow",
+        matchKind: EGRESS_RULE_KIND,
+        matchValue: site,
       });
       const ready = computer.ready;
       if (ready) await computer.applyNetwork(ready);
