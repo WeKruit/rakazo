@@ -129,7 +129,7 @@ async function fixture(
     },
     storedToolName: (name: string) => name,
     checkTool: async () => undefined,
-    afterTool: async () => undefined,
+    afterTool: vi.fn(),
     requiresApproval: () => false,
     toolContext: async () => ({ sessionId: "rk:role" }),
   } as unknown as NativeRecruitingConfig;
@@ -202,6 +202,7 @@ async function fixture(
     });
   return {
     client,
+    config,
     capabilities: endpoint.capabilities,
     bindSource,
     openRole,
@@ -220,6 +221,49 @@ async function fixture(
     run,
   };
 }
+
+it("keeps an unstarted tool out of progress and accepts the next request after a limit", async () => {
+  const f = await fixture();
+  try {
+    vi.spyOn(f.config, "checkTool").mockResolvedValueOnce({ reason: "The monthly limit was reached." });
+    expect(await f.before("blocked")).toMatchObject({
+      permissionDecision: "deny", permissionDecisionReason: "The monthly limit was reached.",
+    });
+    expect(f.run.started).not.toHaveBeenCalled();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(await f.before("next", { tool_name: "mcp__recruiting__read_file", tool_input: { path: "notes.md" } }))
+      .toMatchObject({ permissionDecision: "allow" });
+    await f.client.callTool({ name: "read_file", arguments: { path: "notes.md" }, _meta: { "claudecode/toolUseId": "next" } });
+    expect(f.run.started).toHaveBeenCalledTimes(1);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    expect(f.run.ended).toHaveBeenCalledTimes(1);
+  } finally { await f.client.close(); }
+});
+
+it.each(["union_input", "request_connection"])("ends a failed %s once and returns a correctable tool error", async name => {
+  const f = await fixture();
+  try {
+    const args = name === "union_input" ? { left: "row" } : {};
+    const invoke = async (id: string) => {
+      expect(await f.before(id, { tool_name: "mcp__recruiting__" + name, tool_input: args }))
+        .toMatchObject({ permissionDecision: "allow" });
+      return f.client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": id } });
+    };
+    f.execute.mockRejectedValueOnce(new Error("Read the saved job. Bearer fixture-value"));
+    const failed = await invoke("first");
+    expect(failed.isError).toBe(true);
+    expect(JSON.stringify(failed.content)).toContain("Read the saved job");
+    expect(JSON.stringify(failed.content)).not.toContain("fixture-value");
+    expect(f.config.afterTool).toHaveBeenCalledWith(expect.objectContaining({ toolCallId: "first", isError: true }));
+    expect(f.run.ended).toHaveBeenCalledWith(name, "first", expect.anything(), true, args);
+    expect(f.run.ended).toHaveBeenCalledTimes(1);
+    expect(f.pauseApproval).not.toHaveBeenCalled();
+    f.execute.mockResolvedValueOnce({ content: [{ type: "text", text: "ready" }], details: { approval: "", card: "" }, terminate: false });
+    expect((await invoke("second")).content).toEqual([{ type: "text", text: "ready" }]);
+    expect(f.execute).toHaveBeenCalledTimes(2);
+    expect(f.run.ended).toHaveBeenCalledTimes(2);
+  } finally { await f.client.close(); }
+});
 
 it("returns the existing OAuth card normally instead of deferring a second SDK tool call", async () => {
   const f = await fixture();

@@ -1,4 +1,6 @@
 import { newRole, priorMaterialDescription } from "../../tools/new_role/index.js";
+import { toToolResult } from "../../tools/_kit/factory.js";
+import { sanitizeConnectorError } from "@rakazo/adapters/modules/connector-safety";
 import type { RoleSource } from "@rakazo/adapters/modules/recruiting/roles/role-start";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -230,6 +232,7 @@ export function createClaudeToolServer(
     opening?: boolean,
     deliveredId?: string,
   ) => void,
+  secrets: string[] = [],
 ) {
   const server = createSdkMcpServer({ name: "recruiting" });
   // Every tool result reads the account's own sending addresses as their sender names: the agent
@@ -390,7 +393,11 @@ export function createClaudeToolServer(
           },
         },
       },
-    )));
+    ))).catch((error: unknown) => {
+      // An admitted tool can fail without invalidating the SDK request or ending the conversation.
+      if (run.signal.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+      return toToolResult({ error: sanitizeConnectorError(error, secrets) });
+    });
     const isError = toolResultError(result) !== undefined;
     const afterAt = Date.now();
     const patch = config.afterTool({
@@ -521,8 +528,6 @@ export function createClaudeToolServer(
     } catch (error) {
       return decision("deny", error instanceof Error ? error.message : "Invalid tool input.");
     }
-    const startedAt = Date.now();
-    await run.started(name, id, args);
     const guardAt = Date.now();
     const guard = await config.checkTool({
       runId: run.id,
@@ -530,8 +535,10 @@ export function createClaudeToolServer(
       toolName: name,
       args: args as Record<string, JsonValue>,
     });
-    slowPhases.set(id, { started: guardAt - startedAt, guard: Date.now() - guardAt });
     if (guard) return decision("deny", guard.reason);
+    const startedAt = Date.now();
+    await run.started(name, id, args);
+    slowPhases.set(id, { guard: startedAt - guardAt, started: Date.now() - startedAt });
     const item: {
       name: string;
       args: Record<string, unknown>;

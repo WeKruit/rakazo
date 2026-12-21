@@ -1302,6 +1302,7 @@ async function runClaudeQuery(
           handoffs.acknowledge(deliveredId, deliveredId);
         }
       },
+      secrets,
     );
     toolEndpoint = await listenClaudeTools(tools.server);
     skillsDir = await mkdtemp(join(peer.cwd, "skills-"));
