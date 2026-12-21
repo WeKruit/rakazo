@@ -1035,9 +1035,10 @@ export async function setRoleSearchTarget(
 ) {
   await lockRequestOwners(tx, scope);
   const key = originalRecruiterMessageId(source.clientNonce) ?? source.id;
-  const latest = await tx.recruitingSearchRequest.findFirst({
+  const [latest, previous] = await tx.recruitingSearchRequest.findMany({
     where: { roleId: scope.roleId },
     orderBy: { sourceSeq: "desc" },
+    take: 2,
   });
   if ("resume" in input) {
     if (!latest) throw new Error("This role has no saved search request.");
@@ -1080,11 +1081,10 @@ export async function setRoleSearchTarget(
               AND observer."threadId"=owner."threadId" AND observer."userId"=owner."userId")`;
     }
   } else if (latest?.sourceMessageId === key) {
-    if (latest.target !== input.asked) {
-      // The target recorded as the role opened (recordOpeningRequest) is Kruit's reading of the
-      // same message; the role's own reading replaces it.
-      // Also after a list was shown: the agent's newer reading of the same words wins (no-blocks
-      // audit 12-20; this used to refuse).
+    // An additional request already includes the people counted when the message
+    // arrived. Replaying its increment must not replace that saved total. The initial
+    // brief has no prior count and an explicit total always sets the full target.
+    if ((input.total || !previous) && latest.target !== input.asked) {
       await tx.recruitingSearchRequest.update({
         where: { roleId_sourceMessageId: { roleId: scope.roleId, sourceMessageId: key } },
         data: { target: input.asked },

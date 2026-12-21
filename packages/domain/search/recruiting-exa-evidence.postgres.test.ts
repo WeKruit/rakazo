@@ -50,7 +50,14 @@ import { startWorkEstimate } from "../../adapters/src/work-estimate.js";
 import { parseCsv } from "../../core/src/csv.js";
 import type { Prisma, PrismaClient } from "../../db/src/client.js";
 import { createDb, Prisma as PrismaSql } from "../../db/src/client.js";
-import * as recruiting from "../../db/src/index.js";
+import {
+  conversationWork,
+  createThreadMessage,
+  createThreadMessageInTransaction,
+  nativeRecruiterDeliveryKey,
+  roleSourceNonce,
+} from "@rakazo/db";
+import * as recruiting from "../index.js";
 import { roleRequestProgress } from "./recruiting-request-progress.js";
 import { readRoleActivity } from "../mail/role-activity.js";
 import { accountSpend } from "../billing/usage.js";
@@ -125,7 +132,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const thread = await prisma.thread.create({
       data: { spaceId, userId: owner.actor.userId, groupId: group.id },
     });
-    const message = await recruiting.createThreadMessage(prisma, {
+    const message = await createThreadMessage(prisma, {
       threadId: thread.id,
       role: "user",
       blocks: [{ kind: "text", text }],
@@ -366,7 +373,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
   it("carries an explicit chat correction through its saved role brief into the next provider POST", async () => {
     const f = await roleRunFixture();
     const next = "For this role require production Kubernetes. Prefer observability experience.";
-    const chat = await recruiting.createThreadMessage(prisma, {
+    const chat = await createThreadMessage(prisma, {
       threadId: f.thread.id, role: "user", blocks: [{ kind: "text", text: next }],
     });
     await prisma.run.update({ where: {id: f.run.id}, data: {sourceMessageId: chat.id} });
@@ -587,7 +594,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       expect(
         await prisma.message.count({ where: { threadId: other.thread.id, role: "user" } }),
       ).toBe(1);
-      const message = await recruiting.createThreadMessage(prisma, {
+      const message = await createThreadMessage(prisma, {
         threadId: original.thread.id,
         role: "user",
         blocks: [
@@ -689,7 +696,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       let roleInput: Pick<typeof f.message, "id" | "clientNonce" | "seq" | "createdAt"> = f.message;
       if (failure === "fulfilled in Results") {
         const main = await prisma.thread.create({ data: { spaceId, userId, botId } });
-        const brief = await recruiting.createThreadMessage(prisma, {
+        const brief = await createThreadMessage(prisma, {
           threadId: main.id,
           role: "user",
           blocks: [
@@ -699,7 +706,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             },
           ],
         });
-        f.message = await recruiting.createThreadMessage(prisma, {
+        f.message = await createThreadMessage(prisma, {
           threadId: main.id,
           role: "user",
           blocks: [{ kind: "text", text: "Open that role." }],
@@ -712,15 +719,15 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             botId,
             askedMessageId: f.message.id,
             originalRequestId: brief.id,
-            deliveryKey: recruiting.nativeRecruiterDeliveryKey(f.message.id),
+            deliveryKey: nativeRecruiterDeliveryKey(f.message.id),
           },
         );
         roleInput = await prisma.message.findUniqueOrThrow({
           where: {
             threadId_clientNonce: {
               threadId: f.thread.id,
-              clientNonce: recruiting.roleSourceNonce(
-                recruiting.nativeRecruiterDeliveryKey(f.message.id),
+              clientNonce: roleSourceNonce(
+                nativeRecruiterDeliveryKey(f.message.id),
               ),
             },
           },
@@ -823,23 +830,30 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             "recruiting-request:" + scope.roleId + ":" + f.message.id + ":round:2",
         );
       const expectCompletedDelivery = async () => {
-        expect(await roleRequestProgress(prisma, scope)).toMatchObject({
-          requestId: f.message.id,
-          verifiedAwaitingPresentation: 0,
-          counted: 1,
-          remaining: 0,
+        // The saved person counts immediately in Results. P22 leaves chat publication
+        // to a requested list. Replayed provider checks produce a single completion.
+        const progress = await roleRequestProgress(prisma, scope);
+        expect(progress).toMatchObject({
+          requestId: f.message.id, verifiedAwaitingPresentation: 1, counted: 0, remaining: 0,
         });
-        await expect(recruiting.roleDiscoveryGate(prisma, scope)).resolves.toMatchObject({ remaining: 0 });
+        expect(verifiedRequestCount(progress)).toBe(1);
+        expect(await recruiting.roleRequestState(prisma, actor, scope.roleId)).toMatchObject({
+          requestId: f.message.id, counted: 1, remaining: 0,
+          qualifyingNotShownInChat: [{ candidateKey, name: "Protocol Person", shownInList: null }],
+        });
         expect(await nextRound()).toHaveLength(0);
-        const posted = await prisma.message.findMany({
+        expect(await prisma.message.count({
           where: { threadId: f.thread.id, clientNonce: { startsWith: "recruiting-round-list:" } },
+        })).toBe(0);
+        const notices = await wakes();
+        expect(notices).toHaveLength(1);
+        expect(notices[0]!.payload).toMatchObject({
+          recruitingRequestId: f.message.id,
+          recruitingTerminalKey: expect.stringContaining(providerId),
+          recruitingSearchCompletion: { added: 2, alreadySaved: 0, roleShortlisted: 0 },
         });
-        expect(posted).toHaveLength(1);
-        const blocks = JSON.stringify(posted[0]!.blocks);
-        expect(blocks).toContain("recruitingRoundList");
-        expect(blocks).toContain("Protocol Person");
-        expect(blocks).not.toContain("Unchecked Protocol Person");
-        expect(blocks).not.toContain(providerId);
+        expect(JSON.stringify(notices[0]!.payload)).toContain(candidateKey);
+        expect((notices[0]!.payload as { text: string }).text).not.toContain(providerId);
       };
       const start = Date.now();
       try {
@@ -941,7 +955,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           failure === "superseded during progress read" ||
           failure === "superseded during failed GET"
         ) {
-          const replacement = await recruiting.createThreadMessage(prisma, {
+          const replacement = await createThreadMessage(prisma, {
             role: "user",
             threadId: f.thread.id,
             blocks: [{ kind: "text", text: "Begin a separate request on the updated brief." }],
@@ -1085,29 +1099,9 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             await check(start);
             await check(start + 1000);
             await Promise.all([check(start + 180_000), check(start + 180_000)]);
-            expect(await roleRequestProgress(prisma, scope)).toMatchObject({
-              requestId: f.message.id,
-              counted: 1,
-              remaining: 0,
-              verifiedAwaitingPresentation: 0,
-            });
-            await expect(recruiting.roleDiscoveryGate(prisma, scope)).resolves.toMatchObject({ remaining: 0 });
-            const lists = await prisma.message.findMany({
-              where: { threadId: f.thread.id, clientNonce: { startsWith: "recruiting-round-list:" } },
-            });
-            expect(lists).toHaveLength(1);
-            const posted = lists[0]!;
-            expect(JSON.stringify(posted.blocks)).toContain("recruitingRoundList");
-            expect(JSON.stringify(posted.blocks)).toContain("Protocol Person");
-            expect(JSON.stringify(posted.blocks)).not.toContain("Unchecked Protocol Person");
-            const effect = await prisma.externalEffect.findUniqueOrThrow({
-              where: { id: posted.clientNonce!.slice("recruiting-round-list:".length) },
-            });
-            expect(effect).toMatchObject({
-              status: "completed",
-              request: { requestId: f.message.id, candidateKeys: [candidateKey] },
-              result: { shownToRecruiter: { messageId: posted.id } },
-            });
+            await expectCompletedDelivery();
+            // Completed sourcing is visible at the monthly cap, but a fresh paid search is not allowed.
+            await expect(recruiting.roleDiscoveryGate(prisma, scope)).rejects.toThrow("account spending limit");
             const roleId = scope.roleId;
             expect(await prisma.recruitingCandidate.count({ where: { roleId } })).toBe(2);
             expect(
@@ -1115,7 +1109,6 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
                 where: { roleId, creditedRequestId: f.message.id, candidateKey },
               }),
             ).toBe(1);
-            expect(await wakes()).toHaveLength(0);
             expect(await prisma.message.count({ where: { threadId: f.thread.id, role: "user" } })).toBe(1);
 
             const spend = await accountSpend(prisma, userId);
@@ -1204,11 +1197,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         }
         await check(start);
         if (failure === "fulfilled in Results" || failure === "credit ownership") {
-          // A full list is posted directly. Repeated delivery checks must not wake the agent.
+          // A single terminal receipt informs the role about the saved Results.
           await check(start + 1000);
           await Promise.all([check(start + 180_000), check(start + 180_000)]);
-          expect(await wakes()).toHaveLength(0);
           await expectCompletedDelivery();
+          await expect(recruiting.roleDiscoveryGate(prisma, scope)).resolves.toMatchObject({ remaining: 0 });
         }
         if (failure === "fulfilled in Results") {
           const progress = await roleRequestProgress(prisma, scope);
@@ -1241,10 +1234,10 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             listed.items.find((item) => item.candidateKey === candidateKey)?.latestSource?.report
               ?.fields,
           ).toContainEqual(field);
-          // The earlier round, plus the system's post of the people found once the target was met.
+          // Only the existing calibration round is in chat.
           expect(
             await prisma.recruitingCalibrationRound.count({ where: { roleId: scope.roleId } }),
-          ).toBe(2);
+          ).toBe(1);
           expect(methods.filter((m) => m === "POST")).toHaveLength(1);
           return;
         }
@@ -1253,7 +1246,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             where: { id: f.run.id },
             data: { status: "completed", completedAt: new Date(start) },
           });
-          const next = await recruiting.createThreadMessage(prisma, {
+          const next = await createThreadMessage(prisma, {
             role: "user",
             threadId: f.thread.id,
             blocks: [{ kind: "text", text: "Find one more new person." }],
@@ -1264,24 +1257,24 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           expect(await roleRequestProgress(prisma, scope)).toMatchObject({
             requestId: f.message.id,
             remaining: 0,
-            verifiedAwaitingPresentation: 0,
+            counted: 0,
+            verifiedAwaitingPresentation: 1,
           });
-          await Promise.all(
+          // One previously found person plus one more. Concurrent delivery of the
+          // same recruiter message must preserve the cumulative target on every read.
+          const attempts = await Promise.all(
             [0, 1].map(() =>
               prisma.$transaction((tx) =>
                 recruiting.setRoleSearchTarget(tx, scope, next, { asked: 1 }),
               ),
             ),
           );
+          expect(attempts.map(({ target }) => target)).toEqual([2, 2]);
           expect(await roleRequestProgress(prisma, scope)).toMatchObject({
-            requestId: next.id,
-            counted: 0,
-            remaining: 1,
+            requestId: next.id, target: 2, counted: 0, verifiedAwaitingPresentation: 1, remaining: 1,
           });
           expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({
-            requestId: next.id,
-            remaining: 1,
-            maxPeople: 1,
+            requestId: next.id, remaining: 1, maxPeople: 1,
           });
           const publishing = await prisma.run.create({
             data: {
@@ -1310,28 +1303,35 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
               idempotencyKey: `duplicate-round:${publishing.id}`,
             },
           });
-          const publish = vi.fn(async () => {
-            throw Error("Already credited person reached the publisher");
+          // The requested list may show someone found on an earlier request. It must
+          // never count them twice or fill the new request, even on replay.
+          const publish = vi.fn(async (tx: Prisma.TransactionClient) => {
+            const message = await createThreadMessageInTransaction(tx, {
+              threadId: f.thread.id, runId: publishing.id, botId, role: "bot",
+              clientNonce: `recruiting-round-list:${effect.id}`,
+              blocks: [{ kind: "text", text: candidateKey, recruitingRoundList: { roundId: effect.id } }],
+            });
+            return { shownToRecruiter: { messageId: message.id, threadId: f.thread.id, roleId: scope.roleId, listed: 1 } };
           });
-          await expect(
-            recruiting.saveRecruitingCalibrationRound(
-              prisma,
-              actor,
-              {
-                runId: publishing.id,
-                effectId: effect.id,
-                effectRequest: raw,
-              },
-              raw,
-              async () => undefined,
-              publish,
-            ),
-          ).rejects.toThrow("already credited");
-          expect(publish).not.toHaveBeenCalled();
+          const show = () => recruiting.saveRecruitingCalibrationRound(
+            prisma, actor,
+            { runId: publishing.id, effectId: effect.id, effectRequest: raw },
+            raw, async () => undefined, publish,
+          );
+          const shown = await show();
+          expect(shown).toMatchObject({ status: "saved", shownToRecruiter: { listed: 1 } });
+          expect(await show()).toEqual(shown);
+          expect(publish).toHaveBeenCalledOnce();
+          expect(await prisma.recruitingCandidate.findFirstOrThrow({
+            where: { roleId: scope.roleId, candidateKey },
+          })).toMatchObject({ creditedRequestId: next.id });
+          expect(await recruiting.roleRequestState(prisma, actor, scope.roleId)).toMatchObject({
+            requestId: next.id, target: 2, counted: 1, remaining: 1,
+          });
           // Prod walk 12-13: "get me to 25" after the first people were found started a request
           // that counted only people found after it. A total target counts everyone already
           // counted, so the request and Results report one number.
-          const total = await recruiting.createThreadMessage(prisma, {
+          const total = await createThreadMessage(prisma, {
             role: "user",
             threadId: f.thread.id,
             blocks: [{ kind: "text", text: "Get this role to three people in total." }],
@@ -1344,6 +1344,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             counted: 1,
             remaining: 2,
           });
+          // A corrected absolute reading of that same message still replaces the target.
+          const corrected = await prisma.$transaction((tx) =>
+            recruiting.setRoleSearchTarget(tx, scope, total, { asked: 4, total: true }),
+          );
+          expect(corrected).toMatchObject({ requestId: total.id, target: 4, counted: 1, remaining: 3 });
           expect(methods.filter((m) => m === "POST")).toHaveLength(1);
           return;
         }
@@ -1448,7 +1453,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           }
           if (failure === "after collection" || failure === "unpublished") {
             if (failure === "unpublished")
-              await recruiting.createThreadMessage(prisma, {
+              await createThreadMessage(prisma, {
                 threadId: f.thread.id,
                 role: "bot",
                 botId,
@@ -1966,7 +1971,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     }
     const scope = paidScope(f),
       decision = "Use USD 5.50 total for this same search and keep going.";
-    const msg = await recruiting.createThreadMessage(prisma, {
+    const msg = await createThreadMessage(prisma, {
       threadId: f.thread.id,
       role: "user",
       blocks: [{ kind: "text", text: decision }],
@@ -2123,7 +2128,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     let runId = f.run.id;
     const turn = async (text: string) => {
       await prisma.run.update({ where: { id: runId }, data: { status: "completed" } });
-      const message = await recruiting.createThreadMessage(prisma, {
+      const message = await createThreadMessage(prisma, {
         threadId: f.thread.id,
         role: "user",
         blocks: [{ kind: "text", text }],
@@ -2229,7 +2234,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     expect(await invoke(ask)).toMatchObject({ messageId: proposal.messageId });
     expect(await prisma.message.count({ where: { threadId: f.thread.id, role: "bot" } })).toBe(1);
     expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBe(12);
-    await recruiting.createThreadMessage(prisma, {
+    await createThreadMessage(prisma, {
       threadId: f.thread.id,
       role: "bot",
       botId,
@@ -2280,7 +2285,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     });
     try {
       const thread = await prisma.thread.create({ data: { userId, spaceId, botId: main.id } });
-      const instruction = await recruiting.createThreadMessage(prisma, {
+      const instruction = await createThreadMessage(prisma, {
         threadId: thread.id,
         role: "user",
         blocks: [{ kind: "text", text: "What would it cost to finish that search?" }],
@@ -2341,7 +2346,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       ]);
       expect(events.notify).toHaveBeenCalledWith(thread.id, expect.any(Number));
       expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBeNull();
-      const human = await recruiting.createThreadMessage(prisma, {
+      const human = await createThreadMessage(prisma, {
         threadId: thread.id,
         role: "user",
         blocks: [{ kind: "text", text: "Yes, continue." }],
@@ -2352,14 +2357,14 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         {
           threadId: f.thread.id,
           botId,
-          deliveryKey: recruiting.nativeRecruiterDeliveryKey(human.id),
+          deliveryKey: nativeRecruiterDeliveryKey(human.id),
           askedMessageId: human.id,
         },
       );
       const copy = await prisma.message.findFirstOrThrow({
         where: {
           threadId: f.thread.id,
-          clientNonce: recruiting.roleSourceNonce(recruiting.nativeRecruiterDeliveryKey(human.id)),
+          clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(human.id)),
         },
       });
       await prisma.run.update({ where: { id: f.run.id }, data: { status: "completed" } });
@@ -2411,7 +2416,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       const main = await roleRunFixture("Find 50 payment engineers. " + quote);
       const panel = { spaceId, threadId: main.thread.id, runId: main.run.id };
       await prisma.run.update({ where: { id: main.run.id }, data: { status: "waiting_input" } });
-      const card = await recruiting.createThreadMessage(prisma, {
+      const card = await createThreadMessage(prisma, {
         threadId: main.thread.id,
         botId,
         runId: main.run.id,
@@ -2461,7 +2466,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           {
             threadId,
             botId,
-            deliveryKey: recruiting.nativeRecruiterDeliveryKey(decision.id),
+            deliveryKey: nativeRecruiterDeliveryKey(decision.id),
             askedMessageId: decision.id,
             originalRequestId: origin.message.id,
             confirmedOriginalTerms,
@@ -2554,7 +2559,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       expect(await requests(uncapped.role.role.id)).toBe(0);
       // A message typed during the turn holds the search back until the agent has taken it in;
       // the SDK's queued_command attachment records that it has (prod 12-15 "cash base").
-      const typedMidTurn = await recruiting.createThreadMessage(prisma, {
+      const typedMidTurn = await createThreadMessage(prisma, {
         threadId: uncapped.thread.id,
         role: "user",
         blocks: [{ kind: "text", text: "cash base" }],
@@ -2601,7 +2606,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           status: "running",
         },
       });
-      const typedIntoBackground = await recruiting.createThreadMessage(prisma, {
+      const typedIntoBackground = await createThreadMessage(prisma, {
         threadId: uncapped.thread.id,
         role: "user",
         blocks: [{ kind: "text", text: "Find people who would accept 150-300k." }],
@@ -2637,14 +2642,14 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         searchBudget: { approvedTotalUsd: null },
       });
       const freeText = await roleRunFixture("Find 50 engineers. " + quote);
-      await recruiting.createThreadMessage(prisma, {
+      await createThreadMessage(prisma, {
         threadId: freeText.thread.id,
         botId,
         runId: freeText.run.id,
         role: "bot",
         blocks: [{ kind: "text", text: "Open a new role for this request?" }],
       });
-      const plain = await recruiting.createThreadMessage(prisma, {
+      const plain = await createThreadMessage(prisma, {
         threadId: freeText.thread.id,
         role: "user",
         blocks: [{ kind: "text", text: "Yes, open the role as discussed." }],
@@ -2656,7 +2661,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         searchBudget: { approvedTotalUsd: 0.025 },
       });
       const changed = await roleRunFixture("Find 50 engineers. " + quote);
-      const correction = await recruiting.createThreadMessage(prisma, {
+      const correction = await createThreadMessage(prisma, {
         threadId: changed.thread.id,
         role: "user",
         blocks: [{ kind: "text", text: "Open it, but the budget is now USD 0." }],
@@ -2679,7 +2684,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       const other = await open("Other role");
       await expect(save(other.runId, input)).rejects.toThrow(/already been applied/);
       expect(await requests(other.roleId)).toBe(0);
-      await recruiting.createThreadMessage(prisma, {
+      await createThreadMessage(prisma, {
         threadId: main.thread.id,
         role: "user",
         blocks: [{ kind: "text", text: "Stop the search." }],
@@ -2947,7 +2952,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const keys = Array.from({ length: 10 }, (_, i) => `linkedin:/in/recalibrate-${suffix}-${i}`);
     const full = await publish(2, keys);
     const quote = "The calibration profile is off. Please redo the entire sample.";
-    const human = await recruiting.createThreadMessage(prisma, {
+    const human = await createThreadMessage(prisma, {
       threadId: f.thread.id,
       role: "user",
       blocks: [{ kind: "text", text: quote }],
@@ -3049,12 +3054,14 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         where: { roleId, verdict: { not: PrismaSql.DbNull } },
       }),
     ).toBe(1);
-    await expect(
-      recruiting.approveRecruitingCalibrationRound(prisma, actor, {
-        threadId: f.thread.id,
-        round: 2,
-      }),
-    ).rejects.toThrow(/rejected/);
+    // A later explicit approval supersedes rejection, including on replay.
+    const approve = () => recruiting.approveRecruitingCalibrationRound(prisma, actor, {
+      threadId: f.thread.id, round: 2,
+    });
+    const approval = await approve();
+    expect(approval).toMatchObject({ round: 2, approvedAt: expect.any(String) });
+    expect(await approve()).toEqual(approval);
+    expect(await state()).toMatchObject({ calibrated: true, replacementCalibration: false });
   });
 
   it("replays a historical person-row citation only for the bound candidate, role, revision and native run", async () => {
@@ -3323,7 +3330,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           data: { status: "completed", completedAt: new Date() },
         });
       }
-      const list = (f: typeof selected) => recruiting.conversationWork(prisma, f.thread.id);
+      const list = (f: typeof selected) => conversationWork(prisma, f.thread.id);
       expect(await list(selected)).toMatchObject({
         roleSearchActive: true,
         recruitingRoleId: selected.role.role.id,
@@ -3380,7 +3387,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       expect(savedRequest.activeSearchKey).toBe(confirmed ? null : "stop-create-" + matches.roleId);
       expect(savedRequest.stoppedAt).toBeInstanceOf(Date);
       if (confirmed) {
-        const source = await recruiting.createThreadMessage(prisma, {
+        const source = await createThreadMessage(prisma, {
           threadId: selected.thread.id,
           role: "user",
           blocks: [{ kind: "text", text: "只要做过支付系统的，继续找10个" }],
@@ -3447,7 +3454,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     await save(personal, personal, "linkedin:/in/round-feedback-person");
     await save(words, "Search payments infrastructure");
     await save(words, "Search payments infrastructure");
-    await expect(save("An invented recruiter quote", "Not from this person")).rejects.toThrow(/actual next-round/);
+    // A non-verbatim reading can be recorded. Only a quote in the original human
+    // message enters queued search directions and the provider request.
+    const invented = "An invented recruiter quote";
+    await save(invented, "Not from this person");
+    expect((await recruiting.pendingRoundDirections(prisma, scope)).map((item) => item.quote)).toEqual([words]);
     const wake = await prisma.$transaction(tx=>recruiting.continueRoleDiscovery(tx, scope, "feedback-integration",f.message.id,true));
     expect(wake).toBeTruthy();
     expect(await prisma.sessionInput.findFirst({where:{sessionId:wake!,payload:{path:["text"],string_contains:words}}})).toBeTruthy();
@@ -3476,9 +3487,10 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     expect(first.binding.roundDirections?.map(x=>x.quote)).toEqual([words]);
     expect(first.wire.query).toContain(words);
     expect(first.wire.query).not.toContain(personal);
+    expect(first.wire.query).not.toContain(invented);
     const { settleRecruitingSearchReceipt } = await import("../../adapters/src/recruiting/search/terminal-collection.js");
     await prisma.$transaction(tx=>settleRecruitingSearchReceipt(tx,scope,first.binding,"failed-observation",false));
-    const correction=await recruiting.createThreadMessage(prisma,{threadId:f.thread.id,role:"user",blocks:[{kind:"text",text:updated}]});
+    const correction=await createThreadMessage(prisma,{threadId:f.thread.id,role:"user",blocks:[{kind:"text",text:updated}]});
     await prisma.run.update({where:{id:f.run.id},data:{sourceMessageId:correction.id}});
     await save(updated,"Prioritize settlement");
     const retried=await submit();
@@ -3573,7 +3585,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     };
     await storeReceipt(creation.id, created);
     const resume = async () => {
-      const source = await recruiting.createThreadMessage(prisma, {
+      const source = await createThreadMessage(prisma, {
         threadId: f.thread.id,
         role: "user",
         blocks: [{ kind: "text", text: "Resume this search" }],
@@ -3758,7 +3770,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         });
         expect(sourceExclusionEffectId).toBeTruthy();
         // An in-flight run keeps the exact roster it sent, even after the recruiter clears it.
-        const clear = await recruiting.createThreadMessage(prisma, {
+        const clear = await createThreadMessage(prisma, {
           threadId: f.thread.id,
           role: "user",
           blocks: [{ kind: "text", text: "Use no historical exclusions for future searches." }],
