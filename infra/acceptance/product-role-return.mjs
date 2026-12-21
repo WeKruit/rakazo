@@ -243,7 +243,7 @@ const server = createServer(async (req, res) => {
     mode === "adjacent" &&
     !isRole &&
     !returned &&
-    calls.some((c) => c.name === "SendMessage")
+    (newRole?.assignmentDispatched || calls.some((c) => c.name === "SendMessage"))
   ) {
     await until("role returned during the active supervisor turn", () => roleReturnSent);
     block = call("toolu_fold_return", "ListAgents", {});
@@ -300,7 +300,8 @@ const workerEnv = {
   AGENT_RUNTIME: "claude",
   WAKEUP_DRIVER: "graphile",
   CLOUD_AGENT_PROVIDER: "emulator",
-  GRAPHILE_WORKER_CONCURRENCY: "3",
+  // M6 keeps four role sessions and two Kruit sessions warm while the Pi session and routine jobs run.
+  GRAPHILE_WORKER_CONCURRENCY: mode === "personal-skills" ? "8" : "3",
   LOG_LEVEL: "info",
   ANTHROPIC_BASE_URL: "http://127.0.0.1:" + server.address().port,
   ANTHROPIC_API_KEY: "test-model-only",
@@ -426,6 +427,16 @@ try {
       app,
       origin,
       browser: Boolean(browserEdge),
+      async restartWorker(sessionId) {
+        const exited = once(worker, "exit");
+        worker.kill("SIGTERM");
+        await exited;
+        await until("stopped worker released the role lease", async () =>
+          !(await app.prisma.conversationSession.findUniqueOrThrow({ where: { id: sessionId } }))
+            .leaseOwner,
+        );
+        await startWorker();
+      },
     });
   } else if (mode === "queued-stop") {
     await until("the original model request is in flight", () => steeringTurnStarted);

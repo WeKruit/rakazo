@@ -8,9 +8,17 @@ import {
 import { observedSkillRead } from "./observed-skill-read.mjs";
 
 const names = ["kruit", "main", "sourcer", "outreach", "scheduling"];
-const slots = [[], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [1, 3, 4], [5, 6, 7, 8, 9], [5, 9, 10]];
+const slots = [
+  [6, 11, 13],
+  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  [1, 3, 4],
+  [5, 6, 7, 8, 9, 12],
+  [5, 9, 10],
+];
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const call = (name, input) => ({ type: "tool_use", id: `toolu_${randomUUID()}`, name, input });
+const readSkill = ({ name }) =>
+  call("Skill", { skill: "kruit-recruiting:" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-") });
 const answer = { type: "text", text: "Instruction delivery checked." };
 
 /** The worker builds the prompt, executes tools, restores SQL transcripts and hosts native subagents.
@@ -32,8 +40,8 @@ export async function createRecruitingInstructionProbe() {
         .join("\n"),
   );
   const titles = [...document.matchAll(/^### \d+\. (.+?) · /gm)].map(([, title]) => title);
-  assert.equal(sections.length, 16);
-  assert.equal(titles.length, 10);
+  assert.equal(sections.length, 19);
+  assert.equal(titles.length, 13);
   const skills = titles.map((name, index) => {
     const [description, ...body] = sections[6 + index].split("\n\n");
     return { slot: index + 1, name, description, body: body.join("\n\n") };
@@ -43,7 +51,7 @@ export async function createRecruitingInstructionProbe() {
   const observed = new Set();
   let opened = false;
   let resumed = false;
-  let mainCalls = 0;
+  let specialists = 0;
   const inbound = "Incoming candidate correspondence " + randomUUID();
   let inboundSkill = false;
   let failure;
@@ -70,15 +78,6 @@ export async function createRecruitingInstructionProbe() {
       .filter((block) => block.type === "text")
       .map((block) => block.text)
       .join("\n");
-    const results = blocks
-      .filter((block) => block.type === "tool_result")
-      .map((block) =>
-        typeof block.content === "string"
-          ? block.content
-          : block.content.map((part) => part.text).join("\n"),
-      )
-      .join("\n")
-      .replaceAll("\\n", "\n");
     try {
       if (who === "kruit" && text.includes(namedRequest)) {
         assert.ok(
@@ -109,55 +108,48 @@ export async function createRecruitingInstructionProbe() {
       assert.ok(!system.includes("Earlier managed role instructions from the fixture."));
       if (index >= 2) assert.ok(!request.tools.some((tool) => tool.name === "Skill"));
       for (const skill of skills) {
-        if (results.includes(skill.body) || text.includes(skill.body))
-          received.get(who).add(skill.slot);
+        const read = index >= 2
+          ? observedSkillRead(request.messages, skill.name, skill.body)
+          : text.includes(skill.body);
+        if (read) received.get(who).add(skill.slot);
       }
       if (who === "main" && text.includes(inbound)) {
         const skill = skills[8];
         inboundSkill = observedSkillRead(request.messages, skill.name, skill.body, inbound);
-        if (!inboundSkill)
-          return call("Skill", {
-            skill: "kruit-recruiting:" + skill.name.toLowerCase().replaceAll(" ", "-"),
-          });
+        if (!inboundSkill) return readSkill(skill);
       }
       observed.add(resumed ? `${who}-resumed` : who);
     } catch (error) {
       failure ??= error;
     }
+    const next = calls.get(who) ?? 0;
+    const slot = slots[index][next];
+    if (slot) {
+      calls.set(who, next + 1);
+      const skill = skills[slot - 1];
+      return index >= 2
+        ? call("mcp__recruiting__read_file", { path: `skills/${skill.name}/SKILL.md` })
+        : readSkill(skill);
+    }
     if (who === "kruit" && !opened) {
       opened = true;
-      return call("mcp__recruiting__new_role", { title: "Platform Product" });
+      return call("mcp__recruiting__new_role", {
+        title: "Platform Product",
+        client: null,
+        peopleWanted: 10,
+      });
     }
-    if (who === "main" && !resumed) {
-      if (mainCalls < skills.length) {
-        const skill = skills[mainCalls++];
-        return call("Skill", {
-          skill: "kruit-recruiting:" + skill.name.toLowerCase().replaceAll(" ", "-"),
-        });
-      }
-      if (mainCalls < skills.length + 3) {
-        const specialist = names[2 + mainCalls++ - skills.length];
-        return call("Agent", {
-          description: "Read assigned references",
-          subagent_type: specialist,
-          prompt: "Read the references assigned to your work.",
-        });
-      }
-    }
-    if (index >= 2) {
-      const next = calls.get(who) ?? 0;
-      const slot = slots[index][next];
-      if (slot) {
-        calls.set(who, next + 1);
-        return call("mcp__recruiting__read_file", {
-          path: `skills/${skills[slot - 1].name}/SKILL.md`,
-        });
-      }
+    if (who === "main" && !resumed && specialists < names.length - 2) {
+      return call("Agent", {
+        description: "Read assigned references",
+        subagent_type: names[2 + specialists++],
+        prompt: "Read the references assigned to your work.",
+      });
     }
     return answer;
   }
 
-  async function verify({ prisma, jobs, rpc, until, userId, mainGroupId }) {
+  async function verify({ prisma, jobs, rpc, until, userId, mainGroupId, restartWorker }) {
     const wait = (label, read) =>
       until(label, () => {
         if (failure) throw failure;
@@ -189,11 +181,14 @@ export async function createRecruitingInstructionProbe() {
           observed.has(name) && slots[index].every((slot) => received.get(name).has(slot)),
       ),
     );
-    await wait("role answer recorded", () =>
-      prisma.run.findFirst({
-        where: { threadId: role.sourceThreadId, status: "completed" },
-      }),
-    );
+    await wait("role answer recorded and all role inputs settled", async () => {
+      const threadId = role.sourceThreadId;
+      return (
+        (await prisma.run.findFirst({ where: { threadId, status: "completed" } })) &&
+        !(await prisma.run.count({ where: { threadId, status: "running" } })) &&
+        !(await prisma.sessionInput.count({ where: { session: { threadId }, deliveredAt: null } }))
+      );
+    });
     const session = await prisma.conversationSession.findFirstOrThrow({
       where: { threadId: role.sourceThreadId },
     });
@@ -210,12 +205,7 @@ export async function createRecruitingInstructionProbe() {
         data: { config, digest: "previous-fixture-release" },
       }),
     ]);
-    await wait(
-      "idle role worker released its lease",
-      async () =>
-        !(await prisma.conversationSession.findUniqueOrThrow({ where: { id: session.id } }))
-          .leaseOwner,
-    );
+    await restartWorker(session.id);
     resumed = true;
     await send("Read back this role.");
     await wait("same stored role resumed with current instructions", () =>

@@ -27,13 +27,12 @@ export function sampleCoverage(ran, required) {
   return { status: "pass", exitCode: 0, detail: `${ran}/${required}` };
 }
 
-/** A later pass does not erase a failed first attempt. A retry is a new trial. */
+/** Keep the first failure wherever it occurs. A retry is a new trial. */
 export function keepFirstFailure(attempts) {
-  const first = attempts[0];
-  if (!first) return { status: "uncovered", exitCode: 1, detail: "no attempt" };
-  if (first.status !== "pass")
-    return { ...first, kept: "first", later: attempts.slice(1) };
-  return first;
+  if (!attempts.length) return { status: "uncovered", exitCode: 1, detail: "no attempt" };
+  const index = attempts.findIndex((attempt) => attempt.status !== "pass");
+  if (index < 0) return attempts[0];
+  return { ...attempts[index], kept: "first", later: attempts.slice(index + 1) };
 }
 
 export function isolationGate(report) {

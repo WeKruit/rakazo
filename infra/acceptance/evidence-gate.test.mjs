@@ -35,3 +35,12 @@ test("a 500, a missing self-read, or a 1/2 sample does not pass", () => {
   assert.equal(kept.status, "product_fail");
   assert.equal(kept.kept, "first");
 });
+
+test("an early pass cannot hide a failure in a later parallel attempt", () => {
+  const pass = { status: "pass", exitCode: 0 };
+  const failure = { status: "product_fail", exitCode: 1, detail: "second" };
+  const kept = keepFirstFailure([pass, failure, pass]);
+  assert.equal(kept.detail, "second");
+  assert.equal(kept.exitCode, 1);
+  assert.deepEqual(kept.later, [pass]);
+});

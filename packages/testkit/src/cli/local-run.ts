@@ -14,6 +14,7 @@ import {
   executionScope,
   isolatedDatabaseName,
   isolatePaths,
+  type LocalScope,
   newRunId,
   offlineEnv,
   type StageTiming,
@@ -37,11 +38,8 @@ const runId = newRunId();
 const root = path.resolve("test-report", "local", runId);
 const template = process.env.LOCAL_DATABASE_URL ?? process.env.INTEGRATION_DATABASE_URL;
 
-type Unit = {
+type Unit = LocalScope & {
   id: string;
-  caseName: string;
-  sampleIndex: number;
-  attempt: number;
   database: string;
   timing: StageTiming;
 };
@@ -51,10 +49,8 @@ function units(): Unit[] {
     Array.from({ length: attempts }, (_, attempt) => {
       const scope = executionScope(runId, String(shard), caseName, 0, attempt + 1);
       return {
-        id: `${caseName}#${attempt + 1}`,
-        caseName,
-        sampleIndex: 0,
-        attempt: attempt + 1,
+        ...scope,
+        id: `${scope.shard}/${caseName}#${scope.attempt}`,
         database: isolatedDatabaseName(scope, "product_role"),
         timing: emptyTiming(),
       };
@@ -133,10 +129,7 @@ async function main() {
 
 async function runUnit(unit: Unit, resourceWaitMs: number, created: string[]) {
   unit.timing.resourceWaitMs = resourceWaitMs;
-  const paths = isolatePaths(
-    root,
-    executionScope(runId, "0", unit.caseName, unit.sampleIndex, unit.attempt),
-  );
+  const paths = isolatePaths(root, unit);
   await mkdir(paths.dataDir, { recursive: true });
   await mkdir(paths.home, { recursive: true });
   await mkdir(paths.reportDir, { recursive: true });

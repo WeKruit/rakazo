@@ -229,11 +229,11 @@ export function createPersonalSkillProbe() {
         name:
           current.tool === "native"
             ? "Skill"
-            : current.tool === "publish"
+            : current.tool === "manage"
               ? "mcp__recruiting__recruiting_personal_skills"
               : "mcp__recruiting__read_file",
         input:
-          current.publication ??
+          current.management ??
           (current.tool === "native"
             ? { skill: `kruit-recruiting:${slug}` }
             : { path: `skills/${slug}/SKILL.md` }),
@@ -246,6 +246,9 @@ export function createPersonalSkillProbe() {
       if (result)
         current.receipt = {
           isError: !!result.is_error,
+          ...(current.management?.operation === "list"
+            ? { listed: JSON.stringify(result.content).includes(slug) }
+            : {}),
           hash: hash(JSON.stringify(result.content)),
           markers: markers.filter((m) => JSON.stringify(result.content).includes(m)).map(hash),
         };
@@ -259,6 +262,9 @@ export function createPersonalSkillProbe() {
     const one = await account.createRole("Operations Analyst");
     const two = await account.createRole("Data Analyst");
     const other = await second.createRole("Operations Analyst");
+    assert.notEqual(one.roleId, two.roleId);
+    assert.notEqual(one.threadId, two.threadId);
+    assert.notEqual(account.me.spaceId, second.me.spaceId);
     const editor = browser ? await skillEditor(origin, account.cookie) : undefined;
     const output = process.env.M6_EVIDENCE_DIR;
     if (output) await mkdir(output, { recursive: true });
@@ -269,10 +275,10 @@ export function createPersonalSkillProbe() {
     async function check(label, who, role, expected, opts = {}) {
       const token = randomUUID();
       active = { token, tool: opts.tool };
-      active.publication = opts.publication;
+      active.management = opts.management;
       const text =
         (opts.routine ? `Use @${slug} for this task. ` : opts.slash ? `/${slug}\n` : "") +
-        (opts.publication?.sourceQuote ?? "Read the current intake reference.") +
+        (opts.management?.sourceQuote ?? "Read the current intake reference.") +
         " " +
         token;
       if (opts.routine) {
@@ -307,13 +313,19 @@ export function createPersonalSkillProbe() {
         if (run.status === "failed") throw Error(`${label}: ${run.error}`);
         return run.status === "completed" && run;
       });
+      if (role.botId) assert.equal(turn.botId, role.botId, label);
       const observed = {
+        botId: turn.botId,
         label,
         threadId: role.threadId,
         runtime: opts.runtime ?? "Claude SDK",
         runId: turn.id,
         sessionId: (
-          await prisma.conversationSession.findFirstOrThrow({ where: { threadId: role.threadId } })
+          await prisma.conversationSession.findUniqueOrThrow({
+            where: {
+              threadId_botId: { threadId: role.threadId, botId: turn.botId },
+            },
+          })
         ).id,
         newMarkers: active.newMarkers ?? [],
         historicalMarkers: active.historicalMarkers ?? [],
@@ -329,8 +341,10 @@ export function createPersonalSkillProbe() {
         assert.ok(active.receipt, `${label} native tool receipt missing`);
         if (opts.tool === "file" || expected === null)
           assert.deepEqual(active.receipt.markers, wanted, `${label} returned body`);
+        if (opts.management?.operation === "list")
+          assert.equal(active.receipt.listed, opts.listed, label);
         // Claude SDK emits the native Skill content in a separate user block after its launch receipt.
-        if (expected !== null || opts.tool === "publish")
+        if (expected !== null || opts.tool === "manage")
           assert.equal(active.receipt.isError, false, `${label} tool failed`);
       }
       return observed.sessionId;
@@ -396,6 +410,31 @@ export function createPersonalSkillProbe() {
       await check("Kruit receives original request only", account, account.global, null, {
         slash: true,
       });
+      const management = {
+        operation: "list",
+        sourceQuote: "List my personal skills.",
+      };
+      await check(
+        "Kruit manages selected skills without loading bodies",
+        account,
+        account.global,
+        null,
+        {
+          tool: "manage",
+          management,
+          listed: true,
+        },
+      );
+      await check("excluded role cannot list selected skill", account, two, null, {
+        tool: "manage",
+        management,
+        listed: false,
+      });
+      await check("other recruiter cannot list selected skill", second, second.global, null, {
+        tool: "manage",
+        management,
+        listed: false,
+      });
       await update({ body: body(1) });
       const stale = await account.request("agentSkills/update", {
         skillId: skill.id,
@@ -410,6 +449,17 @@ export function createPersonalSkillProbe() {
         }),
       );
       await update({ roleScope: { kind: "all" } });
+      await catalog(account, account.global, false);
+      await check(
+        "Kruit routes account-wide slash without the body",
+        account,
+        account.global,
+        null,
+        { slash: true },
+      );
+      await check("other recruiter cannot read account-wide skill", second, other, null, {
+        tool: "file",
+      });
       await check("previously excluded role explicitly reads file", account, two, 1, {
         tool: "file",
       });
@@ -445,11 +495,12 @@ export function createPersonalSkillProbe() {
       const quote =
         "Save my personal brief-checking skill for this role. Ask for the project date before closing intake.";
       const publication = {
-        operation: "create",
+        operation: "publish",
         sourceQuote: quote,
         name: chatName,
         description: "Verify project dates in my intake briefs.",
-        body: "Ask for the project date before closing intake.",
+        procedureSource: "currentRequest",
+        procedureQuote: "Ask for the project date before closing intake.",
         roleScope: { kind: "selected", roleIds: [two.roleId] },
       };
       await check(
@@ -457,10 +508,10 @@ export function createPersonalSkillProbe() {
         account,
         two,
         null,
-        { tool: "publish", publication },
+        { tool: "manage", management: publication },
       );
       const created = await account.rpc("agentSkills/get", { name: chatName });
-      assert.ok(created.content.includes(publication.body));
+      assert.ok(created.content.includes(publication.procedureQuote));
       assert.deepEqual(created.roleScope, publication.roleScope);
       evidence.chatPublication = {
         name: created.name,

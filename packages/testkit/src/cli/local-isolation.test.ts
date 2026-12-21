@@ -24,6 +24,16 @@ describe("local isolation", () => {
     expect(paths.dataDir).not.toBe(paths.home);
   });
 
+  it("keeps repeated cases in separate shard directories and rejects path fragments", () => {
+    const scope = executionScope("run", "0", "steer", 0, 1);
+    const first = isolatePaths("/tmp/run", scope);
+    const second = isolatePaths("/tmp/run", { ...scope, shard: "1" });
+    expect(first.dataDir).not.toEqual(second.dataDir);
+    expect(first.home).not.toEqual(second.home);
+    expect(first.reportDir).not.toEqual(second.reportDir);
+    expect(() => executionScope("run", "0", "../steer", 0, 1)).toThrow(/case name/);
+  });
+
   it("clears external keys and refuses a host with no fixture", () => {
     const env = offlineEnv({ OPENROUTER_API_KEY: "live", SIGNUP_ALLOWLIST: "a@b.test" });
     expect(env.OPENROUTER_API_KEY).toBe("");

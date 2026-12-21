@@ -18,7 +18,6 @@ export function newHiringBriefProbe() {
   let artifact,
     identified = false,
     opened = false,
-    assigned = false,
     requestedRead = false,
     returned = false;
   const nonce = randomUUID();
@@ -30,18 +29,6 @@ export function newHiringBriefProbe() {
       Array.isArray(m.content) ? m.content : [{ type: "text", text: m.content }],
     );
     const content = JSON.stringify(frames);
-    if (system.includes("independently check the recruiter's consent")) {
-      assert.ok(content.includes(text) && content.includes(title));
-      assert.ok(content.includes("cloud data warehouses"), "the reviewer receives verified PDF text");
-      const submitted = frames.find((frame) => frame.type === "text" && frame.text.includes("proposedRole"));
-      const evidence = JSON.parse(submitted.text);
-      assert.equal(evidence.recruiter, text);
-      assert.equal(evidence.attachedFiles[0].name, "brief.pdf");
-      assert.equal(evidence.attachedFiles[0].artifactId, artifact.id);
-      assert.ok(evidence.attachedFiles[0].text.includes(title));
-      trace.push({ session: "authorization", title, evidence });
-      return say("OPEN");
-    }
     const has = (instructions) => system.includes(JSON.stringify(instructions).slice(1, -1));
     if (has(RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS) && content.includes(text)) {
       if (!identified) {
@@ -59,7 +46,7 @@ export function newHiringBriefProbe() {
           ),
         );
         trace.push({ session: "kruit", tool: "new_role" });
-        return call("mcp__recruiting__new_role", { title });
+        return call("mcp__recruiting__new_role", { title, client: null, peopleWanted: 100 });
       }
       const target = frames
         .filter((x) => x.type === "tool_result")
@@ -71,16 +58,8 @@ export function newHiringBriefProbe() {
             return [];
           }
         })
-        .find((v) => v.ready && v.address?.startsWith("role-"));
-      if (target && !assigned) {
-        assigned = true;
-        trace.push({ session: "kruit", tool: "SendMessage", target: target.address });
-        return call("SendMessage", {
-          to: target.address,
-          message: "Handle the recruiter's assignment in your role.",
-          summary: "New hiring assignment",
-        });
-      }
+        .find((v) => v.address?.startsWith("role-"));
+      assert.equal(target?.assignmentDispatched, true, "new_role dispatched the original request");
       return say("The role has the assignment.");
     }
     if (
@@ -162,6 +141,11 @@ export function newHiringBriefProbe() {
         (m) => m.role === "user" && m.blocks.some((b) => b.artifactId === artifact.id),
       );
       assert.ok(shared?.blocks.some((b) => b.kind === "text" && b.text === text));
+      const searches = await prisma.recruitingSearchRequest.findMany({
+        where: { roleId: role[0].id },
+        select: { sourceMessageId: true, target: true },
+      });
+      assert.deepEqual(searches, [{ sourceMessageId: source.id, target: 100 }]);
       const sessions = await prisma.conversationSession.findMany({
         where: {
           threadId: {
@@ -175,21 +159,21 @@ export function newHiringBriefProbe() {
       });
       assert.equal(sessions.length, 2);
       const receiver = sessions.find((session) => session.threadId === role[0].sourceThreadId);
-      const journal = await prisma.sessionEntry.findFirstOrThrow({
-        where: {
-          sessionId: receiver.id,
-          customType: "",
-          OR: [
-            { body: { path: ["origin", "msg_id"], equals: block.assignmentDeliveryId } },
-            { body: { path: ["attachment", "origin", "msg_id"], equals: block.assignmentDeliveryId } },
-          ],
-        },
-        select: { seq: true, body: true },
-      });
-      const peer = journal.body.origin ?? journal.body.attachment.origin;
-      assert.equal(peer.name, "kruit");
-      assert.equal(peer.verifiedLocal, true);
-      assert.ok(peer.body.includes(text) && peer.body.includes(artifact.id));
+      const receipt = await until("role acknowledged the opening input", () =>
+        prisma.sessionInput.findFirst({
+          where: {
+            id: block.assignmentDeliveryId,
+            sessionId: receiver.id,
+            messageId: shared.id,
+            trigger: "user",
+            deliveredAt: { not: null },
+          },
+          select: { id: true, sessionId: true, messageId: true, payload: true, deliveredAt: true },
+        }),
+      );
+      assert.equal(receipt.payload.forwarded, true);
+      assert.ok(receipt.payload.text.includes(text) && receipt.payload.text.includes(artifact.id));
+      assert.ok(receipt.payload.text.includes(source.id));
       await rpc("threads/send", request);
       const reloaded = (await rpc("threads/messages", group)).messages;
       assert.equal(reloaded.filter((m) => m.role === "user" && m.id === source.id).length, 1);
@@ -213,6 +197,7 @@ export function newHiringBriefProbe() {
       const evidence = {
         mode: "controlled-new-hiring-brief",
         role: role[0],
+        searches,
         sessions,
         source: {
           id: source.id,
@@ -224,7 +209,7 @@ export function newHiringBriefProbe() {
             .digest("hex"),
         },
         shared,
-        receipt: { sessionId: receiver.id, journalSeq: journal.seq, peer },
+        receipt,
         events: changes,
         retry: { sameCard: card.id, replayedClientNonce: nonce },
         cardId: card.id,

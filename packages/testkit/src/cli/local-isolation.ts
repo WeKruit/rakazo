@@ -20,6 +20,7 @@ export function executionScope(
   sampleIndex: number,
   attempt: number,
 ): LocalScope {
+  if (!/^[a-zA-Z0-9_-]+$/.test(caseName)) throw new Error("Invalid case name");
   return { runId, shard, caseName, sampleIndex, attempt };
 }
 
