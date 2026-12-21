@@ -442,6 +442,14 @@ async function runClaudeQuery(
     } else await openingRun;
     return r;
   };
+  const clearCheckpoint = (tx: Prisma.TransactionClient, id: string) =>
+    tx.sessionValue.deleteMany({
+      where: {
+        ...getKey("deferred"),
+        session: { leaseFence: lease.fence, leaseOwner: lease.workerId },
+        value: { path: ["id"], equals: id },
+      },
+    });
   const finish = async (
     error?: Error,
     settledReturn?: PeerReturn,
@@ -469,14 +477,7 @@ async function runClaudeQuery(
         // checks and recovered cards: a crash after this commit must not repeat a paid turn.
         if (settledInputs) {
           for (const receipt of settledInputs.receipts) await recordDelivery(tx, receipt, id);
-          if (settledInputs.resumeCheckpoint)
-            await tx.sessionValue.deleteMany({
-              where: {
-                ...getKey("deferred"),
-                session: { leaseFence: lease.fence, leaseOwner: lease.workerId },
-                value: { path: ["id"], equals: settledInputs.resumeCheckpoint },
-              },
-            });
+          if (settledInputs.resumeCheckpoint) await clearCheckpoint(tx, settledInputs.resumeCheckpoint);
         }
         if (settledReturn) {
           await tx.sessionValue.deleteMany({
@@ -606,6 +607,7 @@ async function runClaudeQuery(
         const next = queue.shift()!;
         if (requireLease) await verifyStageLease(true, endpoint.stageGateway, key.spaceId);
         await discardPreview();
+        if (closing) return;
         const input = next.uuid ? submitted.get(next.uuid) : undefined;
         previewPrompt = endpoint.recruiting && isRecruiterMessage(input) && !input?.payload.answeredCardId
           ? next.uuid : undefined;
@@ -1253,10 +1255,12 @@ async function runClaudeQuery(
           if (humanDecisionSent || !current.input || !current.answer) return;
           const { input, answer } = current;
           humanDecisionSent = true;
+          const reply = answer.typed && await typedMessage(input);
+          if (reply && current.signal.aborted) return;
           const written = new Promise<void>((resolve) => inputWritten.set(input.id, resolve));
           // A typed reply is a new human prompt. A button press is already the tool's result.
-          if (answer.typed) {
-            queue.push(await typedMessage(input));
+          if (reply) {
+            queue.push(reply);
           } else {
             queue.push({
               type: "user",
@@ -1420,6 +1424,10 @@ async function runClaudeQuery(
       if (i.kind === "stop") {
         const stoppedId = i.payload.runId ?? run?.id;
         if (stoppedId) {
+          const stoppedReply = stoppedId === run?.id && resumeInput?.kind === "message" ? resumeInput : undefined;
+          // interrupt() leaves an unread SDK prompt queued. A resume admits only this
+          // reply, so close its query and retire the reply with the original checkpoint.
+          if (stoppedReply) controller.abort();
           if (stoppedId === run?.id) {
             run.tools.abort();
             previewPrompt = undefined;
@@ -1427,8 +1435,18 @@ async function runClaudeQuery(
           }
           await endStoppedSessionRun(deps, key, stoppedId);
           if (owed?.runId === stoppedId) await saveReturn(null);
-          if (deferred?.runId === stoppedId) await setValue("deferred", null);
-          if (run?.id === stoppedId) await client?.interrupt();
+          if (stoppedReply && deferred) {
+            await db.$transaction(async (tx) => {
+              await markSessionInputDelivered(tx, lease, stoppedReply.id, {
+                operationId: stoppedId, piEntryId: humanDecisionConsumed ? stoppedReply.id : undefined,
+              });
+              await clearCheckpoint(tx, deferred.id);
+            });
+            await finish();
+          } else {
+            if (deferred?.runId === stoppedId) await setValue("deferred", null);
+            if (run?.id === stoppedId) await client?.interrupt();
+          }
         }
         await mark(i, stoppedId ?? i.id);
         if (parked && stoppedId === deferred?.runId) close();
@@ -1662,6 +1680,19 @@ async function runClaudeQuery(
       await forwardedReturn(interrupted, resumed.id);
       submitted.set(interrupted.id, interrupted);
     }
+    // Steering inside the MCP call interrupts its result. Wait for the SDK to accept
+    // that exact result (including a withdrawn tool's error) before the model continues.
+    const resumeReply = {
+      matcher: "^mcp__recruiting__",
+      hooks: [async (e: HookInput) => {
+        if ((e.hook_event_name === "PostToolUse" ||
+            (e.hook_event_name === "PostToolUseFailure" && !e.is_interrupt)) &&
+            !e.agent_id && e.session_id === endpoint.nativeSessionId && resumeInput?.kind === "message" &&
+            run?.answer?.typed && run.answer.toolCallId === e.tool_use_id)
+          await (await effective()).recordRecruiterDecision();
+        return {};
+      }],
+    };
     const native = {
       prompt: inputs(config.requiresStageLease, endpoint),
       options: {
@@ -1794,21 +1825,9 @@ async function runClaudeQuery(
               hooks: [async (e) => (e.hook_event_name === "Stop" ? beforeRoleStops(e) : {})],
             },
           ],
+          PostToolUseFailure: [resumeReply],
           PostToolUse: [
-            {
-              matcher: "^mcp__recruiting__",
-              hooks: [
-                async (e) => {
-                  // Steering inside the MCP call interrupts its result. Wait for the SDK to
-                  // accept that exact result, then write the reply before the model continues.
-                  if (e.hook_event_name === "PostToolUse" && !e.agent_id &&
-                      e.session_id === endpoint.nativeSessionId && resumeInput?.kind === "message" &&
-                      run?.answer?.typed && run.answer.toolCallId === e.tool_use_id)
-                    await (await effective()).recordRecruiterDecision();
-                  return {};
-                },
-              ],
-            },
+            resumeReply,
             {
               matcher: "^SendMessage$",
               hooks: [

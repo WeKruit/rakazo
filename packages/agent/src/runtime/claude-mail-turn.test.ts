@@ -158,6 +158,14 @@ const success = (id: string) => ({
   user_message_uuids: [id],
   uuid: "result",
 });
+function replayCard(tool_use_id: string, name = "ask_user", failed = false) {
+  const hook_event_name = failed ? "PostToolUseFailure" : "PostToolUse";
+  const tool_name = "mcp__recruiting__" + name;
+  const rule = native.query.mock.lastCall![0].options.hooks[hook_event_name]
+    .find((rule: { matcher: string }) => new RegExp(rule.matcher).test(tool_name));
+  return rule.hooks[0]({ hook_event_name, session_id: "native", tool_use_id, tool_name,
+    ...(failed ? { error: "Action unavailable." } : { tool_response: {} }) });
+}
 type Stop = (fields?: object) => Promise<Record<string, unknown>>;
 type Scenario = (stop: Stop, next: () => Promise<string>, readInput: () => Promise<{ done?: boolean }>) => AsyncIterable<object>;
 function worker(
@@ -1498,7 +1506,7 @@ it.each([
   const state = new Map<string, unknown>([["deferred", { id: "ask-a", name: "mcp__recruiting__ask_user", runId: "earlier" }]]);
   await worker([typed], async function* (_stop, next, readInput) {
     // The replayed call hands the typed reply to the SDK; the model call fails before reading it.
-    const written = (await vi.mocked(createClaudeToolServer).mock.lastCall![3]()).recordRecruiterDecision();
+    const written = replayCard("ask-a");
     expect(await next()).toBe(typed.id);
     void readInput();
     await written;
@@ -1794,11 +1802,52 @@ it("replaces the stale native checkpoint with the exact second card after an int
   );
 });
 
-it.each(["skipped", "replayed", "interrupted"])("delivers the recruiter's own attachment and answer when a paused call is %s", async (mode) => {
+it.each([false, true])("stops the resumed reply without restarting it or consuming a later request (queued=%s)", async (queued) => {
+  const input = { ...human, messageId: "answer" };
+  const rows: { id: string }[] = [input];
+  const state = new Map<string, unknown>([["deferred", {
+    id: "ask", name: "mcp__recruiting__ask_user", runId: "previous",
+  }]]);
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => { release = resolve; });
+  const read = vi.spyOn(attachments, "messageAttachmentContent").mockImplementation(async () => {
+    if (!queued) await ready;
+    return [];
+  });
+  try {
+    await worker(rows, async function* (_stop, _next, readInput) {
+      const written = replayCard("ask");
+      const pending = readInput();
+      if (queued) {
+        await pending;
+        void readInput();
+        await written;
+      } else await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      const stop = { id: "stop", kind: "stop", payload: { runId: input.id } };
+      rows.push(stop, mail);
+      await vi.waitFor(() => expect(native.stopped).toHaveBeenCalled(), { timeout: 3000 });
+      release();
+      if (!queued) {
+        void readInput();
+        await written;
+        expect((await pending).done).toBe(true);
+      }
+      yield { type: "result", subtype: "error_during_execution", terminal_reason: "aborted_streaming",
+        queued_turn_count: queued ? 1 : 0, errors: [], uuid: "interrupted" };
+    }, state);
+    expect(native.delivered.mock.calls.map((call) => call[2]).sort()).toEqual(["human", "stop"]);
+    expect(native.delivered.mock.calls.find((call) => call[2] === input.id)?.[3]?.piEntryId).toBeUndefined();
+    expect(state.has("deferred")).toBe(false);
+    expect(native.post).not.toHaveBeenCalled();
+  } finally { read.mockRestore(); }
+});
+
+it.each(["skipped", "replayed", "withdrawn", "interrupted"])("delivers the recruiter's own attachment and answer when a paused call is %s", async (mode) => {
   const input = { ...human, messageId: "question", payload: { text: "Is that the right date? Don't send." } };
+  const name = mode === "withdrawn" ? "former_tool" : "mail__reply_to_email";
   const state = new Map<string, unknown>([["deferred", {
     id: "original-call", effectId: "original-effect", runId: "earlier", mailInputId: mail.id,
-    name: "mcp__recruiting__mail__reply_to_email", cursor: "native-pause",
+    name: "mcp__recruiting__" + name, cursor: "native-pause",
     interruptedBeforeDeferral: mode === "interrupted",
   }]]);
   const file = { type: "text" as const, text: "Attached calendar: Thursday" };
@@ -1810,20 +1859,15 @@ it.each(["skipped", "replayed", "interrupted"])("delivers the recruiter's own at
         yield { ...success("earlier"), result: "Old tool result" };
         expect(native.delivered).not.toHaveBeenCalled();
       }
-      const post = native.query.mock.calls.at(-1)![0].options.hooks.PostToolUse
-        .find((rule: { matcher: string }) => new RegExp(rule.matcher).test("mcp__recruiting__mail__reply_to_email"));
-      const replay = (tool_use_id: string) => post.hooks[0]({
-        hook_event_name: "PostToolUse", session_id: "native", tool_use_id,
-        tool_name: "mcp__recruiting__mail__reply_to_email",
-      });
-      if (mode === "replayed") await replay("unrelated");
-      const written = mode === "replayed" ? replay("original-call") : undefined;
+      const replayed = mode === "replayed" || mode === "withdrawn";
+      if (replayed) await replayCard("unrelated", name, mode === "withdrawn");
+      const written = replayed ? replayCard("original-call", name, mode === "withdrawn") : undefined;
       const uuid = await next();
       if (written) void readInput();
       await written;
       expect(uuid).toBe(input.id);
       expect(native.capturedInput.mock.calls[0]![0].priority).toBe("now");
-      if (mode === "replayed") {
+      if (replayed) {
         // The SDK ended the old turn and queued the reply. No new submit is needed.
         yield { type: "result", subtype: "error_during_execution", terminal_reason: "aborted_streaming",
           queued_turn_count: 1, errors: [], uuid: "earlier-result" };

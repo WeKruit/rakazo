@@ -864,6 +864,22 @@ describe("product tools on the Claude SDK", () => {
     }
   });
 
+  it("returns only an unavailable receipt for a typed answer on a withdrawn tool", async () => {
+    const withdrawn = { id: "toolu_original", name: "former_tool", reason: "Action unavailable." };
+    const f = await fixture({ toolCallId: withdrawn.id, effectId: "stored-effect", typed: true, text: "Stop." }, withdrawn);
+    try {
+      const tool_name = "mcp__recruiting__former_tool";
+      expect(await f.before("other", { tool_name })).toMatchObject({ permissionDecision: "deny" });
+      await f.before(f.id, { tool_name });
+      const call = () => f.client.callTool({ name: withdrawn.name, arguments: {}, _meta: { "claudecode/toolUseId": f.id } });
+      expect(await call()).toMatchObject({ isError: true, content: [{ type: "text", text: withdrawn.reason }] });
+      await expect(call()).rejects.toThrow("no matching permitted call");
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.runApproved).not.toHaveBeenCalled();
+      expect(f.run.recordRecruiterDecision).not.toHaveBeenCalled();
+    } finally { await f.client.close(); }
+  });
+
   it("returns only the original withdrawn tool's permission decision, and cannot execute it", async () => {
     const withdrawn = {
       id: "toolu_original",

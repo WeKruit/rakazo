@@ -520,7 +520,15 @@ export function createClaudeToolServer(
       if (withdrawn?.name === name && withdrawn.id === id) {
         const run = await active();
         if (run.answer?.toolCallId === id) {
-          if (!run.answer.typed) await run.recordRecruiterDecision();
+          if (run.answer.typed) {
+            // A permission denial has no post-tool hook. This retired name can return
+            // only its own error receipt, never the original action.
+            permitted.set(id, { name, args: {}, run, result: {
+              isError: true, content: [{ type: "text", text: withdrawn.reason }],
+            } });
+            return decision("allow");
+          }
+          await run.recordRecruiterDecision();
           return decision("deny", withdrawn.reason);
         }
       }
@@ -633,8 +641,8 @@ export function createClaudeToolServer(
     if (!item || typeof id !== "string" || item.name !== request.params.name)
       throw new Error("The SDK tool request has no matching permitted call.");
     permitted.delete(id);
-    // PreToolUse may already have committed a receipt. Only unexecuted calls expire.
-    if (item.result && item.run.signal.aborted) return item.result;
+    // Retired tools have only a receipt. A stop also preserves already committed receipts.
+    if (item.result && (withdrawn?.id === id || item.run.signal.aborted)) return item.result;
     item.run.signal.throwIfAborted();
     if (item.name === "resolve_questions") {
       const parsed = questionResolution.safeParse(item.args);
