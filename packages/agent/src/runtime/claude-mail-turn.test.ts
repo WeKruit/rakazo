@@ -272,7 +272,7 @@ it.each(["kruit", "role-one"])("supplies %s with assigned instructions and tool 
   expect(systemPrompt.append).toContain("Assigned instructions.");
   expect(systemPrompt.append).toContain("assigned_tool: read");
   // These belong to the actual tool definition and its assigned skill.
-  expect(systemPrompt.append).not.toMatch(/new_role\.client|convert_interview_time|read_send_receipts|assignmentDispatched/);
+  expect(systemPrompt.append).not.toMatch(/new_role\.client|convert_interview_time|read_send_receipts|assignmentDispatched|NO_RESPONSE/);
 });
 
 it("delivers a live correction with SDK human priority and leaves an independently queued request for its own turn", async () => {

@@ -36,7 +36,6 @@ import { openRequestAtStop } from "@rakazo/adapters/modules/recruiting/search/op
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "@rakazo/adapters/modules/send-confirmation";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
 import { isExactNoResponse, NO_RESPONSE } from "@rakazo/adapters/modules/silent-reply";
-import { ROUTINE_SILENT_REPLY } from "../prompts/system-prompt.js";
 import { compactForCurrentTools } from "./claude-tool-refresh.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
@@ -1606,7 +1605,7 @@ async function runClaudeQuery(
       config.systemPrompt,
       ...(endpoint.recruiting
         ? [
-            `In a recruiter turn, text before the first tool call and the final answer are visible. Intermediate notes are private. Other turns show only the final answer. A reply of exactly NO_RESPONSE posts nothing. For scheduled routines: ${ROUTINE_SILENT_REPLY}`,
+            "In a recruiter turn, text before the first tool call and the final answer are visible. Intermediate notes are private. Other turns show only the final answer.",
           ]
         : []),
       "Use ToolSearch for tools deferred at startup:",
