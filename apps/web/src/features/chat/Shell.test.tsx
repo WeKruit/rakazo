@@ -856,6 +856,7 @@ it("maps the current role Contacts to its bound CRM while preserving search resu
       organizationId: "org-1",
       crmRoleId: "crm-role",
     }),
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.getPath()).not.toContain("crmServer");
   await view.openRoleChat();
@@ -1041,6 +1042,7 @@ it("refreshes a failed current-role CRM connection before reading its history", 
       serverId: "crm-source",
       crmRoleId: "crm-role",
     }),
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
   expect(view.getPath()).not.toContain("crmServer");
 });
