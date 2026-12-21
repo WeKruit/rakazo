@@ -1,4 +1,6 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 
 /** One key per real resource. A plus-alias of an inbox is the same mailbox. */
@@ -24,127 +26,92 @@ export function samplePlan({ requested, sharedFixture }) {
   return { count: requested, note: null };
 }
 
-function leaseFile(dir, key) {
-  return path.join(dir, Buffer.from(key).toString("hex").slice(0, 80) + ".lease.json");
+// One local transaction claims the entire resource set or none. An in-memory
+// database applies the same rules for runs without a shared lease directory.
+function openLeases(dir) {
+  if (dir) mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(dir ? path.join(dir, "leases.sqlite") : ":memory:");
+  db.exec("PRAGMA busy_timeout = 5000; CREATE TABLE IF NOT EXISTS leases (key TEXT PRIMARY KEY, owner TEXT, expires INTEGER)");
+  return db;
 }
 
-export async function acquireLease(dir, key, owner, { ttlMs = 30_000, now = Date.now() } = {}) {
-  await mkdir(dir, { recursive: true });
-  const file = leaseFile(dir, key);
-  const body = { key, owner, expires: now + ttlMs };
+function claim(db, resources, anyOf, owner, ttlMs, now = Date.now()) {
+  db.exec("BEGIN IMMEDIATE");
   try {
-    await writeFile(file, JSON.stringify(body), { flag: "wx" });
-    return { ok: true, file };
-  } catch (error) {
-    if (error?.code !== "EEXIST") throw error;
-    const current = JSON.parse(await readFile(file, "utf8"));
-    if (current.owner === owner || current.expires <= now) {
-      const next = path.join(dir, `${path.basename(file)}.${owner}.next`);
-      await writeFile(next, JSON.stringify(body));
-      const again = JSON.parse(await readFile(file, "utf8"));
-      if (again.owner !== current.owner && again.expires > now) {
-        await rm(next, { force: true });
-        return { ok: false, holder: again.owner };
-      }
-      await rename(next, file);
-      return { ok: true, file };
-    }
-    return { ok: false, holder: current.owner };
+    db.prepare("DELETE FROM leases WHERE expires <= ?").run(now);
+    const holder = db.prepare("SELECT owner FROM leases WHERE key = ?");
+    const occupied = resources.map((key) => holder.get(key)).find(Boolean);
+    if (occupied) return { ok: false, holder: occupied.owner };
+    const assigned = anyOf.find((key) => !holder.get(key));
+    if (anyOf.length && !assigned) return { ok: false };
+    const keys = new Set(assigned ? [...resources, assigned] : resources);
+    const insert = db.prepare("INSERT INTO leases VALUES (?, ?, ?)");
+    for (const key of keys) insert.run(key, owner, now + ttlMs);
+    db.exec("COMMIT");
+    return { ok: true, assigned: assigned ?? null, size: keys.size };
+  } finally {
+    if (db.isTransaction) db.exec("ROLLBACK");
   }
 }
 
-export async function heartbeatLease(dir, key, owner, ttlMs, now = Date.now()) {
-  const file = leaseFile(dir, key);
-  const current = JSON.parse(await readFile(file, "utf8"));
-  if (current.owner !== owner) return false;
-  await writeFile(file, JSON.stringify({ ...current, expires: now + ttlMs }));
-  return true;
-}
-
-export async function releaseLease(dir, key, owner) {
-  const file = leaseFile(dir, key);
+export async function acquireLease(dir, key, owner, { ttlMs = 30_000, now } = {}) {
+  const db = openLeases(dir);
   try {
-    const current = JSON.parse(await readFile(file, "utf8"));
-    if (current.owner !== owner) return false;
-    await rm(file, { force: true });
-    return true;
-  } catch {
-    return false;
+    return claim(db, [key], [], owner, ttlMs, now);
+  } finally {
+    db.close();
   }
 }
 
-/**
- * Workers pull tasks whose resources are free. A task waiting on a busy account, mailbox, or
- * calendar stays queued and does not occupy a worker. `anyOf` claims one free resource from a pool.
- */
+/** Scan past blocked tasks. A lease covers one play, including its cleanup. */
 export async function schedulePlays(tasks, { workers, run, leaseDir, owner, ttlMs = 30_000 } = {}) {
   if (!Number.isInteger(workers) || workers < 1) throw new Error("workers must be at least 1");
-  const pending = tasks.map((task) => ({
-    resources: [],
-    anyOf: [],
-    ...task,
-  }));
-  const held = new Map();
+  const db = openLeases(leaseDir);
+  const pending = [...tasks];
   const inflight = new Set();
   const finished = [];
-
-  const free = (key) => !held.has(key);
-  const claimable = (task) =>
-    task.resources.every(free) && (task.anyOf.length === 0 || task.anyOf.some(free));
-
-  async function hold(task) {
-    const chosen = task.anyOf.find(free);
-    const keys = [...task.resources, ...(chosen ? [chosen] : [])];
-    if (leaseDir) {
-      for (const key of keys) {
-        const lease = await acquireLease(leaseDir, key, owner, { ttlMs });
-        if (!lease.ok) return null;
+  const release = db.prepare("DELETE FROM leases WHERE owner = ?");
+  const renew = db.prepare("UPDATE leases SET expires = ? WHERE owner = ? AND expires > ?");
+  async function execute(task, token, lease) {
+    let lost;
+    const beats = lease.size && setInterval(() => {
+      try {
+        const now = Date.now();
+        if (renew.run(now + ttlMs, token, now).changes !== lease.size) lost = Error(`lease lost for ${task.id}`);
+      } catch (error) {
+        lost = error;
       }
+    }, Math.max(1, Math.floor(ttlMs / 3)));
+    try {
+      const value = await run({ ...task, assigned: lease.assigned });
+      if (lost) throw lost;
+      return { id: task.id, value };
+    } finally {
+      if (beats) clearInterval(beats);
+      release.run(token);
     }
-    for (const key of keys) held.set(key, task.id);
-    task.assigned = chosen ?? null;
-    return keys;
   }
-
-  function release(task, keys) {
-    for (const key of keys) if (held.get(key) === task.id) held.delete(key);
-    if (!leaseDir) return;
-    return Promise.all(keys.map((key) => releaseLease(leaseDir, key, owner)));
-  }
-
-  while (pending.length || inflight.size) {
-    let started = false;
-    while (inflight.size < workers) {
-      const index = pending.findIndex(claimable);
-      if (index < 0) break;
-      const task = pending[index];
-      const keys = await hold(task);
-      if (!keys) break;
-      pending.splice(index, 1);
-      started = true;
-      const beats = leaseDir
-        ? setInterval(() => {
-            heartbeatLease(leaseDir, keys[0], owner, ttlMs).catch(() => undefined);
-          }, Math.max(1_000, ttlMs / 3))
-        : null;
-      const job = Promise.resolve()
-        .then(() => run(task))
-        .finally(() => {
-          if (beats) clearInterval(beats);
-          return release(task, keys);
-        })
-        .finally(() => inflight.delete(job));
-      inflight.add(job);
-      finished.push(job.then((value) => ({ id: task.id, value })));
-    }
-    if (inflight.size) {
+  try {
+    while (pending.length || inflight.size) {
+      for (let i = 0; i < pending.length && inflight.size < workers;) {
+        const task = pending[i];
+        const token = `${owner}:${randomUUID()}`;
+        const lease = claim(db, task.resources ?? [], task.anyOf ?? [], token, ttlMs);
+        if (!lease.ok) {
+          i++;
+          continue;
+        }
+        pending.splice(i, 1);
+        const job = execute(task, token, lease).finally(() => inflight.delete(job));
+        inflight.add(job);
+        finished.push(job);
+      }
+      if (!inflight.size) throw new Error(`no free worker can start: ${pending.map((t) => t.id).join(", ")}`);
       await Promise.race(inflight);
-      continue;
     }
-    if (!started) {
-      const waiting = pending.map((task) => task.id).join(", ");
-      throw new Error(`no free worker can start: ${waiting}`);
-    }
+    return await Promise.all(finished);
+  } finally {
+    await Promise.allSettled(finished);
+    db.close();
   }
-  return Promise.all(finished);
 }

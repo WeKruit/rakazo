@@ -1,53 +1,28 @@
-/** Ids this run created. Cleanup may touch these and nothing discovered by a list diff. */
-
-export function createOwned(owner) {
-  const ids = {
-    users: [],
-    workspaces: [],
-    roles: [],
-    threads: [],
-    runs: [],
-    outbound: [],
-    groups: [],
-    cards: [],
-  };
-  return {
-    owner,
-    ids,
-    note(kind, id) {
-      if (typeof id !== "string" || !id) return;
-      if (!ids[kind].includes(id)) ids[kind].push(id);
-    },
-  };
-}
-
-/** Record ids from a successful create response. Failures before an id exists record nothing. */
-export function rememberCreated(owned, route, result) {
-  if (!result || typeof result !== "object") return;
-  if (result.userId) owned.note("users", result.userId);
-  if (result.id && route === "deployment/createAccount") owned.note("users", result.id);
-  if (result.groupId || (result.id && (route === "groups/create" || route === "recruiting/newRole")))
-    owned.note("groups", result.groupId ?? result.id);
-  if (result.threadId) owned.note("threads", result.threadId);
-  if (result.roleId) owned.note("roles", result.roleId);
-  if (result.runId) owned.note("runs", result.runId);
-  if (result.messageId && route?.startsWith("threads/")) owned.note("outbound", result.messageId);
-}
-
 /**
- * Stop and delete only this owner's recorded ids. A mismatched holder keeps every row and reports.
+ * A saved new_role receipt names the original recruiter message. Reads, forwarded
+ * assignments and list differences cannot prove a role belongs to this play.
  */
-export async function cleanupOwned(owned, { holder, stopGroup, denyCard } = {}) {
-  if (!owned?.owner || holder !== owned.owner)
-    return { preserved: true, reason: "ownership unclear", touched: [] };
-  const touched = [];
-  for (const id of owned.ids.cards) {
-    await denyCard?.(id);
-    touched.push(["card", id]);
+export function ownedRoleGroups({ home, previous, actions, messages, prepared, restored }) {
+  if (restored) return [];
+  const own = new Set();
+  for (const ref of actions) {
+    if (ref.groupId !== home || !Number.isInteger(ref.seq)) continue;
+    const message = messages.find((m) => m.seq === ref.seq && m.role === "user" && !m.internal);
+    if (message?.id && (!ref.messageId || message.id === ref.messageId)) own.add(message.id);
   }
-  for (const id of [...owned.ids.groups, ...owned.ids.threads]) {
-    await stopGroup?.(id);
-    touched.push(["stop", id]);
+  const groups = new Set();
+  // prepareTemplateRole and verifyPreparedRole verify the nonce, delivery and
+  // receiver's reply before the conversation snapshot is taken.
+  if (prepared?.clientNonce && prepared.requestId && prepared.deliveryId &&
+      prepared.openingReplyId && prepared.groupId?.startsWith("role-"))
+    groups.add(prepared.groupId);
+  for (const message of messages) {
+    if (message.role !== "bot" || message.internal) continue;
+    for (const block of message.blocks ?? []) {
+      if (block.kind === "role_link" && own.has(block.openingRequestMessageId) &&
+          block.groupId?.startsWith("role-") && !previous.has(block.groupId))
+        groups.add(block.groupId);
+    }
   }
-  return { preserved: false, touched };
+  return [...groups];
 }

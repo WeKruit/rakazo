@@ -80,10 +80,26 @@ const copies = [
   { id: "real_role", name: "Real role", updatedAt: old },
 ];
 
+test("empty ownership never grants permission by name, including --stop", async () => {
+  const fake = await serve(copies);
+  try {
+    for (const flags of [[], ["--only", ""], ["--only", ",,"], ["--stop"]]) {
+      assert.notEqual(await sweep(fake.url, flags), 0);
+      assert.deepEqual([...fake.live.keys()], copies.map((group) => group.id));
+      assert.deepEqual(fake.stopped, []);
+      assert.deepEqual(fake.answers, []);
+    }
+  } finally {
+    fake.server.close();
+  }
+});
+
+const ownIds = ["--only", "copy_old,copy_new,verify_old,suffix_old"];
+
 test("deletes idle copies only and passes when none are left", async () => {
   const fake = await serve(copies);
   try {
-    assert.equal(await sweep(fake.url), 0);
+    assert.equal(await sweep(fake.url, ownIds), 0);
     assert.deepEqual([...fake.live.keys()].sort(), ["copy_new", "real_role"]);
   } finally {
     fake.server.close();
@@ -93,7 +109,7 @@ test("deletes idle copies only and passes when none are left", async () => {
 test("fails when an idle copy is still present after the sweep", async () => {
   const fake = await serve(copies, new Set(["copy_old"]));
   try {
-    assert.equal(await sweep(fake.url), 1);
+    assert.equal(await sweep(fake.url, ownIds), 1);
   } finally {
     fake.server.close();
   }
@@ -123,7 +139,7 @@ test("closes every open card without approving anything before deleting", async 
   ];
   const fake = await serve(copies, new Set(), { messages });
   try {
-    assert.equal(await sweep(fake.url), 0);
+    assert.equal(await sweep(fake.url, ownIds), 0);
     const byCard = Object.fromEntries(fake.answers.map((a) => [a.messageId, a.answer]));
     assert.deepEqual(byCard, {
       send: "deny",
@@ -141,9 +157,9 @@ test("--stop stops a working copy and deletes it; without it the copy is skipped
   const own = [{ id: "copy_old", name: "测试副本 · 旧", updatedAt: old }];
   const fake = await serve(own, new Set(), { activeRuns });
   try {
-    assert.equal(await sweep(fake.url), 1);
+    assert.equal(await sweep(fake.url, ownIds), 1);
     assert.deepEqual(fake.stopped, []);
-    assert.equal(await sweep(fake.url, ["--stop"]), 0);
+    assert.equal(await sweep(fake.url, [...ownIds, "--stop"]), 0);
     assert.deepEqual(fake.stopped, ["copy_old"]);
     assert.equal(fake.live.size, 0);
   } finally {
@@ -156,7 +172,7 @@ test("--stop stops again when stopping queued a follow-up, and deletes once quie
   const own = [{ id: "copy_old", name: "测试副本 · 旧", updatedAt: old }];
   const fake = await serve(own, new Set(), { activeRuns, stopsUntilQuiet: 2 });
   try {
-    assert.equal(await sweep(fake.url, ["--stop"]), 0);
+    assert.equal(await sweep(fake.url, [...ownIds, "--stop"]), 0);
     assert.deepEqual(fake.stopped, ["copy_old", "copy_old"]);
     assert.equal(fake.live.size, 0);
   } finally {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Deletes the test role chats the harnesses create (their role, files and history with them),
 // once they have been idle for a while, through the product's own chat deletion: a test leaves
-// nothing behind on the shared environment. Real roles never match the copy marks. A copy with a
+// nothing behind on the shared environment. Without explicit IDs, only audit by name. A copy with a
 // run still working is skipped. Afterwards the copies are read again: any idle copy still present
 // exits 1, so a sweep that did nothing fails.
 //
@@ -51,7 +51,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SETTLE_MS = Number(process.env.RAKAZO_SETTLE_MS ?? 2_000);
 const ONLY = new Set((option("--only", "") ?? "").split(",").filter(Boolean));
 // Copies the harnesses and verification runs make: a "测试副本 · ", "测试固定 · " or "[验证用N]"
-// prefix, or a "（测试副本）" / "（测试 · JD 副本）" suffix. Real roles never carry these marks.
+// prefix, or a "（测试副本）" / "（测试 · JD 副本）" suffix. Marks are for reporting only.
 const COPY = /^测试副本 · |^测试固定 · |^\[验证用\d+\] |（测试副本）$|（测试 · JD 副本）$/;
 const ARCHIVED = args.includes("--archived");
 const STOP = args.includes("--stop");
@@ -130,7 +130,7 @@ const groups = await copyGroups();
 let removed = 0;
 const skipped = [];
 // Retain the final idle-copy assertion. Only this run's explicit IDs may be deleted.
-for (const group of matches && !ONLY.size ? [] : idleCopies(groups)) {
+for (const group of ONLY.size ? idleCopies(groups) : []) {
   // An archived chat's thread is no longer readable, and nothing runs in it.
   const { activeRuns = [] } = group.archived
     ? {}

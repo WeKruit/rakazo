@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import path from "node:path";
 import test from "node:test";
 import { acquireLease, resourceKey, schedulePlays } from "./play-scheduler.mjs";
@@ -51,4 +53,55 @@ test("A1 and B overlap, A1 and A2 do not, and a second session cannot take the s
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a busy lease skips to another mailbox and releases a partial claim before other work", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "sim-leases-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const prefix = "same-host-name".repeat(4);
+  const busy = prefix + "a";
+  const idle = prefix + "b";
+  await acquireLease(dir, busy, "other");
+  const started = [];
+  await assert.rejects(schedulePlays([
+    { id: "blocked", resources: ["calendar", busy] },
+    { id: "available", resources: ["calendar"], anyOf: [busy, idle] },
+  ], {
+    workers: 2, owner: "this-run", leaseDir: dir,
+    run: async (task) => started.push(task.assigned),
+  }), /blocked/);
+  assert.deepEqual(started, [idle]);
+  assert.equal((await acquireLease(dir, "calendar", "next")).ok, true);
+  assert.equal((await acquireLease(dir, busy, "next")).ok, false);
+});
+
+test("cross-process resources stay claimed together and a failed play releases them", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "sim-leases-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await assert.rejects(schedulePlays([{ id: "one", resources: ["account", "calendar"] }], {
+    workers: 1, leaseDir: dir, owner: "A", ttlMs: 180,
+    run: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 310));
+      assert.equal((await acquireLease(dir, "calendar", "B")).ok, false);
+      throw Error("play failed");
+    },
+  }), /play failed/);
+  assert.equal((await acquireLease(dir, "account", "next")).ok, true);
+  assert.equal((await acquireLease(dir, "calendar", "next")).ok, true);
+});
+
+test("two independent processes competing for an expired lease have one winner", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "sim-leases-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await acquireLease(dir, "account", "previous", { now: 0 });
+  const script = `
+    import { acquireLease } from ${JSON.stringify(new URL("./play-scheduler.mjs", import.meta.url).href)};
+    const lease = await acquireLease(process.argv[1], "account", process.argv[2]);
+    console.log(lease.ok);
+  `;
+  const claims = await Promise.all(["A", "B"].map(async (owner) => {
+    const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", script, dir, owner]);
+    return stdout.trim();
+  }));
+  assert.deepEqual(claims.sort(), ["false", "true"]);
 });

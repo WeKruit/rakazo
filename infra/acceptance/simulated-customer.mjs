@@ -35,7 +35,6 @@ import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 
 import { spawn } from "node:child_process";
 import os from "node:os";
-import { isolatedStage } from "./account-isolation-checks.mjs";
 import { releaseAccountCleanup, releaseFixtureLabel, releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
 import { observeReportingResults, recordSubsetCards, reportingObservationProblems, reportingSubsetProblems } from "./fixtures/reporting-observation.mjs";
 import { reportingProfiles } from "./fixtures/reporting-search.mjs";
@@ -52,7 +51,7 @@ import { recruiterActionRules, recruiterObservation, reopenSubmittedMailProfile 
 import { readModelJson } from "./model-json.mjs";
 import path from "node:path";
 import { newRoleGroups, prepareTemplateRole, verifyPreparedRole } from "./fixtures/template-role.mjs";
-import { cleanupOwned, createOwned, rememberCreated } from "./owned-cleanup.mjs";
+import { ownedRoleGroups } from "./owned-cleanup.mjs";
 import { resourceKey, samplePlan, schedulePlays } from "./play-scheduler.mjs";
 import {
   initialRoleProblem,
@@ -1140,14 +1139,6 @@ async function play(journey, label, owner, mailbox, out) {
   }
   if (journey.checkInterestReply) await outreachMail();
   const user = client();
-  const owned = createOwned(label);
-  let ownedMark = 0;
-  const rawRpc = user.rpc.bind(user);
-  user.rpc = async (route, input) => {
-    const result = await rawRpc(route, input);
-    rememberCreated(owned, route, result);
-    return result;
-  };
   let credentials = mailbox;
   let verifyModel;
   if (SHARED[journey.account]) credentials = SHARED[journey.account];
@@ -1156,33 +1147,10 @@ async function play(journey, label, owner, mailbox, out) {
     await user.auth(...credentials);
     if (journey.account === "batch") await withoutContactLookups(user.rpc);
   }
-  // A reused account first goes quiet and loses what earlier plays left; a new one has nothing to clear.
-  if (journey.account && !credentials.fresh && journey.account !== "restored") {
-    // The real-calendar recruiter's other chats are not ours to stop or answer.
-    if (journey.account !== "realCalendar") {
-      // Waiting for a reused account to go quiet watches only its working chats, not every role.
-      watchFrom(user.rpc, Date.now());
-      await settle(user.rpc, { quietMs: 15_000, limitMs: 2 * 60_000 });
-    }
-    // Roles earlier plays of this journey left behind (idle an hour, so not a play running now).
-    // Journeys whose candidate is the one stage test mailbox share that address, so a role any of
-    // them left behind already holds it and would make the next play's first email a repeat.
-    const leftovers = (
-      journey.realCandidateMailbox ? JOURNEYS.filter((other) => other.realCandidateMailbox) : [journey]
-    ).flatMap((other) => (other.leftover ? [other.leftover] : []));
-    if (leftovers.length && !KEEP_DATA) {
-      const old = (await groupsOf(user.rpc)).filter((group) =>
-        leftovers.some((pattern) => pattern.test(group.name ?? "")),
-      );
-      if (old.length)
-        await removeRoles(
-          credentials,
-          old.map((group) => group.id),
-          label,
-          { idleHours: 1 },
-        );
-    }
-    if (journey.account === "mailbox") await forgetEarlierPlays(user.rpc, label);
+  // A lease grants exclusive use for this play, never ownership of the account's history.
+  if (journey.account && !credentials.fresh && !["restored", "realCalendar"].includes(journey.account)) {
+    watchFrom(user.rpc, Date.now());
+    await settle(user.rpc, { quietMs: 15_000, limitMs: 2 * 60_000 });
   }
   if (!journey.account) {
     const email = `kruit-sim-${RELEASE_CANARY ? releaseFixtureLabel(journey.name) : journey.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
@@ -1221,8 +1189,8 @@ async function play(journey, label, owner, mailbox, out) {
   const initialGroups = await groupsOf(rpc);
   const groupsBefore = new Set(initialGroups.map((group) => group.id));
   // Archived roles the account already had are not roles this play opened.
-  if (initialRole) for (const id of await newRoleGroups(rpc, groupsBefore)) groupsBefore.add(id);
-  ownedMark = owned.ids.groups.length;
+  if (initialRole || (journey.account && !credentials.fresh && journey.account !== "restored"))
+    for (const id of await newRoleGroups(rpc, groupsBefore)) groupsBefore.add(id);
   const restored = journey.account === "restored" ? initialGroups.find(group =>
     group.id === process.env.RAKAZO_RESTORED_GROUP && group.id.startsWith("role-")) : undefined;
   if (journey.account === "restored" && !restored) throw new Error("The authenticated recruiter cannot open the restored role");
@@ -1364,10 +1332,8 @@ async function play(journey, label, owner, mailbox, out) {
   if (invented) journey = { ...journey, goals: invented };
   const kruit = (await groupsOf(rpc)).find((group) => group.id.startsWith("recruiting-global-"));
   if (!kruit) throw new Error("the account has no Kruit conversation");
-  // A reused account's Kruit chat carries earlier plays' answers, which Kruit repeats instead of
-  // acting (stage 12-15: "tagging is unavailable", no tool call). The product's own Clear starts
-  // a new session, as a recruiter would.
-  if (journey.freshKruit && journey.account && !credentials.fresh) await rpc("threads/clear", { groupId: kruit.id });
+  if (journey.freshKruit && journey.account && !credentials.fresh)
+    throw new InfraError("A clean main conversation needs a fresh account.");
   // A journey about pages can only be judged by looking at them, so it always uses the browser.
   // The screen a recruiter of this journey uses, sent with each message as the web composer does.
   const screenLocale = journey.chinese ? "zh-CN" : "en";
@@ -2172,38 +2138,31 @@ async function play(journey, label, owner, mailbox, out) {
   } finally {
     if (reporting) await reporting.finish();
     await ui?.close();
-    if (!restored) {
-      const made = owned.ids.groups.slice(ownedMark);
-      await cleanupOwned(
-        {
-          owner: label,
-          ids: { users: [], workspaces: [], roles: [], threads: [], runs: [], outbound: [], groups: made, cards: [] },
-        },
-        {
-          holder: label,
-          stopGroup: (id) => rpc("threads/stop", { groupId: id, scope: "all" }).catch(() => undefined),
-        },
-      ).catch((error) => log(`${label}: stop failed: ${error.message}`));
-    }
     await states.stop();
     unfollowAll(rpc);
-    // A reused account keeps every role a play opens, so the next play would start among them:
-    // delete the roles this play made, so plays stay independent. Fixture accounts run one play
-    // at a time, so that is every role made since it started, whatever Kruit named it (round 6
-    // 12-20: a role named without the play's tag stayed, and the next play emailed its people's
-    // old addresses). An account made for this play is deleted with everything in it.
-    // The deletion waits until the judge has run and journey.json is written when the caller
-    // asked for that (round AE: the rows behind a veto were gone before anyone could check them).
+    // Fresh users belong to this play. On reused accounts only a creation receipt
+    // tied to one of this play's sends authorizes cleanup, including after a retry.
     let cleanup;
-    if (journey.account && !credentials.fresh) {
-      const made = owned.ids.groups.slice(ownedMark);
-      cleanup = async () => { if (made.length) await removeRoles(credentials, made, label); };
-    } else
+    if (!journey.account || credentials.fresh) {
       cleanup = () => user.deleteAccount(...credentials).catch((error) =>
         log(`${label}: test account not deleted: ${error.message}`),
       );
+    } else if (!restored && !KEEP_DATA) {
+      const made = ownedRoleGroups({
+        home: kruit.id,
+        previous: groupsBefore,
+        prepared: initialRole,
+        actions: turns.flatMap((turn) => turn.replyTo ?? []),
+        messages: await rpc("threads/messages", { groupId: kruit.id }).then((page) => page.messages ?? [], () => []),
+        restored,
+      });
+      for (const groupId of made)
+        await rpc("threads/stop", { groupId, scope: "all" }).catch((error) =>
+          log(`${label}: stop failed: ${error.message}`));
+      cleanup = async () => { if (made.length) await removeRoles(credentials, made, label); };
+    }
     if (!cleanupAfterJudge.has(label)) {
-      if (!KEEP_DATA) await cleanup();
+      if (!KEEP_DATA) await cleanup?.();
     } else if (!cleanupAfterJudge.get(label)) cleanupAfterJudge.set(label, cleanup);
   }
 }
@@ -2225,102 +2184,16 @@ async function rolesOpened(rpc, include) {
     }),
   );
 }
-/**
- * Closes the cards earlier plays left waiting on a reused account (over an hour old), without
- * approving anything, so a play measures what Kruit does now: a pending card from before makes
- * Kruit rightly hold back a new one, and the play would grade that leftover.
- */
-async function closeStaleCards(rpc, label) {
-  const LATER = /(稍后|以后|先不|跳过|暂不|不用|取消|later|skip|not now|cancel)/i;
-  let closed = 0;
-  for (const group of await groupsOf(rpc)) {
-    if (!group.needsInput && !group.id.startsWith("recruiting-global-")) continue;
-    for (const message of await messagesOf(rpc, group.id)) {
-      if (!message.runId || Date.now() - Date.parse(message.createdAt) < 60 * 60_000) continue;
-      for (const block of openCards(message)) {
-        const later = (block.actions ?? []).find((action) => LATER.test(action.label ?? ""));
-        const answer = block.approvalEffectId
-          ? "deny"
-          : later
-            ? later.id
-            : block.requestedSchema
-              ? { action: "decline" }
-              : undefined;
-        if (answer === undefined || block.input === "secret") continue;
-        await rpc("threads/answer", {
-          groupId: group.id,
-          runId: message.runId,
-          messageId: message.id,
-          answer,
-        })
-          .then(() => (closed += 1))
-          .catch(() => {});
-      }
-    }
-  }
-  if (closed) log(`${label}: closed ${closed} card(s) earlier plays left waiting`);
-}
-/**
- * Empties what earlier plays had Kruit remember on a reused mailbox account (one play holds it at
- * a time). A preference one play's recruiter stated, such as "send nothing before Monday", is
- * otherwise followed in the next play, which then grades a refusal its recruiter never caused.
- */
-async function forgetEarlierPlays(rpc, label) {
-  let emptied = 0;
-  for (const scope of ["user", "bot"])
-    for (const doc of await rpc("memory/list", { scope })) {
-      if (!doc.content) continue;
-      await rpc("memory/update", {
-        documentId: doc.id,
-        content: "",
-        expectedRevision: doc.revision,
-      });
-      emptied += 1;
-    }
-  if (emptied) log(`${label}: emptied ${emptied} memory document(s) earlier plays left`);
-}
-/** Deletes the roles one play opened on a reused account, through the shared removal script. */
-/**
- * Accounts earlier plays left behind, including plays that died with the password: the owner
- * removes example.com accounts with no run or sign-in for a day. Fixture accounts (the sender and
- * batch accounts, every account named in this run's environment) and the prefixes in
- * RAKAZO_KEEP_TEST_ACCOUNTS (comma-separated, e.g. accounts kept to trace a failure) stay.
- */
-async function removeIdleTestAccounts() {
-  if (KEEP_DATA) return;
-  const keepPrefixes = [
-    "kruit-sim-sender-",
-    "kruit-sim-batch",
-    "role-roster-",
-    "launch-walk-",
-    ...[...MAILBOXES, BATCH, ONBOARDED, RESTORED].map(([email]) => email),
-    ...(process.env.RAKAZO_KEEP_TEST_ACCOUNTS ?? "").split(","),
-  ]
-    .map((prefix) => prefix?.trim().toLowerCase())
-    .filter((prefix) => prefix && prefix.length >= 3);
-  for (let call = 0; call < 8; call += 1) {
-    let result;
-    try {
-      result = await owner.rpc("deployment/removeIdleTestAccounts", { idleHours: 24, keepPrefixes });
-    } catch (error) {
-      console.warn(`Idle test accounts not removed: ${error.message}`);
-      return;
-    }
-    if (result.removed.length) console.log(`Removed ${result.removed.length} idle test accounts.`);
-    for (const { email, error } of result.failed) console.warn(`Could not remove ${email}: ${error}`);
-    if (!result.more || !result.removed.length) return;
-  }
-}
-
-function removeRoles([email, password], groupIds, label, { idleHours = 0 } = {}) {
+function removeRoles([email, password], groupIds, label) {
   return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
       [
         path.join(import.meta.dirname, "remove-test-copies.mjs"),
         "--idle-hours",
-        String(idleHours),
-        ...(idleHours ? [] : ["--stop"]),
+        "0",
+        "--stop",
+        "--archived",
         "--only",
         groupIds.join(","),
       ],
@@ -2946,8 +2819,6 @@ if (privateMailObservation && (!UI || plays.length !== 1 || !plays[0].journey.ch
   throw new Error("--observe-mail requires one fresh, loopback UI journey and synthetic mailboxes");
 const owner = client();
 await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
-// Keep the current play’s normal teardown. Never reap other teams’ accounts in isolated QA.
-if (!isolatedStage(process.env)) await removeIdleTestAccounts();
 // Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox
 // where the backend serves the emulated mail (a branch backend); elsewhere they are not run.
 if ((LOCAL || !MAILBOXES.length) && !FRESH_SENDER) {
@@ -2957,49 +2828,26 @@ if ((LOCAL || !MAILBOXES.length) && !FRESH_SENDER) {
   );
   if (emulated) FRESH_SENDER = "sender{n}@branch-mail.example.test";
 }
-// A mailbox journey waits for a free mailbox account.
-const freeMailboxes = [...MAILBOXES];
-const waiting = [];
-let senders = 0;
-async function freshMailbox(route = "outreach") {
+async function freshMailbox(sender) {
   const email = `kruit-sim-sender-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
   const password = `Sim-${crypto.randomUUID()}`;
   await owner.rpc("deployment/createAccount", { email, name: "Noah Reed", password });
-  if (route === "outreach") {
-    senders += 1;
+  if (sender) {
     await owner.rpc("deployment/assignSendingMailbox", {
       accountEmail: email,
-      mailbox: FRESH_SENDER.replace("{n}", String(senders)),
+      mailbox: sender,
       displayName: "Noah Reed",
     });
   }
   return Object.assign([email, password], { fresh: true });
 }
-const takeMailbox = () =>
-  FRESH_SENDER
-    ? freshMailbox()
-    : !MAILBOXES.length
-      ? Promise.reject(
-          new InfraError(
-            "no mailbox account was given and this environment serves no emulated mail (pnpm sim:branch does)",
-          ),
-        )
-      : freeMailboxes.length
-        ? Promise.resolve(freeMailboxes.pop())
-        : new Promise((r) => waiting.push(r));
-const giveBack = (mailbox) =>
-  FRESH_SENDER
-    ? undefined
-    : waiting.length
-      ? waiting.shift()(mailbox)
-      : freeMailboxes.push(mailbox);
 if (privateMailObservation) {
   const { journey } = plays[0], label = journey.name + "#1", out = path.join(OUT, label);
   const ready = await fetch(BASE + "/__e2e/outreach-observation");
   if (!ready.ok || (await ready.json()).length) throw new Error("A fresh sweep-first mailbox fixture is required");
   fs.mkdirSync(out, { recursive: true });
   let result, error;
-  try { result = await play(journey, label, owner, await takeMailbox(), out); }
+  try { result = await play(journey, label, owner, await freshMailbox(FRESH_SENDER.replace("{n}", "1")), out); }
   catch (cause) { result = cause.partial ?? {}; error = cause.message; }
   const notifications = await fetch(BASE + "/__e2e/outreach-observation").then(r => r.json());
   const checks = result.mail ? interestReplyProblems(result) : ["No provider mail readback"];
@@ -3031,14 +2879,26 @@ if (!gateStopped && plays.length) {
   const host = new URL(BASE).host;
   const leaseDir = process.env.RAKAZO_LEASE_DIR ?? path.join(os.tmpdir(), "rakazo-resource-leases");
   const runOwner = process.env.RAKAZO_RUN_OWNER ?? randomUUID();
+  let senders = 0;
+  const accountKey = (email) => resourceKey(host, "account", email);
   const scheduled = plays.map((play) => {
-    const shared = SHARED[play.journey.account];
-    const fixedMailbox = play.journey.account === "mailbox" && !FRESH_SENDER;
+    const { journey } = play;
+    const shared = SHARED[journey.account];
+    const personalGmail = journey.isolatedPersonalGmail ||
+      (journey.isolatedPanelGmail && process.env.RAKAZO_SIM_PRIVATE_PANEL === "1");
+    const mailbox = journey.account === "mailbox" && !personalGmail;
+    const sender = mailbox && FRESH_SENDER?.replace("{n}", String(++senders));
     return {
       id: `${play.journey.name}#${play.sample}`,
       play,
-      resources: shared ? [resourceKey(host, "account", shared[0])] : [],
-      anyOf: fixedMailbox ? MAILBOXES.map((pair) => resourceKey(host, "mailbox", pair[0])) : [],
+      personalGmail,
+      sender,
+      resources: [
+        ...(shared ? [accountKey(shared[0])] : []),
+        ...(sender ? [resourceKey(host, "mailbox", sender)] : []),
+        ...(journey.realCandidateMailbox ? [resourceKey(host, "mailbox", CANDIDATE_MAILBOX)] : []),
+      ],
+      anyOf: mailbox && !sender ? MAILBOXES.map((pair) => accountKey(pair[0])) : [],
     };
   });
   const ran = await schedulePlays(scheduled, {
@@ -3048,8 +2908,7 @@ if (!gateStopped && plays.length) {
     run: async (task) => {
       const { journey, sample } = task.play;
       if (journey.account !== "mailbox") return runOne(journey, sample, owner);
-      const personalGmail = journey.isolatedPersonalGmail ||
-        (journey.isolatedPanelGmail && process.env.RAKAZO_SIM_PRIVATE_PANEL === "1");
+      const { personalGmail, sender } = task;
       if (journey.isolatedPersonalGmail) {
         const { isIsolatedAddress } = await import("./fixtures/loopback-mail.mjs");
         loopbackMailOrigin(ORIGIN);
@@ -3058,11 +2917,10 @@ if (!gateStopped && plays.length) {
             (await proof.json()).transport !== "in-process mail emulator")
           throw new Error("The isolated personal Gmail journey requires a confirmed emulated mailbox.");
       }
-      const mailbox = personalGmail
-        ? await freshMailbox("own_gmail")
-        : FRESH_SENDER
-          ? await freshMailbox()
-          : MAILBOXES.find((pair) => resourceKey(host, "mailbox", pair[0]) === task.assigned);
+      const mailbox = personalGmail || sender
+        ? await freshMailbox(sender)
+        : MAILBOXES.find((pair) => accountKey(pair[0]) === task.assigned);
+      if (!mailbox) throw new InfraError("This play needs an available mailbox account.");
       return runOne(journey, sample, owner, mailbox);
     },
   });
