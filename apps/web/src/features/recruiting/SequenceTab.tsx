@@ -245,12 +245,6 @@ export function SequenceTab(
   const [contentTab, setContentTab] = useState<"email" | "job">("email");
   const [reload, setReload] = useState(0);
   const ready = crm.status === "ready" ? crm.target : null;
-  const campaigns = useCrmPages(
-    crm,
-    "roleCampaigns",
-    ready ? { crmRoleId: ready.crmRoleId } : null,
-    props,
-  );
   const campaignScope = JSON.stringify([props.spaceId, props.roleId, props.conversation, ready]);
   const requestedCampaign = props.requestedCampaign?.id;
   const requestedServer = props.requestedCampaign?.serverId;
@@ -799,8 +793,8 @@ export function SequenceTab(
           ) : null}
         </>
       ) : null}
-      {campaigns.loading || people.loading ? <TabLoading /> : null}
-      {campaigns.failed || people.failed ? (
+      {people.loading ? <TabLoading /> : null}
+      {people.failed ? (
         <TabNotice alert>
           <Trans>Could not load candidate records. Try refreshing.</Trans>
         </TabNotice>
