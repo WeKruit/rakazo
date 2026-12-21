@@ -111,9 +111,14 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   49: "5f1a1e03c49cb8309fc6f58ce0ed491db08e9e6c7dbec7ca78c328f3a39a4c0e",
   // 50: optional exclusion summary on the reviewed send card.
   50: "6675a7fa08dd52c7ee144304603a3ca8ef3c8763dfcc50ba91712e38ee834dcf",
+  // 51: messages may carry the ordered candidate keys selected in this role.
+  51: "718853851aa9c704f7b2cfab6fe4087294e72cc1e1b6779f7a661058164f73ea",
 };
 
 const OLD_ROWS: unknown[] = [
+  { kind: "text", text: "Show the draft", recruitingContext: {
+    roleTitle: "Engineer", contact: { name: "Taylor", reference: "contact-1", intent: "email_draft" },
+  } },
   {
     kind: "ask", text: "Send the draft?", status: "pending", approvalEffectId: "before-summary",
     reviewedEmails: [{ to: ["a@example.test"], subject: "Interview", body: "Hello" }],

@@ -7393,8 +7393,6 @@ it("renders the sourcing workspace from saved findings and uses native draft, sh
       roleId: role.id,
       candidateKey: candidate.candidateKey,
       roleTitle: role.title,
-      roleId: role.id,
-      candidateKey: candidate.candidateKey,
       name: candidate.name,
       intent: "email_draft",
     }),
