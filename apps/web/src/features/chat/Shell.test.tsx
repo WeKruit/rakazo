@@ -15,7 +15,7 @@ import type {
   ThreadMessage,
 } from "@rakazo/contracts";
 import * as CoreModule from "@rakazo/core";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act, createRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -25,26 +25,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as ChatContextModule from "./recruiting-chat-context";
 
 vi.mock("../recruiting/LazyViews", () => import("../recruiting/lazy-views-eager"));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return {
-    useLingui: () => ({ t, i18n: { locale: "en" } }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-    Plural: ({
-      _1,
-      one,
-      other,
-      value,
-    }: {
-      _1?: string;
-      one?: string;
-      other: string;
-      value: number;
-    }) => (value === 1 ? (_1 ?? one ?? other) : other).replace("#", String(value)),
-  };
-});
-
 const chatContext = vi.hoisted(() => ({
   api: undefined as ChatContextModule.RecruitingChatContextApi | undefined,
 }));
@@ -4799,89 +4779,6 @@ describe("Composer", () => {
     pressEnter(textarea);
     await act(async () => {});
     expect(onSend.mock.calls[0]?.[0]).toBe("see https://example.com/jobs/1 please");
-  });
-
-  it("restores ordered selection fragments and retries the same draft across reload", async () => {
-    const ref = createRef<ComposerHandle>();
-    const send = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
-    const draftKey = "group:selected";
-    const props = { ref, draftKey, selectionScope: { account: "account", roleId: "role" } };
-    const first = renderComposer(send, props);
-    type(first, "Compare");
-    for (const candidateKeys of [["b", "a"], ["a", "c"]])
-      act(() => ref.current!.insertContext({ draftKey, text: "Avery", selection: { roleId: "role", candidateKeys } }));
-    pressEnter(first);
-    await act(async () => {});
-    expect(send).toHaveBeenCalledWith("Compare\n\nAvery\n\nAvery", [], expect.any(String),
-      { selection: { roleId: "role", candidateKeys: ["b", "a", "c"] } });
-    act(() => root?.unmount());
-    container?.remove();
-    const second = renderComposer(send, props);
-    pressEnter(second);
-    await act(async () => {});
-    expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
-  });
-
-  it.each([[0, "b"], [5, "a"]] as const)("keeps only the untouched namesake after deletion at %s", async (caret, remaining) => {
-    const ref = createRef<ComposerHandle>();
-    const send = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
-    const draftKey = "group:duplicates";
-    const textarea = renderComposer(send, { ref, draftKey, selectionScope: { account: "account", roleId: "role" } });
-    for (const key of ["a", "b"])
-      act(() => ref.current!.insertContext({ draftKey, text: "Avery", selection: { roleId: "role", candidateKeys: [key] } }));
-    pressEnter(textarea);
-    await act(async () => {});
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "Avery");
-      textarea.setSelectionRange(caret, caret);
-      textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    pressEnter(textarea);
-    await act(async () => {});
-    expect(send.mock.calls[1]?.[2]).not.toBe(send.mock.calls[0]?.[2]);
-    expect(send.mock.calls[1]?.[3]?.selection).toEqual({ roleId: "role", candidateKeys: [remaining] });
-  });
-
-  it("keeps the next namesake draft when the earlier selection is accepted", async () => {
-    const ref = createRef<ComposerHandle>();
-    let accept = (_ok: boolean) => {};
-    const send = vi.fn().mockImplementationOnce(() => new Promise<boolean>(resolve => { accept = resolve; }))
-      .mockResolvedValue(true);
-    const draftKey = "group:replacement";
-    const props = { draftKey, ref, selectionScope: { account: "account", roleId: "role" } };
-    const textarea = renderComposer(send, props);
-    const insert = (key: string) => act(() => ref.current!.insertContext({
-      draftKey, text: "Avery", selection: { roleId: "role", candidateKeys: [key] },
-    }));
-    insert("first");
-    pressEnter(textarea);
-    insert("second");
-    await act(async () => accept(true));
-    expect(textarea.value).toBe("Avery");
-    act(() => root?.unmount());
-    container?.remove();
-    pressEnter(renderComposer(send, props));
-    await act(async () => {});
-    expect(send.mock.calls[1]?.[3]?.selection.candidateKeys).toEqual(["second"]);
-  });
-
-  it("keeps ordered namesake keys on the selected draft only", async () => {
-    const ref = createRef<ComposerHandle>();
-    const send = vi.fn().mockResolvedValue(true);
-    const textarea = renderComposer(send, { ref, selectionScope: { account: "account", roleId: "role" } });
-    const selection = { roleId: "role", candidateKeys: ["second", "first"] };
-    const text = "Review Avery and Avery";
-    const insert = () => act(() => ref.current?.insertContext({ draftKey: "bot:bot-1", text, selection }));
-    insert();
-    expect(textarea.value).toBe(text);
-    pressEnter(textarea);
-    await act(async () => {});
-    expect(send).toHaveBeenCalledWith(text, [], expect.any(String), { selection });
-    insert();
-    type(textarea, "Different request");
-    pressEnter(textarea);
-    await act(async () => {});
-    expect(send).toHaveBeenLastCalledWith("Different request", [], expect.any(String));
   });
 
   it("clears the draft once the message is sent", async () => {

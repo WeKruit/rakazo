@@ -1,8 +1,28 @@
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
-import { act, createRef, type ComponentProps } from "react";
+import { act, createRef, type ComponentProps, type ReactNode } from "react";
 import { vi } from "vitest";
 import type { Composer } from "./Composer";
+
+vi.mock("@lingui/react/macro", () => {
+  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
+    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
+  return {
+    useLingui: () => ({ t, i18n: { locale: "en" } }),
+    Trans: ({ children }: { children: ReactNode }) => children,
+    Plural: ({
+      _1,
+      one,
+      other,
+      value,
+    }: {
+      _1?: string;
+      one?: string;
+      other: string;
+      value: number;
+    }) => (value === 1 ? (_1 ?? one ?? other) : other).replace("#", String(value)),
+  };
+});
 
 export const bob: ComposerMention = { kind: "bot", id: "bot-2", name: "Bob" };
 export const summarize: AgentSkillCatalogEntry = {
