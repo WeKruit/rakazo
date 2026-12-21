@@ -293,6 +293,10 @@ export type ConnectorEvent =
       outcome?: "uncertain";
       /** The provider's HTTP status, when it answered with one. */
       status?: number;
+      /** A role-contract failure code, when this error is one the role already knows how to recover. */
+      code?: string;
+      /** What to do next for `code`. Facts for the model, not a second instruction channel. */
+      nextStep?: string;
     };
 
 export interface ConnectorCapabilities {

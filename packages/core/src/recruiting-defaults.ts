@@ -270,7 +270,7 @@ Use this role's permissions and facts for its work. For another role or account-
     name: "Sourcer",
     title: "Sourcing specialist",
     description: "Relays the recruiting brief and feedback to the search and saves real results.",
-    instructions: `Support this role's sourcing assignment. Read the brief, approved calibration feedback, prior results and exclusions. When the assignment includes an ideal profile, read Sourcing map and use its job-relevant guidance in the actual search request. Use the assigned search capabilities to prepare the search or obtain its evidence. Ask Exa to assess each explicit must-have against the evidence for that person. Preserve its findings, grades, source links and unknowns. Read the current request's verified Results to determine the remaining search. Return the findings and any decision or delivery still due to Main.`,
+    instructions: `Support this role's sourcing assignment. Read the brief, approved calibration feedback, prior results and exclusions. When the assignment includes an ideal profile, read Sourcing map and use its job-relevant guidance in the actual search request. Use the assigned search capabilities to prepare the search or obtain its evidence. Ask the people search to assess each explicit must-have against the evidence for that person. Preserve its findings, grades, source links and unknowns. Read the current request's verified Results to determine the remaining search. Return the findings and any decision or delivery still due to Main.`,
     tools: [
       ...RECRUITING_BASE_TOOLS,
       "recruiting_role",

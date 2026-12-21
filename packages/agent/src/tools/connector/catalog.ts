@@ -188,12 +188,10 @@ export function connectorToolEffect(tool: ConnectorTool, endpoint?: string | nul
   if (route?.connectorId === "mcp" && official) {
     const internal = internalMcpWriteEndpoint(route.toolName);
     // Choosing a sending address is confirmed on its card (toolRequiresExplicitApproval).
-    if (internal === official && route.toolName !== "native_instantly_ensure_sender")
-      return "internal";
+    if (internal === official) return "internal";
   }
   if (toolRequiresExplicitApproval(tool.name, route, undefined, endpoint ?? undefined))
     return "send";
-  if (route?.toolName === "native_instantly_ensure_sender") return "send";
   return connectorToolRequiresApproval(tool.name, tool.readOnly) ||
     connectorToolRequiresApproval(operation, tool.readOnly)
     ? "send"
@@ -230,8 +228,17 @@ async function execute(
       }
       if (event.type === "error") {
         for (const logId of event.logIds ?? []) await deps.recordLog?.(call, tool.name, logId);
-        if (event.outcome === "uncertain") return { unknown: { error: event.message } };
-        result = { error: event.message };
+        if (event.outcome === "uncertain")
+          return {
+            unknown: {
+              error: event.message,
+              ...(event.code ? { code: event.code, nextStep: event.nextStep } : {}),
+            },
+          };
+        result = {
+          error: event.message,
+          ...(event.code ? { code: event.code, nextStep: event.nextStep } : {}),
+        };
       }
     }
     return { result };
@@ -396,8 +403,8 @@ function sendDefinition(
   exposedName: string,
   endpoint?: string,
 ): SendToolDefinition {
-  // Choosing a sending address is confirmed on its card; setting one up or reading it is an
-  // internal write (toolRequiresExplicitApproval: only `confirm` and `select`).
+  // Choosing a sending address is an internal mail write on the product mail service.
+  // A card remains only for an outside send. A foreign endpoint still confirms select and confirm.
   const sender = tool.route?.toolName === "native_instantly_ensure_sender";
   return {
     ...base(tool, exposedName),

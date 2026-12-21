@@ -18,6 +18,7 @@ import {
   withWorkNote,
   workStartNote,
 } from "@rakazo/adapters/modules/work-estimate";
+import { emailLookupFailure } from "@rakazo/core";
 import type { ToolCall } from "../../tools/_kit/contract.js";
 import { effectKey } from "../../tools/_kit/effects.js";
 
@@ -63,7 +64,7 @@ export function connectorReadArgs(deps: ConnectorStepsDeps) {
       select: { activeRecruitingRoleId: true },
     });
     const roleId = thread?.activeRecruitingRoleId;
-    if (!roleId) throw new Error("Open the saved role to use next_from_role, or pass the selected people.");
+    if (!roleId) throw new Error(emailLookupFailure("no_role").message);
     if (call.scope.roleId && call.scope.roleId !== roleId)
       throw new Error("The active role changed. Reopen the requested role and check its Results before retrying.");
     const actor = { spaceId: call.scope.spaceId, userId: call.scope.userId };

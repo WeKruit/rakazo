@@ -74,6 +74,7 @@ export function claudeRecruitingSpecialists(
         const access = specialistReadAccess(bot, config.toolSet.byName.get(config.storedToolName(name)));
         return access ? [{ name, access }] : [];
       });
+      const readsReceipts = bot.key === "outreach" || bot.key === "scheduling";
       const restricted = available.flatMap(({ name, access }) =>
         typeof access === "boolean" ? [] : [name + ": " + access.join(", ")],
       );
@@ -91,7 +92,7 @@ export function claudeRecruitingSpecialists(
             .filter(Boolean)
             .join("\n\n"),
           model: "inherit",
-          tools: available.map(({ name }) => PREFIX + name),
+          tools: [...available.map(({ name }) => PREFIX + name), ...(readsReceipts ? [`${PREFIX}read_send_receipts`] : [])],
         },
       ];
     }),
@@ -282,6 +283,9 @@ export function createClaudeToolServer(
             },
             {
               name: "read_send_receipts",
+              ...([...config.toolSet.byName.values()].some((tool) => tool.effect === "send") || peer.title === "kruit"
+                ? { _meta: { "anthropic/alwaysLoad": true } }
+                : {}),
               description:
                 "Read direct Gmail sends, role outreach, test emails and candidate replies by recipient or role. For kind=test, confirmed_pending means approved and awaiting a provider outcome. Only provider_acknowledged confirms acceptance of the test. Never count tests as candidate delivery. Kruit includes its own sends and the account’s active roles. Each confirmed Gmail delivery identifies the original sending connection (provider.sourceId), messageId and threadId. Use that connection and those IDs for provider reads. For a clickable original in a report, use the returned provider.inboxUrl. Each receipt shows the card, questions asked while it was pending, when they were answered, and the human decision. Results of sending a role's emails record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards. Calendar invitations and their guests' current responses are not receipts here; recruiting_candidates operation interviews reads them from the calendar. mailService lists each person emailed as the mail service last reported them (waiting with the next send time, sent, replied, paused, stopped, bounced, unsubscribed; last email, last reply, observedAt; roleArchived when its role is archived) with counts over all of them; it is refreshed after each send, on each reply and every 15 minutes while sending.",
               inputSchema: {
@@ -522,6 +526,10 @@ export function createClaudeToolServer(
         )
       )
         return decision("deny", "This skill is outside this agent's current catalog.");
+    }
+    if (name === "read_send_receipts" && peer.recruiting && (!specialist || specialist.key === "outreach" || specialist.key === "scheduling")) {
+      permitted.set(id, { name, args: tool_input as Record<string, unknown>, run: await active() });
+      return decision("allow");
     }
     if (event.agent_id) {
       const definition = config.toolSet.byName.get(config.storedToolName(name));

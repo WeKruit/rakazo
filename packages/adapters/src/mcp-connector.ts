@@ -29,6 +29,9 @@ import {
   GMAIL_SEND_TOOLS,
   GOOGLE_CALENDAR_ENDPOINT,
   GOOGLE_CALENDAR_SCHEDULING_TOOLS,
+  classifyEmailLookupError,
+  emailLookupFailure,
+  emailLookupNotices,
   platformToolGroup,
   recruitingBotKey,
 } from "@rakazo/core";
@@ -115,6 +118,7 @@ import { armOutreachSync } from "./outreach-people-sync.js";
 import {
   FULLENRICH_MCP,
   INSTANTLY_MCP,
+  deploymentContactKeys,
   platformMcpCredential,
   sharedInstantlyAccount,
   unconnectedOutreachMail,
@@ -2612,8 +2616,9 @@ export class McpConnector implements ConnectorProvider {
       const fullenrich = [material?.secret, headers.get("authorization")]
         .find((value): value is string => typeof value === "string" && value.length > 0)
         ?.replace(/^Bearer /i, "");
-      const contactout = process.env.CONTACTOUT_API_KEY?.trim();
-      const leadmagic = process.env.LEADMAGIC_API_KEY?.trim();
+      const deploymentKeys = deploymentContactKeys();
+      const contactout = deploymentKeys.contactout;
+      const leadmagic = deploymentKeys.leadmagic;
       redactions.push(...[fullenrich, contactout, leadmagic].filter((key): key is string => !!key));
       const result = await findEmails(input, {
         fetch: safeFetch,
@@ -2628,14 +2633,26 @@ export class McpConnector implements ConnectorProvider {
         result.summary.over_monthly_limit = overMonthlyLimit;
         if (month) result.summary.monthly_lookups = month;
       }
+      const notices = emailLookupNotices(result.summary);
       yield {
         type: "result",
         data: redactConnectorPayload(
-          { structuredContent: { source: "local_contact_lookup", ...result } },
+          {
+            structuredContent: {
+              source: "local_contact_lookup",
+              ...result,
+              ...(notices.length ? { code: notices[0]?.code, nextStep: notices[0]?.nextStep, notices } : {}),
+            },
+          },
           redactions,
         ),
       };
     } catch (error) {
+      const classified = classifyEmailLookupError(error);
+      if (classified) {
+        yield { type: "error", message: classified.message, code: classified.code, nextStep: classified.nextStep };
+        return;
+      }
       const detail =
         error instanceof z.ZodError
           ? ` Invalid arguments: ${describeArgumentError(error)}`
@@ -2643,8 +2660,14 @@ export class McpConnector implements ConnectorProvider {
             ? ` ${scopeRefusal(error)}`
             : error instanceof Error
               ? ` ${sanitizeConnectorError(error, redactions)}`
-              : " Check the current assigned connection.";
-      yield { type: "error", message: `Contact lookup failed.${detail}` };
+              : " Check the current assigned connection and continue with the addresses already held.";
+      const message = `Contact lookup failed.${detail}`;
+      if (message.includes("request_connection")) {
+        const failure = emailLookupFailure("unconfirmed");
+        yield { type: "error", message: failure.message, code: failure.code, nextStep: failure.nextStep };
+        return;
+      }
+      yield { type: "error", message };
     } finally {
       await safeFetch.close().catch(() => undefined);
     }

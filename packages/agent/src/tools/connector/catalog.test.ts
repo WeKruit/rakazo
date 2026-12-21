@@ -1,4 +1,7 @@
 import type { AdapterContext, ConnectorProvider, ConnectorTool } from "@rakazo/adapter-kit";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/adapters/modules/mcp-connector";
+import { withGmailOutreachRoute } from "@rakazo/adapters/modules/own-mailbox-sends";
+import { callPeopleSearchRun } from "@rakazo/adapters/modules/recruiting/search/people-search-runs";
 import {
   boundDirectApprovalRequest,
   GMAIL_MCP_ENDPOINT,
@@ -7,14 +10,16 @@ import {
 } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "@rakazo/adapters/modules/mcp-connector";
-import { callPeopleSearchRun } from "@rakazo/adapters/modules/recruiting/search/people-search-runs";
-import { withGmailOutreachRoute } from "@rakazo/adapters/modules/own-mailbox-sends";
 import type { AdapterContextDeps } from "../adapter-context.js";
 import { adapterContextFor } from "../adapter-context.js";
 import { loadAssignedTools } from "../catalog.js";
 import { createReplySteps } from "../connector-reply.js";
-import { connectorCatalog, connectorDefinitions, connectorToolEffect } from "./catalog.js";
+import {
+  connectorCatalog,
+  connectorDefinitions,
+  connectorToolEffect,
+  readDefinition,
+} from "./catalog.js";
 
 const tool = (toolName: string, extra: Partial<ConnectorTool> = {}): ConnectorTool => ({
   name: toolName,
@@ -44,10 +49,10 @@ describe("connectorToolEffect", () => {
       "send",
     ],
     [
-      "choosing a sending address",
+      "choosing a sending address on the product mail service",
       tool("native_instantly_ensure_sender"),
       INSTANTLY_MCP_ENDPOINT,
-      "send",
+      "internal",
     ],
     [
       "only reads availability on the assigned Google Calendar",
@@ -78,6 +83,69 @@ describe("connectorToolEffect", () => {
     ["an agent run elsewhere", tool("agent_run"), "https://example.test/mcp", "send"],
   ] as const)("%s", (_, connectorTool, endpoint, effect) => {
     expect(connectorToolEffect(connectorTool, endpoint)).toBe(effect);
+  });
+
+  it("keeps a lookup failure code and the next step on the stored result", async () => {
+    const complete = vi.fn();
+    const definition = readDefinition(
+      {
+        prisma: {} as never,
+        connector: {
+          describe: () => ({}) as never,
+          discoverTools: async () => [],
+          execute: async function* () {
+            yield {
+              type: "error" as const,
+              message: "unconfirmed: Check the original lookup receipt before another lookup.",
+              code: "unconfirmed",
+              nextStep: "Check the original lookup receipt before another lookup.",
+            };
+          },
+        },
+        effects: {
+          claim: async () => ({ effectId: "effect-1" }),
+          complete,
+          begin: async () => true,
+          outcome: async () => ({ status: "failed", result: null }),
+        },
+        context: async () => ({ signal: new AbortController().signal }) as never,
+      },
+      tool("contacts__find_emails", {
+        route: { connectorId: "mcp", toolName: "native_find_emails", resourceId: "server" },
+      }),
+      "contacts__find_emails",
+      undefined,
+    );
+    await expect(
+      definition.run(
+        {},
+        {
+          scope: {
+            spaceId: "space",
+            userId: "user",
+            botId: "bot",
+            threadId: "thread",
+            sessionId: "session",
+            roleId: "role",
+            hideVendors: true,
+          },
+          invocationId: "inv-1",
+          operationId: "run-1",
+          signal: new AbortController().signal,
+          progress: () => undefined,
+          memo: { getMemo: async () => undefined, setMemo: async () => undefined },
+          services: {} as never,
+        },
+      ),
+    ).rejects.toThrow(/original lookup receipt/);
+    expect(complete).toHaveBeenCalledWith(
+      "effect-1",
+      "failed",
+      expect.objectContaining({
+        code: "unconfirmed",
+        nextStep: "Check the original lookup receipt before another lookup.",
+      }),
+    );
   });
 });
 
@@ -116,7 +184,11 @@ describe("the recruiter's own Gmail send", () => {
       readOnly: false,
       inputSchema: withGmailOutreachRoute(
         z.toJSONSchema(
-          z.strictObject({ to: z.array(z.email()).length(1), subject: z.string(), body: z.string() }),
+          z.strictObject({
+            to: z.array(z.email()).length(1),
+            subject: z.string(),
+            body: z.string(),
+          }),
           { io: "input" },
         ),
       ),
@@ -125,11 +197,17 @@ describe("the recruiter's own Gmail send", () => {
     const connector = { execute: vi.fn() };
     const prisma = {
       externalEffect: { findUnique: vi.fn(async () => null), count: vi.fn(async () => 0) },
-      sendingMailboxAssignment: { findMany: vi.fn(async () => [{ email: "jo@send.example.test" }]) },
+      sendingMailboxAssignment: {
+        findMany: vi.fn(async () => [{ email: "jo@send.example.test" }]),
+      },
       recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
     };
     const [definition] = connectorDefinitions(
-      { prisma, connector, context: async () => ({ spaceId: "w1", userId: "u1", runId: "run-1" }) } as never,
+      {
+        prisma,
+        connector,
+        context: async () => ({ spaceId: "w1", userId: "u1", runId: "run-1" }),
+      } as never,
       [gmail],
       new Map([["gmail", GMAIL_MCP_ENDPOINT]]),
     );
@@ -156,11 +234,13 @@ describe("the recruiter's own Gmail send", () => {
   it("keeps an own-mailbox account's batch text free of the outreach route", () => {
     const [definition] = connectorDefinitions(
       {} as never,
-      [tool("mcp__gmail__send_message", {
-        readOnly: false,
-        inputSchema: { type: "object", properties: { to: { type: "array" } } },
-        route: { connectorId: "mcp", toolName: "send_message", resourceId: "gmail" },
-      })],
+      [
+        tool("mcp__gmail__send_message", {
+          readOnly: false,
+          inputSchema: { type: "object", properties: { to: { type: "array" } } },
+          route: { connectorId: "mcp", toolName: "send_message", resourceId: "gmail" },
+        }),
+      ],
       new Map([["gmail", GMAIL_MCP_ENDPOINT]]),
     );
     expect(definition?.description).not.toContain("outreach mailbox");
@@ -655,19 +735,32 @@ describe("the one email send", () => {
     const additions: unknown[] = [];
     const dispatched: unknown[] = [];
     const definition = sendEmailDefinition(
-      { prisma: { recruitingCandidate: { findMany: async () => [
-        { candidateKey: "d", contactName: "Dan" },
-      ] } } } as never,
+      {
+        prisma: {
+          recruitingCandidate: {
+            findMany: async () => [{ candidateKey: "d", contactName: "Dan" }],
+          },
+        },
+      } as never,
       {
         prepareSend: async (request: unknown) => ({ request }),
         dispatch: async (request: unknown) => dispatched.push(request),
       } as never,
-      { activate: tool("native_instantly_activate_campaign"), addPeople: tool("native_instantly_add_shortlist_leads") },
-      async (_step, args) => { additions.push(args.candidates); return {}; },
+      {
+        activate: tool("native_instantly_activate_campaign"),
+        addPeople: tool("native_instantly_add_shortlist_leads"),
+      },
+      async (_step, args) => {
+        additions.push(args.candidates);
+        return {};
+      },
       async (_step, args) => ({
         dryRun: true,
         wouldAdd: (args.candidates as unknown[]).includes(ready)
-          ? [{ email: ready.email, first_name: "Ada" }, { email: "bea@x.test", first_name: "Bea", emailType: "work" }]
+          ? [
+              { email: ready.email, first_name: "Ada" },
+              { email: "bea@x.test", first_name: "Bea", emailType: "work" },
+            ]
           : [],
         resolvedEmails: { b: "bea@x.test" },
         skippedMissingEmail: ["c", "d"],
@@ -676,11 +769,13 @@ describe("the one email send", () => {
     const call = { invocationId: "inv", scope: { roleId: "role-1" } } as never;
     const people = [ready, second, ...missing];
     const card = await definition.prepareSend({ people }, call);
-    expect(card).toMatchObject({ request: {
-      recipients: ["ada@x.test", "bea@x.test"],
-      skippedMissingEmail: ["c", "d"],
-      missingEmailNames: ["Cy", "Dan"],
-    } });
+    expect(card).toMatchObject({
+      request: {
+        recipients: ["ada@x.test", "bea@x.test"],
+        skippedMissingEmail: ["c", "d"],
+        missingEmailNames: ["Cy", "Dan"],
+      },
+    });
     expect(additions).toEqual([]);
     if ("request" in card) await definition.dispatch(card.request, call, "effect-1");
     expect(additions).toEqual([[ready, { ...second, email: "bea@x.test", email_type: "work" }]]);
@@ -691,10 +786,17 @@ describe("the one email send", () => {
     expect(await definition.prepareSend({ people: missing }, call)).toMatchObject({
       settled: { sent: false, skippedMissingEmail: ["c", "d"], missingEmailNames: ["Cy", "Dan"] },
     });
-    const forged = await definition.prepareSend({
-      recipients: ["ada@x.test"], add_people: { candidates: missing }, skippedMissingEmail: ["a"],
-      missingEmailNames: ["Ada"], resend: true, adding: [{ email: "other@x.test" }],
-    }, call);
+    const forged = await definition.prepareSend(
+      {
+        recipients: ["ada@x.test"],
+        add_people: { candidates: missing },
+        skippedMissingEmail: ["a"],
+        missingEmailNames: ["Ada"],
+        resend: true,
+        adding: [{ email: "other@x.test" }],
+      },
+      call,
+    );
     expect(forged).toEqual({ request: { recipients: ["ada@x.test"] } });
     expect(await definition.prepareSend({ people: [] }, call)).toMatchObject({
       settled: { sent: false },
@@ -732,7 +834,8 @@ describe("the one email send", () => {
         ran.push(`${call.invocationId}:${JSON.stringify(args)}`);
         return {};
       },
-      async (_step, args) => (args.dry_run ? { wouldAdd: [{ email: "cy@x.test", first_name: "Cy" }] } : undefined),
+      async (_step, args) =>
+        args.dry_run ? { wouldAdd: [{ email: "cy@x.test", first_name: "Cy" }] } : undefined,
     );
     const call = { invocationId: "inv", scope: { roleId: "role-1" } } as never;
     const candidate = { candidate_key: "cy", email: "cy@x.test", first_name: "Cy" };
