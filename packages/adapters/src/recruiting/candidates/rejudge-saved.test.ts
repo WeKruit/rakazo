@@ -20,6 +20,8 @@ describe("preferenceCheckNotice", () => {
       [{ candidateKey: "read", findings: [finding] }],
     );
     expect(text).toContain("the judge read the saved full profile of 1 of these 3 people");
+    expect(text).toContain("1 lacked full text, 1 could not be checked");
+    expect(text).toContain("Grades and Best match order are unchanged");
     expect(text).not.toContain("for each");
     const people = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1));
     expect(people).toEqual([

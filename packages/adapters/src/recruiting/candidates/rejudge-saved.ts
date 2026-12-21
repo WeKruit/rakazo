@@ -445,7 +445,8 @@ export function preferenceCheckNotice(
 ): string {
   const byKey = new Map(read.map((person) => [person.candidateKey, person.findings]));
   const judged = candidateKeys.filter((key) => byKey.has(key)).length;
-  return `The check of ${candidateKeys.length} people already found against the role's current nice-to-haves finished: the judge read the saved full profile of ${judged} of these ${candidateKeys.length} people; their grades are unchanged. Nice-to-have findings, as saved in Results: ${JSON.stringify(
+  const missing = candidateKeys.filter(key => !texts.has(key) && !unreadable.has(key)).length;
+  return `Nice-to-have check complete. In this batch the judge read the saved full profile of ${judged} of these ${candidateKeys.length} people. ${missing} lacked full text, ${candidateKeys.length - judged - missing} could not be checked. Grades and Best match order are unchanged. Findings in Results: ${JSON.stringify(
     candidateKeys.map((candidateKey) => ({
       candidateKey,
       niceToHaves: byKey.get(candidateKey)?.map((f) => ({ requirement: f.statement, status: f.status, evidence: f.evidence }))

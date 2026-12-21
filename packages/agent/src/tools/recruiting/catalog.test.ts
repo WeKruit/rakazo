@@ -442,7 +442,7 @@ describe("recruitingCatalog", () => {
     const args = { operation: "recheck", candidateKeys };
     // No saved profile text exists here: the result says what was queued, never what was read.
     expect(await tool.run({ ...args, preferencesOnly: true }, callWith(ledger())))
-      .toMatchObject({ search: { details: { niceToHaveChecksQueued: 1000 } } });
+      .toMatchObject({ search: { details: { niceToHaveChecksQueued: 1000, changesGradesOrRanking: false } } });
     expect(queued).toEqual(candidateKeys);
     await expect(tool.run(args, callWith(ledger()))).rejects.toThrow(/list.*split.*20/i);
     Object.assign(prisma, {

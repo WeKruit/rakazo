@@ -123,7 +123,7 @@ export function recruitingCatalog(
         if (!candidateKeys.length) {
           const queued = preferencesOnly
             // Queued only: the job reports who it read when it finishes (rejudge-saved.ts).
-            ? { niceToHaveChecksQueued: saved.length }
+            ? { niceToHaveChecksQueued: saved.length, changesGradesOrRanking: false }
             : { rereadFromSavedProfiles: saved.length };
           return { details: queued, content: [{ type: "text", text: JSON.stringify(queued) }] };
         }
