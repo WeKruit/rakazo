@@ -1,3 +1,4 @@
+import * as recruiting from "./recruiting-client-companies.js";
 import { randomUUID } from "node:crypto";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -474,5 +475,49 @@ suite("verified legacy CRM workspace", () => {
         },
       ),
     ).toBeNull();
+  });
+
+  // A supplied company page can fill an incomplete client even after a previous lookup.
+  it("shows a client company as being looked up until the search answered", async () => {
+    const section = await prisma.botSection.create({
+      data: { userId, spaceId, name: `Lookup ${Date.now()}` },
+    });
+    const read = () => recruiting.readRecruitingClientCompany(prisma, actor, section.id);
+    expect((await read()).lookingUp).toBe(false);
+    await prisma.chatGroup.create({
+      data: { userId, spaceId, name: "Role", sectionId: section.id },
+    });
+    expect((await read()).lookingUp).toBe(true);
+    await recruiting.editRecruitingClientCompany(prisma, actor, {
+      sectionId: section.id,
+      change: { description: "Builds robots." },
+    });
+    expect((await read()).lookingUp).toBe(true);
+    await prisma.recruitingClientCompany.update({
+      where: { sectionId: section.id },
+      data: { lookedUpAt: new Date() },
+    });
+    expect((await read()).lookingUp).toBe(false);
+
+    const edit = (change: Record<string, string | null>) =>
+      recruiting.editRecruitingClientCompany(prisma, actor, { sectionId: section.id, change });
+    const website = "https://example.org";
+    await prisma.recruitingClientCompany.update({
+      where: { sectionId: section.id }, data: { lookedUpAt: null, website },
+    });
+    expect((await read()).lookingUp).toBe(false);
+    expect((await edit({ linkedinUrl: "https://example.org/company/one" })).lookingUp).toBe(false);
+    expect((await edit({ linkedinUrl: "https://linkedin.com/company/one/admin" })).lookingUp).toBe(false);
+    const page = "https://www.linkedin.com/company/example-one";
+    expect(await edit({ linkedinUrl: page })).toMatchObject({ lookingUp: true, website });
+    await prisma.recruitingClientCompany.update({
+      where: { sectionId: section.id }, data: { lookedUpAt: new Date() },
+    });
+    expect((await edit({ linkedinUrl: `${page}/home/` })).lookingUp).toBe(false);
+    expect(await edit({ linkedinUrl: "https://linkedin.com/company/example-two/home/" })).toMatchObject({
+      lookingUp: true, website,
+    });
+    expect((await edit({ industry: "Design" })).lookingUp).toBe(false);
+    expect(await edit({ website: null })).toMatchObject({ lookingUp: true, industry: "Design" });
   });
 });
