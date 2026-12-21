@@ -45,6 +45,7 @@ async function fixture(
       activeTools: ["send_mail"],
       tools: [
         {name: "recruiting_notes", ...recruitingToolText("recruiting_notes"), execute},
+        {name: "recruiting_reminders", ...recruitingToolText("recruiting_reminders"), execute},
         {
           name: "ask_user",
           description: "Ask the recruiter",
@@ -754,6 +755,26 @@ describe("product tools on the Claude SDK", () => {
     } finally {
       await f.client.close();
     }
+  });
+  it("rejects empty person keys in the published SDK schema before writing a note or reminder", async () => {
+    const f = await fixture();
+    try {
+      const notes = "mcp__recruiting__recruiting_notes";
+      const note = { operation: "create", candidateKey: "", body: "Keep this wording." };
+      for (const [name, args] of [
+        [notes, note],
+        [notes, { operation: "list", candidateKeys: ["crm:1", ""] }],
+        ["mcp__recruiting__recruiting_reminders", { operation: "list", candidateKey: "" }],
+      ] as const) {
+        const denial = await f.before(name + args.operation, { tool_name: name, tool_input: args });
+        expect(denial).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("candidateKey") });
+      }
+      expect(f.execute).not.toHaveBeenCalled();
+      const corrected = { ...note, candidateKey: "linkedin:/in/referral" };
+      expect(await f.before("corrected", { tool_name: notes, tool_input: corrected })).toMatchObject({ permissionDecision: "allow" });
+      await f.client.callTool({ name: "recruiting_notes", arguments: corrected, _meta: { "claudecode/toolUseId": "corrected" } });
+      expect(f.execute).toHaveBeenCalledOnce();
+    } finally { await f.client.close(); }
   });
   it.each([
     { title: "Education", quote: "Example University" },

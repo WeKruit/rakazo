@@ -4026,13 +4026,19 @@
           "type": "object",
           "properties": {
             "candidateKey": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "pattern": "^[a-z]+:\\S+$"
             },
             "candidateKeys": {
               "maxItems": 10,
               "type": "array",
               "items": {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "pattern": "^[a-z]+:\\S+$"
               }
             },
             "roleId": {
@@ -4069,7 +4075,10 @@
               "minLength": 1
             },
             "candidateKey": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "pattern": "^[a-z]+:\\S+$"
             },
             "title": {
               "type": "string",
@@ -4182,7 +4191,10 @@
               "const": "star"
             },
             "candidateKey": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "pattern": "^[a-z]+:\\S+$"
             },
             "scope": {
               "type": "string",
@@ -4222,7 +4234,10 @@
           "type": "object",
           "properties": {
             "candidateKey": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "pattern": "^[a-z]+:\\S+$"
             },
             "roleId": {
               "type": "string",
@@ -4269,7 +4284,10 @@
               "maxItems": 10,
               "type": "array",
               "items": {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "pattern": "^[a-z]+:\\S+$"
               }
             },
             "operation": {
@@ -4797,7 +4815,10 @@
               "maxItems": 10,
               "type": "array",
               "items": {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "pattern": "^[a-z]+:\\S+$"
               }
             },
             "roleId": {
@@ -4816,7 +4837,10 @@
           "type": "object",
           "properties": {
             "candidateKey": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "pattern": "^[a-z]+:\\S+$"
             },
             "roleId": {
               "type": "string",
