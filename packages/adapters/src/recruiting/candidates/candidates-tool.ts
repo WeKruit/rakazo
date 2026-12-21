@@ -510,7 +510,7 @@ export async function executeRecruitingCandidatesTool(
       if (!roleId) throw new Error("Re-checking people runs in the role's own conversation.");
       if (!deps.recheck) throw new Error("This role has no assigned people-search connection.");
       if (input.operation === "recheck_outdated") {
-        const result = await recheckShownPeople(deps.prisma, { ...trusted.actor, roleId }, deps.recheck, context.signal);
+        const result = await recheckShownPeople(deps.prisma, { ...trusted.actor, roleId }, deps.recheck, context.signal, deps.artifacts);
         itemCount = result.submitted;
         succeeded = !result.failures.length;
         return { operation: input.operation, ...result };

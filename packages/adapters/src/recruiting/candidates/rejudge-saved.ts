@@ -45,24 +45,36 @@ type Deps = Parameters<typeof saveJudgedPeople>[0] & {
 };
 
 /**
- * The full profile text the search returned for each of these people, where it was kept. With
- * the artifact store, a person still without it is read from the page the role saved them on:
- * the text read before that save (withPublicProfiles) stays on the person's own row of the page's
- * receipt. One read per page, no contents read is paid for. A page that cannot be read leaves its
- * people in `unreadable`.
+ * The full profile text kept for each of these people on this role: the text the search call
+ * returned, else, with the artifact store, the text on the person's own row of the page the role
+ * saved them on (read before that save, withPublicProfiles). One read per page; no contents read
+ * is paid for. Each row is bound to the role's owner, its page's run and hash, its row index, the
+ * person and the search call it came from. A page that cannot be read leaves its people in
+ * `unreadable`.
  */
 export async function savedProfileTexts(
   prisma: PrismaClient,
   actor: { spaceId: string; userId: string },
   roleId: string,
   candidateKeys: readonly string[],
-  saved?: { artifacts: ArtifactStore; unreadable?: Set<string> },
+  saved: { artifacts: ArtifactStore; unreadable?: Set<string> },
 ): Promise<Map<string, string>> {
   const texts = new Map<string, string>();
   if (!candidateKeys.length) return texts;
+  const wanted = new Set(candidateKeys);
   const rows = await prisma.recruitingCandidateOccurrence.findMany({
-    where: { roleId, candidateKey: { in: [...candidateKeys] }, profileSourceEffectId: { not: null } },
-    select: { profileSourceEffectId: true },
+    where: {
+      roleId,
+      candidateKey: { in: [...wanted] },
+      profileSourceEffectId: { not: null },
+      page: { role: { spaceId: actor.spaceId, userId: actor.userId } },
+    },
+    select: {
+      candidateKey: true,
+      rowIndex: true,
+      profileSourceEffectId: true,
+      page: { select: { artifactId: true, artifactHash: true, observedAt: true, effect: { select: { runId: true } } } },
+    },
   });
   const sources = await prisma.externalEffect.findMany({
     where: {
@@ -77,59 +89,41 @@ export async function savedProfileTexts(
     if (!call) continue;
     for (const person of peopleFromSearch(call.result, call.endpoint, call.toolName)) {
       const key = linkedinPersonKey(person.linkedin_url);
-      if (key && candidateKeys.includes(key) && person._profile_text?.trim() && !texts.has(key))
+      if (key && wanted.has(key) && person._profile_text?.trim() && !texts.has(key))
         texts.set(key, person._profile_text);
     }
   }
-  const missing = candidateKeys.filter((key) => !texts.has(key));
-  if (saved && missing.length) await savedPageTexts(prisma, actor, roleId, missing, saved, texts);
-  return texts;
-}
-
-async function savedPageTexts(
-  prisma: PrismaClient,
-  actor: { spaceId: string; userId: string },
-  roleId: string,
-  candidateKeys: readonly string[],
-  saved: { artifacts: ArtifactStore; unreadable?: Set<string> },
-  texts: Map<string, string>,
-) {
-  const rows = await prisma.recruitingCandidateOccurrence.findMany({
-    where: {
-      roleId,
-      candidateKey: { in: [...candidateKeys] },
-      profileSourceEffectId: { not: null },
-      page: { role: { spaceId: actor.spaceId, userId: actor.userId } },
-    },
-    select: {
-      candidateKey: true,
-      rowIndex: true,
-      profileSourceEffectId: true,
-      page: { select: { artifactId: true, artifactHash: true, observedAt: true, effect: { select: { runId: true } } } },
-    },
-  });
-  rows.sort((a, b) => b.page.observedAt.getTime() - a.page.observedAt.getTime());
+  // Newest page first; each page once, for the people still without text.
+  const pages = new Map<string, typeof rows>();
+  for (const row of rows.sort((a, b) => b.page.observedAt.getTime() - a.page.observedAt.getTime()))
+    if (!texts.has(row.candidateKey))
+      pages.set(row.page.artifactId, [...(pages.get(row.page.artifactId) ?? []), row]);
   const failed = new Set<string>();
-  for (const artifactId of new Set(rows.map((row) => row.page.artifactId))) {
-    const onPage = rows.filter((row) => row.page.artifactId === artifactId && !texts.has(row.candidateKey));
-    if (!onPage.length) continue;
-    const { artifactHash, effect } = onPage[0]!.page;
-    let receipt: { rows?: unknown };
+  for (const [artifactId, onPage] of pages) {
+    const pending = onPage.filter((row) => !texts.has(row.candidateKey));
+    if (!pending.length) continue;
+    const { artifactHash, effect } = pending[0]!.page;
+    let entries: Map<unknown, Row>;
     try {
       const file = await readActorArtifact({ prisma, artifacts: saved.artifacts }, actor, {
         artifactId,
         authorize: async (row) => row.runId === effect.runId,
       });
       if (file.row.hash !== artifactHash) throw new Error("Candidate page source changed.");
-      receipt = JSON.parse(Buffer.from(file.bytes).toString("utf8"));
-    } catch (error) {
-      getLogger().warn("recruiting.rejudge.saved_page_unread", { roleId, artifactId, error: String(error) });
-      for (const row of onPage) failed.add(row.candidateKey);
+      const receipt = record(JSON.parse(Buffer.from(file.bytes).toString("utf8")));
+      if (!Array.isArray(receipt?.rows)) throw new Error("Invalid candidate page.");
+      entries = new Map();
+      for (const item of receipt.rows) {
+        const entry = record(item);
+        if (entry) entries.set(entry.rowIndex, entry);
+      }
+    } catch {
+      getLogger().warn("recruiting.rejudge.saved_page_unread", { roleId, artifactId });
+      for (const row of pending) failed.add(row.candidateKey);
       continue;
     }
-    const entries = Array.isArray(receipt?.rows) ? (receipt.rows as Row[]) : [];
-    for (const row of onPage) {
-      const entry = entries.find((item) => record(item)?.rowIndex === row.rowIndex);
+    for (const row of pending) {
+      const entry = entries.get(row.rowIndex);
       const person = record(entry?.row);
       const text = person?._profile_text;
       if (
@@ -142,6 +136,7 @@ async function savedPageTexts(
     }
   }
   for (const key of failed) if (!texts.has(key)) saved.unreadable?.add(key);
+  return texts;
 }
 
 /** One person's saved row in the contents shape the quick search saves, with the text read. */
@@ -264,8 +259,8 @@ export async function rejudgeSavedPeople(
     return log.warn("recruiting.rejudge.skipped", { ...payload, reason: "no judge" });
 
   // Each person's newest saved row, and their full profile: one contents read per person (text
-  // saved before 12-15 was cut at 12,000 characters, P3), else the full text the search returned.
-  const texts = await savedProfileTexts(deps.prisma, run, scope.roleId, keys);
+  // saved before 12-15 was cut at 12,000 characters, P3), else the full text kept for them.
+  const texts = new Map<string, string>();
   // Record receipts from completed batches even when a later batch is cancelled.
   let failure: string | undefined;
   const fresh = await readProfileRows(
@@ -280,6 +275,11 @@ export async function rejudgeSavedPeople(
     const key = linkedinPersonKey(item.url);
     if (key && keys.includes(key) && typeof item.text === "string" && item.text.trim()) texts.set(key, item.text);
   }
+  const unread = keys.filter((key) => !texts.has(key));
+  if (unread.length)
+    for (const [key, text] of await savedProfileTexts(deps.prisma, run, scope.roleId, unread, { artifacts: deps.artifacts }))
+      texts.set(key, text);
+  deps.signal?.throwIfAborted();
   const occurrences = await deps.prisma.recruitingCandidateOccurrence.findMany({
     where: { roleId: scope.roleId, candidateKey: { in: [...texts.keys()] } },
     select: {

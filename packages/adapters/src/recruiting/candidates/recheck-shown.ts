@@ -1,4 +1,4 @@
-import { RECHECK_JOB_BATCH } from "@rakazo/adapter-kit";
+import { type ArtifactStore, RECHECK_JOB_BATCH } from "@rakazo/adapter-kit";
 import { type Actor, RECHECK_SEARCH_BATCH, RecheckSearchKeysSchema } from "@rakazo/contracts";
 import { rolePreferredCriteria, shownPeopleMissingPreferences, shownPeopleRecheck } from "@rakazo/domain/search";
 import type { PrismaClient } from "@rakazo/db";
@@ -19,6 +19,7 @@ export async function recheckShownPeople(
   scope: Pick<Actor, "userId" | "spaceId"> & { roleId: string },
   dispatch: (batch: RecheckBatch) => Promise<unknown>,
   signal: AbortSignal,
+  artifacts: ArtifactStore,
 ) {
   const { roleId } = scope;
   const { notStarted, running, finishedWithoutResult } = await shownPeopleRecheck(prisma, scope);
@@ -26,12 +27,16 @@ export async function recheckShownPeople(
   const preferred = await rolePreferredCriteria(prisma, roleId);
   const preferences = (await shownPeopleMissingPreferences(prisma, roleId, preferred.map(p => p.id)))
     .filter(key => !hard.has(key));
-  const saved = await savedProfileTexts(prisma, scope, roleId, notStarted);
+  // Text kept on a saved page is re-read, not searched for again; a page that cannot be read is
+  // reported, never sent to the paid search in its place.
+  const unreadable = new Set<string>();
+  const saved = await savedProfileTexts(prisma, scope, roleId, notStarted, { artifacts, unreadable });
   const failures: { candidateKeys: string[]; reason: string; preferencesOnly?: true }[] = [];
   const search: string[] = [];
   for (const key of notStarted) {
     if (saved.has(key)) continue;
-    if (RecheckSearchKeysSchema.element.safeParse(key).success) search.push(key);
+    if (unreadable.has(key)) failures.push({ candidateKeys: [key], reason: "The saved profile page could not be read." });
+    else if (RecheckSearchKeysSchema.element.safeParse(key).success) search.push(key);
     else failures.push({ candidateKeys: [key], reason: "No saved profile or searchable LinkedIn key." });
   }
   let submitted = 0;

@@ -383,6 +383,14 @@ describe("recruitingCatalog", () => {
     });
     expect(jobKeys[2]).toBe(jobKeys[0]);
 
+    vi.mocked(saved.savedProfileTexts).mockImplementationOnce(async (_db, _owner, _role, keys, pages) => {
+      if (pages?.artifacts) pages.unreadable?.add(keys[0]!);
+      return new Map();
+    });
+    await expect(tool.run({ operation: "recheck", candidateKeys: missing.slice(0, 1) }, callWith(ledger())))
+      .rejects.toThrow("saved profile page could not be read");
+    expect(searches).toHaveLength(3);
+
     stale.mockResolvedValue({ notStarted: missing, running: [], finishedWithoutResult: [] });
     vi.mocked(saved.savedProfileTexts).mockResolvedValue(new Map());
     await expect(tool.run({ operation: "recheck_outdated" }, {

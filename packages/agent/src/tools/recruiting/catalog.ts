@@ -82,12 +82,15 @@ export function recruitingCatalog(
         // The recruiter's card 2026-12-14: people whose full profile text is saved are re-read by
         // the judge first (rejudge-saved.ts); only the rest go to the paid search re-check.
         // Evidence the recruiter supplied is new material, so that re-check stays with the search.
-        const saved = preferencesOnly || automatic === "saved"
-          ? allKeys
-          : !automatic && !evidence
-            // Keep job membership stable across retries even if the DB returns a different order.
-            ? [...(await savedProfileTexts(deps.prisma, scope, roleId, allKeys)).keys()].sort()
-            : [];
+        let saved = preferencesOnly || automatic === "saved" ? allKeys : [];
+        if (!preferencesOnly && !automatic && !evidence) {
+          const unreadable = new Set<string>();
+          // candidatesTool checks artifact storage before invoking recheck.
+          const texts = await savedProfileTexts(deps.prisma, scope, roleId, allKeys, { artifacts: deps.artifacts!, unreadable });
+          if (unreadable.size) throw new Error("The saved profile page could not be read.");
+          // Keep job membership stable across retries even if the DB returns a different order.
+          saved = [...texts.keys()].sort();
+        }
         const candidateKeys = preferencesOnly ? [] : allKeys.filter((key) => !saved.includes(key));
         // Validate the search subset before enqueueing any part of a mixed request.
         if (candidateKeys.length && !RecheckSearchKeysSchema.safeParse(candidateKeys).success)

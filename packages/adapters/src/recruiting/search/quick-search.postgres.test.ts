@@ -244,7 +244,29 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     // judge (the recruiter's card), and that re-check's grade replaces the first one (P2). Prod
     // 12-15: everyone the request names is read whole once more, even someone already re-checked
     // at these requirements, so a re-check after the judge improved is not skipped.
-    const texts = await savedProfileTexts(prisma, actor, roleId, ["linkedin:/in/ada", "linkedin:/in/bo", "linkedin:/in/nobody"]);
+    // liveAP 12-21: a deep search's own result holds no profile text; the text read before the save
+    // stays on the person's row of the saved page. With the search calls' text gone, the real saved
+    // page is read, for this role's owner only.
+    const sourceIds = [...new Set((await prisma.recruitingCandidateOccurrence.findMany({
+      where: { roleId }, select: { profileSourceEffectId: true },
+    })).flatMap((row) => row.profileSourceEffectId ?? []))];
+    const originals = await prisma.externalEffect.findMany({ where: { id: { in: sourceIds } }, select: { id: true, result: true } });
+    for (const { id, result } of originals)
+      await prisma.externalEffect.update({
+        where: { id },
+        data: { result: JSON.parse(JSON.stringify(result).replaceAll('\\"text\\":', '\\"gone\\":').replaceAll('"text":', '"gone":')) },
+      });
+    const pageKeys = ["linkedin:/in/ada", "linkedin:/in/bo"];
+    const pageTexts = await savedProfileTexts(prisma, actor, roleId, pageKeys, { artifacts: deps.artifacts });
+    expect(Object.fromEntries(pageTexts)).toEqual({
+      "linkedin:/in/ada": "Ran Kubernetes clusters in production for five years.",
+      "linkedin:/in/bo": "Linux admin.",
+    });
+    const stranger = { spaceId, userId: `other-${suffix}` };
+    expect((await savedProfileTexts(prisma, stranger, roleId, pageKeys, { artifacts: deps.artifacts })).size).toBe(0);
+    for (const { id, result } of originals)
+      await prisma.externalEffect.update({ where: { id }, data: { result: result as never } });
+    const texts = await savedProfileTexts(prisma, actor, roleId, ["linkedin:/in/ada", "linkedin:/in/bo", "linkedin:/in/nobody"], { artifacts: deps.artifacts });
     expect([...texts.keys()].sort()).toEqual(["linkedin:/in/ada", "linkedin:/in/bo"]);
     expect(texts.get("linkedin:/in/bo")).toBe("Linux admin.");
     wakeSessions.mockClear();
