@@ -443,6 +443,25 @@ test("follows a saved internal record in its own browser tab and reads the focus
   } finally { await ui.close(); }
 });
 
+test("an attachment that uploads after the composer clears still yields the original send receipt", async () => {
+  const origin = "http://localhost";
+  const ui = await openUi({ origin, cookie: "fixture=local" });
+  try {
+    await ui.page.route(origin + "/rpc/threads/send", route => route.fulfill({ json: { json: { seq: 7 } } }));
+    await ui.page.route(origin + "/app/chat", route => route.fulfill({
+      contentType: "text/html",
+      body: `<div data-testid="composer-bar"><input type="file"><textarea role="combobox"></textarea>
+        <button onclick="this.previousElementSibling.value=''; setTimeout(send, 2000)">Send</button>
+        <script>function send() { fetch('/rpc/threads/send', { method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({json:{groupId:'role-a'}}) }); }</script></div>`,
+    }));
+    await ui.page.goto(origin + "/app/chat");
+    assert.equal(await ui.say("Review the file", { name: "people.csv", lines: ["name"] }), true);
+    const actions = await ui.actionsSince(ui.lastPressAt);
+    assert.deepEqual(actions.map(({ groupId, seq }) => [groupId, seq]), [["role-a", 7]]);
+  } finally { await ui.close(); }
+});
+
 test("the recruiter leaves a file preview with its visible control before composing in the role", async () => {
   const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
   try {

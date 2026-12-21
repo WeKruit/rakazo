@@ -620,9 +620,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       await composer.fill(text);
       if (typingMs) await sleep(typingMs);
       const sendButton = bar.getByRole("button", { name: /^(Send|发送)$/ }).last();
+      // Uploads finish after the composer clears. Let actionsSince observe the send itself.
+      const submitted = file && page.waitForRequest(new URL("/rpc/threads/send", origin).href, { timeout: 20_000 })
+        .catch(() => null);
       lastPressAt = Date.now();
       if (!(await press(sendButton))) return false;
-      await sleep(1_500);
+      await (submitted || sleep(1_500));
       // The composer empties once the page has taken the message (it may wait in a queue while
       // Kruit is still working, so the chat itself can show it later).
       return (await composer.inputValue().catch(() => text)).trim() === "";
