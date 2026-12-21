@@ -1,7 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import { resolveGroupTargetBotIds } from "@rakazo/core";
 import { ensureConversationSession } from "@rakazo/domain/conversations";
-import type { RouterDeps } from "./router.js";
+import type { RouterDeps } from "./router-deps.js";
 import { resolveThreadTarget } from "./thread-target.js";
 
 /**

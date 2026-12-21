@@ -1,7 +1,7 @@
 import type { MessagingSurface } from "@rakazo/adapter-kit";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { MESSAGING_WEBHOOK_BASE_PATH, mountMessagingWebhookRoutes } from "./messaging-webhook.js";
+import { MESSAGING_WEBHOOK_BASE_PATH, mountMessagingWebhookRoutes } from "./webhooks/messaging.js";
 
 /**
  * The route is a thin pass-through: verification, parsing, and status

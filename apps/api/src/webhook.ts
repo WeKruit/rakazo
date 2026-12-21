@@ -1,7 +1,7 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { hasValidBearerToken } from "@rakazo/core";
 import type { Hono } from "hono";
-import { mountGithubWebhookRoute } from "./github-webhook.js";
+import { mountGithubWebhookRoute } from "./webhooks/github.js";
 import { readBoundedBody } from "./http-body.js";
 import {
   deliverWebhookEvent,
@@ -20,7 +20,7 @@ export {
   githubEventName,
   githubWebhookPath,
   hasValidGithubSignature,
-} from "./github-webhook.js";
+} from "./webhooks/github.js";
 export {
   formatUntrustedDeliveryPayload,
   formatWebhookPrompt,

@@ -14,7 +14,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { OAuth2Client } from "google-auth-library";
 import type { Context, Hono } from "hono";
-import { readBoundedBody } from "./http-body.js";
+import { readBoundedBody } from "../http-body.js";
 
 const MAX_BODY_BYTES = 256 * 1024;
 const FIRST_CHECK_MS = 30_000;

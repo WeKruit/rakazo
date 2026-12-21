@@ -7,7 +7,7 @@ import {
 import type { Actor } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import type { RouterDeps } from "./router.js";
+import type { RouterDeps } from "./router-deps.js";
 
 export const PREWARM_INTERVAL_MS = 10 * 60_000;
 const PREWARM_MAP_CEILING = 1_000;
