@@ -694,6 +694,13 @@ export async function buildRecruitingContactPeopleInTransaction(
         WHERE ${owner} AND role_id IN (${Prisma.join(roleIds)})`;
     for (const { key } of people) if (!keys.includes(key)) keys.push(key);
   }
+  // A role change can expand to no current or previously indexed people.
+  if (!whole && !keys.length)
+    return tx.recruitingContactPeopleBuild.update({
+      where: { userId_spaceId: { userId: actor.userId, spaceId: actor.spaceId } },
+      data: { builtAt: new Date() },
+      select: { people: true },
+    });
   if (keys.length > KEYED_LIMIT) whole = true;
   // A mail-only contact and the candidate it was matched to are rebuilt together.
   for (let grew = !whole; grew; ) {
@@ -774,9 +781,12 @@ export async function listRecruitingContactsInTransaction(
   const input = ListInputSchema.parse(rawInput);
   const offset = input.cursor ? Number(input.cursor) : 0;
   const { filters } = input;
-  const [build] = await prisma.$queryRaw<{ built_at: Date; people: number }[]>`
-    SELECT built_at, people FROM recruiting_contact_people_builds
-    WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
+  const [build] = await prisma.$queryRaw<{ built_at: Date; people: number; pending: boolean }[]>`
+    SELECT built_at, people, EXISTS (
+      SELECT 1 FROM recruiting_contact_people_pending p
+      WHERE p.user_id = b.user_id AND p.space_id = b.space_id
+    ) AS pending FROM recruiting_contact_people_builds b
+    WHERE b.user_id = ${actor.userId} AND b.space_id = ${actor.spaceId}`;
   // Never built: build now, ahead of other accounts, and say the list is still being prepared.
   // Past the daily reconcile: queue a rebuild and serve the current rows. A finished build
   // re-reads open screens.
@@ -784,7 +794,8 @@ export async function listRecruitingContactsInTransaction(
     await prisma.$executeRaw`SELECT public.rakazo_queue_contact_people_build(${actor.userId}, ${actor.spaceId}, true)`;
     return { items: [], total: 0, nextCursor: null, preparing: true };
   }
-  if (Date.now() - build.built_at.getTime() > CONTACT_PEOPLE_RECONCILE_MS)
+  const stale = Date.now() - build.built_at.getTime() > CONTACT_PEOPLE_RECONCILE_MS;
+  if (stale)
     await prisma.$executeRaw`SELECT public.rakazo_queue_contact_people_build(${actor.userId}, ${actor.spaceId})`;
   // One indexed read of the account's read model: the page in order, with what it shows.
   // A role filter reads outreach dates of those roles only.
@@ -909,6 +920,8 @@ export async function listRecruitingContactsInTransaction(
   return {
     items,
     total,
+    // Keep visible rows during refresh. An empty match cannot establish absence yet.
+    ...(total === 0 && (build.pending || stale) ? { preparing: true } : {}),
     nextCursor: offset + rows.length < total ? String(offset + rows.length) : null,
   };
 }

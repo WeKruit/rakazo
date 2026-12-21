@@ -9,6 +9,7 @@ import { readRecruitingActivity, readRecruitingRoleOutreach } from "../roles/rec
 import type { Actor } from "@rakazo/contracts";
 import {
   buildRecruitingContactPeople,
+  buildRecruitingContactPeopleInTransaction,
   listRecruitingContacts,
   recruitingContactFacets,
   updateRecruitingContactTags,
@@ -337,6 +338,48 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     const built = await listBuilt(prisma, actor, {});
     expect(built.preparing).toBeUndefined();
     expect(built.total).toBeGreaterThan(0);
+  });
+
+  it("keeps existing rows visible but does not report an empty match until its owner's refresh commits", async () => {
+    const roleId = `${suffix}-foreign`;
+    const candidateKey = "linkedin:/in/bob";
+    const input = { filters: { roleIds: [roleId], personKeys: [candidateKey] } };
+    const read = () => listRecruitingContacts(prisma, other, input);
+    await buildRecruitingContactPeople(prisma, actor);
+    await buildRecruitingContactPeople(prisma, other);
+    expect((await read()).preparing).toBeUndefined();
+    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey } });
+    try {
+      expect(await read()).toMatchObject({ total: 0, preparing: true });
+      const visible = await listRecruitingContacts(prisma, other, {});
+      expect(visible.items).toHaveLength(1);
+      expect(visible.preparing).toBeUndefined();
+      expect(await listRecruitingContacts(prisma, actor, input)).toEqual({ items: [], total: 0, nextCursor: null });
+      await prisma.$transaction(async (tx) => {
+        await buildRecruitingContactPeopleInTransaction(tx, other);
+        expect((await read()).preparing).toBe(true);
+      });
+      const refreshed = await read();
+      expect(refreshed).toMatchObject({ total: 1, items: [{ personKey: candidateKey }] });
+      expect(refreshed.preparing).toBeUndefined();
+    } finally {
+      await prisma.recruitingCandidate.delete({ where: { roleId_candidateKey: { roleId, candidateKey } } });
+      await buildRecruitingContactPeople(prisma, other);
+    }
+  });
+
+  it("consumes an empty role change without removing existing Contacts", async () => {
+    const before = await listBuilt(prisma, other, {});
+    const roleId = `${suffix}-empty`;
+    await role(otherUserId, roleId, "Empty role");
+    expect(await buildRecruitingContactPeople(prisma, other)).toEqual({ people: before.total });
+    expect(await listRecruitingContacts(prisma, other, {})).toEqual(before);
+    const empty = { filters: { roleIds: [roleId] } };
+    expect(await listRecruitingContacts(prisma, other, empty)).toEqual({ items: [], total: 0, nextCursor: null });
+    await prisma.$executeRaw`UPDATE recruiting_contact_people_builds SET built_at = now() - interval '25 hours'
+      WHERE user_id = ${otherUserId} AND space_id = ${spaceId}`;
+    expect((await listRecruitingContacts(prisma, other, empty)).preparing).toBe(true);
+    expect((await listBuilt(prisma, other, empty)).preparing).toBeUndefined();
   });
 
   it("builds nothing for an account deleted after its build was queued", async () => {
