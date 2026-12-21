@@ -245,6 +245,8 @@ it("cites the scoped recruiter originals in consumption order, excluding unverif
   f.prisma.message.findMany.mockResolvedValueOnce([second, first]);
   const ids = [first.id, second.id, "foreign"];
   const body = await role.sourceFor("kruit", "Update", { messageId: first.id }, ids);
+  expect(body).toContain("Internal update to Kruit");
+  expect(body).not.toContain("published report");
   expect(f.prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
     where: { id: { in: ids }, threadId: "role-thread", role: "user", botId: null, externalTranscriptFor: null },
   }));
