@@ -190,6 +190,17 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     };
   }
 
+  async function assignedAgentRunRoute() {
+    const route = await exaRoute(userId);
+    await prisma.botMcpServer.create({
+      data: {
+        spaceId, userId, botId, serverId: route.resourceId,
+        allowAllTools: false, allowedTools: ["agent_run"],
+      },
+    });
+    return route;
+  }
+
   const paidScope = (f: Awaited<ReturnType<typeof roleRunFixture>>) => ({
     ...actor,
     threadId: f.thread.id,
@@ -215,9 +226,10 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         traceId: id,
         signal,
       };
+      const effects = createEffectLedger(prisma);
       const name = "people-search__agent_run";
       const defs = connectorDefinitions(
-        { prisma, connector, effects: createEffectLedger(prisma), context: async () => ctx },
+        { prisma, connector, effects, context: async () => ctx },
         [{ name, description: "Search", inputSchema: { type: "object" }, route }],
         new Map([[route.resourceId, PLATFORM_PEOPLE_SEARCH_ENDPOINT]]),
       );
@@ -231,8 +243,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         progress: () => {},
         memo: { getMemo: async () => undefined, setMemo: async () => {} },
         services: {
-          effects: createEffectLedger(prisma),
-          confirmation: createSendConfirmation({ prisma, effects: createEffectLedger(prisma) }),
+          effects,
+          confirmation: createSendConfirmation({ prisma, effects }),
         },
       });
     };
@@ -512,17 +524,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
   it("keeps a REST 402 on its request, suppresses automatic POSTs, and resumes that same request once", async () => {
     const original = await roleRunFixture();
     const other = await roleRunFixture();
-    const route = await exaRoute(userId);
-    await prisma.botMcpServer.create({
-      data: {
-        spaceId,
-        userId,
-        botId,
-        serverId: route.resourceId,
-        allowAllTools: false,
-        allowedTools: ["agent_run"],
-      },
-    });
+    const route = await assignedAgentRunRoute();
     const unrelated = await roleRunFixture();
     const actors = [original, other, unrelated];
     for (const f of actors)
@@ -1774,17 +1776,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
 
   it("recovers an authorized search after a pre-connect failure, a throttle, and an accepted POST returning HTTP 503", async () => {
     const f = await roleRunFixture();
-    const route = await exaRoute(userId);
-    await prisma.botMcpServer.create({
-      data: {
-        spaceId,
-        userId,
-        botId,
-        serverId: route.resourceId,
-        allowAllTools: false,
-        allowedTools: ["agent_run"],
-      },
-    });
+    const route = await assignedAgentRunRoute();
     const scope = paidScope(f);
     await prisma.$transaction((tx) =>
       recruiting.setRoleSearchTarget(tx, scope, f.message, { asked: 3 }),
@@ -1916,17 +1908,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     "recovers a definitively unsubmitted search after the original tool deadline unless stopped (%s)",
     async (stopped) => {
       const f = await roleRunFixture();
-      const route = await exaRoute(userId);
-      await prisma.botMcpServer.create({
-        data: {
-          spaceId,
-          userId,
-          botId,
-          serverId: route.resourceId,
-          allowAllTools: false,
-          allowedTools: ["agent_run"],
-        },
-      });
+      const route = await assignedAgentRunRoute();
       const scope = paidScope(f);
       await prisma.$transaction((tx) =>
         recruiting.setRoleSearchTarget(tx, scope, f.message, { asked: 3 }),
