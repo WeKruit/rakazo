@@ -274,3 +274,10 @@ test("the judge reads every product principle from the file that keeps them", ()
   assert.ok(rubric.endsWith(kept));
   for (const n of [5, 17, 22]) assert.match(rubric, new RegExp(`\\*\\*P${n}\\.`));
 });
+
+test("role chat reload readings reach the reviewer beside the main chat reload", () => {
+  const runner = readFileSync(new URL("./simulated-customer.mjs", import.meta.url), "utf8");
+  const evidence = runner.slice(runner.indexOf("const cardEvidence = {"), runner.indexOf("const files = {"));
+  assert.match(evidence, /result\.mainChatReload \? \{ mainChatBeforeAndAfterBrowserReload: result\.mainChatReload \}/);
+  assert.match(evidence, /result\.roleChatReloads \? \{ roleChatsBeforeAndAfterBrowserReload: result\.roleChatReloads \}/);
+});

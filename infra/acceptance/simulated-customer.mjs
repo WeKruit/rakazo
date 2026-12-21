@@ -2370,6 +2370,7 @@ async function judge(journey, result, requests = []) {
     } : {}),
     ...(result.panelMailbox ? { independentGroupInbox: result.panelMailbox } : {}),
     ...(result.mainChatReload ? { mainChatBeforeAndAfterBrowserReload: result.mainChatReload } : {}),
+    ...(result.roleChatReloads ? { roleChatsBeforeAndAfterBrowserReload: result.roleChatReloads } : {}),
     ...(result.accountMemoryScreen ? { independentAccountMemoryPageAfterRecruiterLeft: result.accountMemoryScreen } : {}),
     ...(journey.observeOwnGmail ? { providerMailboxAtTurn: result.turns.filter(t => t.providerMailbox).map(t => ({turn:t.turn, ...t.providerMailbox})) } : {}),
   };
