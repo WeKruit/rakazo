@@ -32,6 +32,8 @@ type Request = {
   saved?: number;
   /** When the countdown started, for a search that continues an earlier one. */
   since?: string;
+  /** The first wave's estimate id, for a search that continues an earlier one. */
+  firstId?: string;
 };
 
 const key = (ref: string) => `${WORK_ESTIMATE_KIND}:${ref}`;
@@ -60,21 +62,33 @@ export async function startWorkEstimate(
     estimateMs: estimateWorkMs(work.kind, work.people),
     ...saved,
   };
-  const row = await prisma.externalEffect
-    .create({
-      data: {
-        spaceId: run.spaceId,
-        runId: run.id,
-        kind: WORK_ESTIMATE_KIND,
-        idempotencyKey: key(work.ref),
-        status: "running",
-        request,
-        ...(earlier ? { result: { reported: earlier.reported } } : {}),
-      },
-      select: { createdAt: true },
-    })
-    .catch(() => null);
-  if (!row || earlier) return null;
+  const create = prisma.externalEffect.create({
+    data: {
+      spaceId: run.spaceId,
+      runId: run.id,
+      kind: WORK_ESTIMATE_KIND,
+      idempotencyKey: key(work.ref),
+      status: "running",
+      request,
+      ...(earlier ? { result: { reported: earlier.reported } } : {}),
+    },
+    select: { createdAt: true },
+  });
+  if (earlier) {
+    // Advancing the same countdown is one write. If the new wave cannot start the old one
+    // remains open, and an intermediate result never looks like a finished search.
+    await prisma.$transaction([
+      prisma.externalEffect.update({
+        where: { id: earlier.id, status: { in: ["running", "done"] } },
+        data: { status: "continued" },
+        select: { id: true },
+      }),
+      create,
+    ]).catch(() => null);
+    return null;
+  }
+  const row = await create.catch(() => null);
+  if (!row) return null;
   return {
     kind: request.kind,
     people: request.people,
@@ -93,7 +107,7 @@ async function sameAsk(
   run: Turn,
   saved: { roleId?: string; saved?: number },
   people: number,
-): Promise<{ request: Request; reported: number } | null> {
+): Promise<{ id: string; request: Request; reported: number } | null> {
   if (!saved.roleId || saved.saved === undefined) return null;
   // A new message from the recruiter is a new ask with its own countdown.
   const asked = await prisma.message.findFirst({
@@ -121,13 +135,10 @@ async function sameAsk(
     // Still short of the earlier target, and this wave stays within it.
     const target = request.saved + (Number(request.people) || 0);
     if (saved.saved >= target || saved.saved + people > target) continue;
-    await prisma.externalEffect.updateMany({
-      where: { id: row.id, status: "running" },
-      data: { status: "done" },
-    });
     const open = openEstimate(row);
     return {
-      request: { ...(request as Request), since: open?.startedAt },
+      id: row.id,
+      request: { ...(request as Request), since: open?.startedAt, firstId: open?.firstId },
       reported: open?.reported ?? 0,
     };
   }
@@ -236,7 +247,8 @@ export async function finishWorkEstimate(prisma: PrismaClient, spaceId: string, 
   });
 }
 
-type Open = WorkEstimate & { id: string; reported: number };
+/** firstId: the search's first wave, whose id keys what belongs to the whole ask. */
+type Open = WorkEstimate & { id: string; firstId: string; reported: number };
 
 function openEstimate(row: {
   id: string;
@@ -249,6 +261,7 @@ function openEstimate(row: {
   const reported = Number((row.result as { reported?: unknown } | null)?.reported);
   return {
     id: row.id,
+    firstId: typeof request.firstId === "string" ? request.firstId : row.id,
     kind: request.kind,
     people: Number(request.people) || 0,
     estimateMs: typeof request.estimateMs === "number" ? request.estimateMs : null,
@@ -285,7 +298,7 @@ export async function currentWorkEstimate(
 ): Promise<WorkEstimate | null> {
   const open = await currentOpenEstimate(prisma, thread, now);
   if (!open) return null;
-  const { id: _id, reported: _reported, ...estimate } = open;
+  const { id: _id, firstId: _firstId, reported: _reported, ...estimate } = open;
   return estimate;
 }
 

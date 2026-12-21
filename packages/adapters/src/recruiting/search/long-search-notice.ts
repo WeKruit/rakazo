@@ -9,7 +9,8 @@ import { currentOpenEstimate, WORK_ESTIMATE_KIND } from "../../work-estimate.js"
 /**
  * A people search still running after a minute offers the recruiter an email when it finishes
  * (the product's own account email, like the waiting-card nudge), for this search or from now on.
- * The choice for one search is one effect row keyed by its countdown row; the standing choice is
+ * The choice for one search is one effect row keyed by its first wave's countdown row, shared by
+ * every wave that continues the same ask; the standing choice is
  * the recruiter's notification preference. Nothing here talks to the agent or the search.
  */
 export const LONG_SEARCH_NOTICE_KIND = "long_search_notice";
@@ -43,10 +44,10 @@ export async function workEstimateForRecruiter(
 ): Promise<WorkEstimate | null> {
   const open = await currentOpenEstimate(prisma, { spaceId: owner.spaceId, threadId }, now);
   if (!open) return null;
-  const { id, reported: _reported, ...estimate } = open;
+  const { id: _id, firstId, reported: _reported, ...estimate } = open;
   if (estimate.kind !== "search") return estimate;
   const chosen = await prisma.externalEffect.findUnique({
-    where: { idempotencyKey: key(id) },
+    where: { idempotencyKey: key(firstId) },
     select: { status: true },
   });
   return { ...estimate, longSearch: choiceOf(chosen) ?? (await standingChoice(prisma, owner)) };
@@ -72,19 +73,28 @@ export async function chooseLongSearch(
       where: { id: open.id },
       select: { runId: true },
     });
-    if (estimate)
-      await prisma.externalEffect.upsert({
-        where: { idempotencyKey: key(open.id) },
-        create: {
-          spaceId: owner.spaceId,
-          runId: estimate.runId,
-          kind: LONG_SEARCH_NOTICE_KIND,
-          idempotencyKey: key(open.id),
-          status: input.choice === "email" ? "intended" : "cancelled",
-          request: { estimateId: open.id, choice: input.choice },
-        },
-        update: {},
+    if (estimate) {
+      const status = input.choice === "email" ? "intended" : "cancelled";
+      const request = { estimateId: open.firstId, choice: input.choice };
+      await prisma.externalEffect.createMany({
+        data: [
+          {
+            spaceId: owner.spaceId,
+            runId: estimate.runId,
+            kind: LONG_SEARCH_NOTICE_KIND,
+            idempotencyKey: key(open.firstId),
+            status,
+            request,
+          },
+        ],
+        skipDuplicates: true,
       });
+      // The latest choice stands until the email is claimed; a claimed one is never reopened.
+      await prisma.externalEffect.updateMany({
+        where: { idempotencyKey: key(open.firstId), status: { in: ["intended", "cancelled"] } },
+        data: { status, request },
+      });
+    }
   }
   return workEstimateForRecruiter(prisma, owner, threadId, now);
 }
@@ -102,9 +112,11 @@ export async function reconcileLongSearchEmails(deps: {
   batchSize: number;
 }) {
   if (!deps.email) return;
+  // Waves of one search share its first wave's id and start; only its last wave is emailed about.
   // Limit only ready notices. Newer searches that need no email must not crowd out older ones.
   const ended = await deps.prisma.$queryRaw<{
     id: string;
+    firstId: string;
     spaceId: string;
     runId: string;
     threadId: string;
@@ -112,17 +124,20 @@ export async function reconcileLongSearchEmails(deps: {
     noticeId: string | null;
     request: { roleId?: unknown; saved?: unknown };
   }[]>`
-    SELECT e.id, e."spaceId", e."runId", e.request, r."threadId", r."userId", n.id AS "noticeId"
+    SELECT e.id, f."firstId", e."spaceId", e."runId", e.request, r."threadId", r."userId",
+      n.id AS "noticeId"
     FROM external_effects e
+    CROSS JOIN LATERAL (SELECT COALESCE(e.request->>'firstId', e.id) AS "firstId") f
     JOIN runs r ON r.id = e."runId"
-    LEFT JOIN external_effects n ON n."idempotencyKey" = ${key("")} || e.id
+    LEFT JOIN external_effects n ON n."idempotencyKey" = ${key("")} || f."firstId"
     LEFT JOIN notification_preferences p ON p."spaceId" = e."spaceId" AND p."userId" = r."userId"
     WHERE e.kind = ${WORK_ESTIMATE_KIND} AND e.status = 'done'
       AND starts_with(e."idempotencyKey", ${`${WORK_ESTIMATE_KIND}:agent_run_`})
       AND e.request->>'kind' = 'search'
       AND e."updatedAt" >= ${new Date(deps.now.getTime() - EMAIL_WINDOW_MS)}
       AND (n.status = 'intended' OR (n.id IS NULL AND p."longSearch" = 'email'
-        AND e."updatedAt" - e."createdAt" >= ${LONG_SEARCH_ASK_AFTER_MS} * interval '1 millisecond'))
+        AND e."updatedAt" - COALESCE((e.request->>'since')::timestamptz AT TIME ZONE 'UTC', e."createdAt")
+          >= ${LONG_SEARCH_ASK_AFTER_MS} * interval '1 millisecond'))
       AND (e."updatedAt" <= ${new Date(deps.now.getTime() - REPORT_GRACE_MS)} OR EXISTS (
         SELECT 1 FROM messages m WHERE m."threadId" = r."threadId"
           AND m.role = 'bot' AND m."createdAt" > e."updatedAt"
@@ -159,9 +174,9 @@ export async function reconcileLongSearchEmails(deps: {
                 spaceId: row.spaceId,
                 runId: row.runId,
                 kind: LONG_SEARCH_NOTICE_KIND,
-                idempotencyKey: key(row.id),
+                idempotencyKey: key(row.firstId),
                 status: "completed",
-                request: { estimateId: row.id, choice: "email", standing: true },
+                request: { estimateId: row.firstId, choice: "email", standing: true },
                 result: { claimedAt },
               },
               select: { id: true },

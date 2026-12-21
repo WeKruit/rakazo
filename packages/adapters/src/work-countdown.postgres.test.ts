@@ -241,7 +241,7 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     expect(short).not.toHaveProperty("countdown");
   });
 
-  it("keeps one countdown across waves of the same search", async () => {
+  async function roleConversation() {
     const { bot, thread, turn } = await conversation();
     const actor: Actor = {
       userId,
@@ -271,6 +271,11 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
       where: { id: thread.id },
       data: { activeRecruitingRoleId: role.id },
     });
+    return { bot, thread, turn, role };
+  }
+
+  it("keeps one countdown across waves of the same search", async () => {
+    const { bot, thread, turn, role } = await roleConversation();
     const save = (count: number, from: number) =>
       prisma.recruitingCandidate.createMany({
         data: Array.from({ length: count }, (_, i) => ({
@@ -291,6 +296,13 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     });
     expect(first?.estimateMs).toBe(5 * MINUTE);
     const t0 = Date.parse(first!.startedAt);
+
+    // The next run disappeared before its estimate could be filed. The running countdown
+    // must not close or become eligible for a completion email.
+    await startWorkEstimate(prisma, { ...turn, id: `gone-${suffix}` }, {
+      ref: `agent_run_gone_${suffix}`, kind: "search", people: 191,
+    });
+    expect(await currentWorkEstimate(prisma, scope)).toMatchObject({ startedAt: first!.startedAt });
 
     // Nine people later the agent starts the next wave for the remaining 191: no new note,
     // and the recruiter's countdown keeps running from where it was.
@@ -441,5 +453,54 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
     expect(emailed(long.link)).toBe(1);
     expect(emailed(quick.link)).toBe(0);
     expect(emailed(once.link)).toBe(1);
+
+    // A correction while the search is open replaces the earlier choice.
+    const corrected = await search(`agent_run_corrected_${suffix}`);
+    await chooseLongSearch(prisma, owner, corrected.thread.id, { choice: "email", remember: false });
+    expect((await chooseLongSearch(prisma, owner, corrected.thread.id, {
+      choice: "wait", remember: false,
+    }))?.longSearch).toBe("wait");
+    await corrected.end(2 * MINUTE);
+    await reconcile();
+    expect(emailed(corrected.link)).toBe(0);
+  });
+
+  it.each([40, 70, 20])("notifies once after two %is waves of one search", async (seconds) => {
+    const { thread, turn } = await roleConversation();
+    const owner = { spaceId, userId };
+    const email = new EmailEmulator();
+    await prisma.user.update({ where: { id: userId }, data: { emailVerified: true } });
+    const standing = seconds === 20 ? "wait" : "email";
+    await prisma.notificationPreference.upsert({
+      where: { spaceId_userId: owner },
+      create: { ...owner, longSearch: standing }, update: { longSearch: standing },
+    });
+    const first = `agent_run_${seconds}_a_${suffix}`;
+    const next = `agent_run_${seconds}_b_${suffix}`;
+    const started = await startWorkEstimate(prisma, turn, { ref: first, kind: "search", people: 100 });
+    const t0 = Date.parse(started!.startedAt);
+    if (standing === "wait")
+      await chooseLongSearch(prisma, owner, thread.id, { choice: "email", remember: false });
+    await startWorkEstimate(prisma, turn, { ref: next, kind: "search", people: 40 });
+    const span = seconds * 1_000;
+    const reconcile = () => reconcileLongSearchEmails({
+      prisma, email, webOrigin: "https://app.example.test", now: new Date(t0 + 2 * span + 6 * MINUTE), batchSize: 50,
+    });
+    const sent = () => email.sent.filter((mail) => mail.text.includes(`/app/g/${thread.groupId}`));
+    await prisma.externalEffect.update({
+      where: { idempotencyKey: `work_estimate:${first}` }, data: { updatedAt: new Date(t0 + span) },
+    });
+    expect(await workEstimateForRecruiter(prisma, owner, thread.id, t0 + 2 * span)).toMatchObject({
+      startedAt: started!.startedAt, longSearch: "email",
+    });
+    await reconcile();
+    expect(sent()).toHaveLength(0);
+    await finishWorkEstimate(prisma, spaceId, next);
+    await prisma.externalEffect.update({
+      where: { idempotencyKey: `work_estimate:${next}` },
+      data: { createdAt: new Date(t0 + span), updatedAt: new Date(t0 + 2 * span) },
+    });
+    await Promise.all([reconcile(), reconcile()]);
+    expect(sent()).toHaveLength(1);
   });
 });

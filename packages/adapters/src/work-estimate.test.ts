@@ -18,7 +18,9 @@ function store(rows: Array<Record<string, unknown>> = [], saved = 0) {
   }));
   const updateMany = vi.fn(async (_args: unknown) => ({ count: 1 }));
   const prisma = {
+    $transaction: (work: Promise<unknown>[]) => Promise.all(work),
     externalEffect: {
+      update: vi.fn(async () => ({ id: "e1" })),
       findUnique: vi.fn(async () => null),
       findFirst: vi.fn(async () => rows[0] ?? null),
       findMany: vi.fn(async () => rows),
@@ -116,6 +118,26 @@ describe("countdowns for big work", () => {
     );
     expect(test.create.mock.calls[0]?.[0].data).toMatchObject({
       request: { people: 100, roleId: "role", saved: 518 },
+    });
+  });
+
+  it("gives a continuing wave of the same ask the first wave's id and start", async () => {
+    const earlier = {
+      id: "e1",
+      request: { kind: "search", people: 200, estimateMs: 5 * 60_000, roleId: "role", saved: 0 },
+      result: null,
+      createdAt: new Date(now - 40_000),
+    };
+    const test = store([earlier], 10);
+    Object.assign(test.prisma, { message: { findFirst: vi.fn(async () => null) } });
+    const note = await workEstimateAfterAgentRun(
+      test.prisma,
+      run,
+      mcp({ id: "agent_run_2", status: "running" }),
+    );
+    expect(note).toBeNull();
+    expect(test.create.mock.calls[0]?.[0].data).toMatchObject({
+      request: { since: new Date(now - 40_000).toISOString(), firstId: "e1" },
     });
   });
 
