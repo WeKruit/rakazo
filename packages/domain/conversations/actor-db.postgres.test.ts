@@ -46,7 +46,7 @@ suite("first-batch RLS with a real restricted role", () => {
       throw new Error("RLS tests require a dedicated local synthetic database");
     sql = new Pool({ connectionString: url, max: 1 });
     await sql.query(
-      await readFile(new URL("../prisma/rls/first-batch.sql", import.meta.url), "utf8"),
+      await readFile(new URL("../../db/prisma/rls/first-batch.sql", import.meta.url), "utf8"),
     );
     // Prove both installation paths: explicit rollout first, then the additive migration alone.
     for (const table of ["recruiting_inbox_initializations", "recruiting_inbox_cursors"]) {
