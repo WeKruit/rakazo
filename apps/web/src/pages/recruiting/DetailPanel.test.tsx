@@ -655,6 +655,17 @@ it("shows a person's filed résumé from every role when opened outside one role
   expect(drawer.textContent).not.toContain("No email materials are filed");
 });
 
+it("shows a pending email lookup when reopening a candidate from a link", async () => {
+  const key = "contact:pending";
+  listCandidates.mockResolvedValue({
+    items: [{ candidateKey: key, roleId: "role-1", name: "Bo", contactLookup: "still_looking" }],
+    nextCursor: null,
+  });
+  const view = await mount(<Workbench />, `/app/g/group-1?view=contacts&detail=contact.${key}`);
+  expect(panel(view)?.querySelector("h2")?.textContent).toBe("Bo");
+  expect(panel(view)?.textContent).toContain("Still looking");
+});
+
 it("resolves a mail profile outside the visible search by exact role and key", async () => {
   const key = "contact:off.page@example.test";
   const controller: RecruitingDetailController = {

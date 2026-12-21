@@ -1,3 +1,4 @@
+import { RecruitingRoleCandidateSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import type { RoleCandidatesSources } from "./recruiting-reads.js";
 import { mergeRoleCandidates } from "./recruiting-reads.js";
@@ -74,6 +75,17 @@ describe("mergeRoleCandidates pages the CRM instead of reading it all", () => {
     expect(result.items[0]).toMatchObject({
       email: "person0@example.test", emailSource: "live_crm", observedEmail: "observed@example.test",
     });
+  });
+  it("keeps a pending lookup in the role directory without another CRM read", async () => {
+    const { sources, reads } = pagedSources();
+    const saved = await sources.sourced(undefined, 1);
+    saved.items[0]!.contactLookup = "still_looking";
+    const result = await mergeRoleCandidates({ threadId: "thread" }, {
+      ...sources, sourced: async () => saved,
+    });
+    expect(RecruitingRoleCandidateSchema.shape.sourced.parse(result.items[0]?.sourced))
+      .toMatchObject({ candidateKey: "saved", contactLookup: "still_looking" });
+    expect(reads).toEqual([0]);
   });
   it("does not report the CRM raw row count as a unique-person total for incomplete coverage", async () => {
     const { sources } = pagedSources();

@@ -143,6 +143,7 @@ async function fixture(
     earlierMaterial: vi.fn(async (): Promise<string | undefined> => undefined),
     openingBrief: vi.fn(async (): Promise<string | undefined> => undefined),
     ended: vi.fn(),
+    resolveQuestions: vi.fn(async () => true),
     showRole: vi.fn(),
     runApproved,
     recordRecruiterDecision: vi.fn(async () => {}),
@@ -154,14 +155,17 @@ async function fixture(
     groupId: "original",
   }));
   const openRole = vi.fn(async (title: string) => ({ title, groupId: "new", address: "role-new" }));
-  const selected = vi.fn(() => ({ messageId: "human" }));
+  const selected = vi.fn((id?: string) => id && id !== "human" ? undefined : { messageId: "human" });
+  const prepareSend = vi.fn(async (_address: string) => true);
   const deliverRecruiterMessage = vi.fn(async () => "forward-1");
   const endpoint = createClaudeToolServer(
     config,
     db as never,
     1,
     async () => run,
-    { recruiting: true, title: peerTitle, nativeSessionId: "native-session", addresses: async () => [], archivedRoles, restoreRole, openRole, prepareSend: async () => true, roleCard: async () => ({ groupId: "group-1", title: "Role 1" }), roleNow: async () => ({ target: 5, counted: 4, remaining: 1, searching: false, stopped: false }), deliverOpening: async () => "delivery-1", sourceFor: async (_to: string, note: string) => note, deliverRecruiterMessage } as never,
+    { recruiting: true, title: peerTitle, nativeSessionId: "native-session", addresses: async () => peerTitle === "kruit"
+      ? [{ address: "role-1", groupId: "group-1", label: "Role 1" }]
+      : [{ address: "kruit", label: "Kruit" }], archivedRoles, restoreRole, openRole, prepareSend, roleNow: async () => ({ target: 5, counted: 4, remaining: 1, searching: false, stopped: false }), deliverOpening: async () => "delivery-1", sourceFor: async (_to: string, note: string) => note, deliverRecruiterMessage } as never,
     selected,
     withdrawn,
   );
@@ -193,6 +197,7 @@ async function fixture(
     openRole,
     selected,
     deliverRecruiterMessage,
+    prepareSend,
     execute,
     runApproved,
     before,
@@ -392,13 +397,80 @@ describe("product tools on the Claude SDK", () => {
     }
   });
 
+  it("records answers only for a real recruiter message and separate question cards", async () => {
+    const f = await fixture();
+    try {
+      const resolve = async (id: string, args: Record<string, unknown>) => {
+        await f.before(id, { tool_name: "mcp__recruiting__resolve_questions", tool_input: args });
+        return f.client.callTool({ name: "resolve_questions", arguments: args, _meta: { "claudecode/toolUseId": id } });
+      };
+      expect((await resolve("invalid", { answered: ["q"], superseded: ["q"] })).isError).toBe(true);
+      expect((await resolve("unknown", { recruiterMessageId: "foreign", answered: ["q"] })).isError).toBe(true);
+      const result = await resolve("valid", { recruiterMessageId: "human", answered: ["q"], superseded: ["s"] });
+      expect(result.isError).not.toBe(true);
+      expect(f.run.resolveQuestions).toHaveBeenCalledExactlyOnceWith({ messageId: "human", cardIds: ["q"], superseded: ["s"] });
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("returns a scoped route for an unavailable role and allows the independent request", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      const open = async (address: string) => {
+        const args = { address, recruiterMessageId: "human" };
+        await f.before(address, { tool_name: "mcp__recruiting__open_recruiting_chat", tool_input: args });
+        return f.client.callTool({ name: "open_recruiting_chat", arguments: args, _meta: { "claudecode/toolUseId": address } });
+      };
+      const absent = await open("role-archived");
+      expect(absent.isError).toBe(true);
+      expect(absent.content).toMatchObject([{ text: expect.stringContaining("recruiting_candidates") }]);
+      expect((await open("role-1")).isError).not.toBe(true);
+      expect(f.deliverRecruiterMessage).toHaveBeenCalledExactlyOnceWith("role-1", expect.any(String), { messageId: "human" });
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("exposes Kruit as the route for a sibling request without disclosing sibling state", async () => {
+    const f = await fixture();
+    try {
+      const args = { address: "role-2" };
+      await f.before("cross", { tool_name: "mcp__recruiting__open_recruiting_chat", tool_input: args });
+      const result = await f.client.callTool({ name: "open_recruiting_chat", arguments: args, _meta: { "claudecode/toolUseId": "cross" } });
+      expect(result.isError).toBe(true);
+      expect(result.content).toMatchObject([{ text: expect.stringContaining("kruit") }]);
+      expect(f.prepareSend).not.toHaveBeenCalled();
+      expect(f.deliverRecruiterMessage).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("accepts a recruiter request into a sleeping role without waiting for a native peer", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      f.prepareSend.mockResolvedValue(false);
+      const args = { address: "role-1", recruiterMessageId: "human" };
+      await f.before("sleeping", { tool_name: "mcp__recruiting__open_recruiting_chat", tool_input: args });
+      const result = await f.client.callTool({
+        name: "open_recruiting_chat", arguments: args, _meta: { "claudecode/toolUseId": "sleeping" },
+      });
+      expect(result.isError).not.toBe(true);
+      expect(result.content).toMatchObject([{ text: expect.stringContaining('"assignmentDispatched":true') }]);
+      expect(f.prepareSend).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
   it("delivers the selected recruiter message when Kruit opens an existing role's chat", async () => {
     const f = await fixture(undefined, undefined, "kruit");
     try {
       const input = { tool_name: "mcp__recruiting__open_recruiting_chat", tool_input: { address: "role-1" } };
       expect(await f.before("forward", input)).toMatchObject({ permissionDecision: "allow" });
       const opened = await f.client.callTool({ name: "open_recruiting_chat", arguments: input.tool_input, _meta: { "claudecode/toolUseId": "forward" } });
-      expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({ address: "role-1", ready: true, assignmentDispatched: true, roleRequestNow: { target: 5, counted: 4, remaining: 1, searching: false, stopped: false } }) }]);
+      expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({ address: "role-1", deliveryId: "forward-1", assignmentDispatched: true, roleRequestNow: { target: 5, counted: 4, remaining: 1, searching: false, stopped: false } }) }]);
       expect(f.deliverRecruiterMessage).toHaveBeenCalledExactlyOnceWith("role-1", expect.any(String), { messageId: "human" });
       // Stage 12-15: the role answered a forwarded tag request where the recruiter had no way in.
       expect(f.run.showRole).toHaveBeenCalledExactlyOnceWith({ groupId: "group-1", title: "Role 1" }, "forward-role:forward-1");

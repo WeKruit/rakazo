@@ -1,5 +1,6 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
+import { matchRecipient, type Person } from "../../../instantly-native-writes.js";
 import type { SendToolDefinition, ToolCall, ToolOutput } from "../contract.js";
 import { parametersFor } from "../parameters.js";
 import type { ConnectorCatalogDeps } from "./catalog.js";
@@ -56,7 +57,7 @@ export function sendEmailDefinition(
   return {
     ...activate,
     description:
-      "Send the role's email: who gets it, what they get (the first email and its follow-ups) and when, on one card the recruiter confirms once. people: any of the role's people to email (added to the role's sending when the recruiter confirms the card); emails: the first email and follow-ups to save before sending (leave out to send the saved ones); recipients: only these people get it now (defaults to people when given); send_at or send_now for timing. Nothing goes out before the recruiter confirms the card.",
+      "Send the role's email: who gets it, what they get (the first email and its follow-ups) and when, on one card the recruiter confirms once. people: the role's people to email (only the selected recipients are added on confirmation; people without an address are listed separately); emails: the first email and follow-ups to save before sending (leave out to send the saved ones); recipients: only these people get it now (defaults to people when given); send_at or send_now for timing. Nothing goes out before the recruiter confirms the card.",
     parameters: {
       ...own,
       properties: {
@@ -68,15 +69,21 @@ export function sendEmailDefinition(
 
     async prepareSend(args, call) {
       const { people, emails, also_contacted_by_other_roles, ...rest } = args as Record<string, unknown>;
+      // Only the role's dry run may supply these fields to the card or a confirmed write.
+      for (const key of ["add_people", "adding", "skippedMissingEmail", "missingEmailNames", "resend"])
+        delete rest[key];
       const roleId = typeof rest.role_id === "string" ? rest.role_id : undefined;
       if (!object(own.properties)?.role_id) delete rest.role_id;
+      const list = Array.isArray(people) ? people.map(object).filter((p) => p !== undefined) : [];
+      // Missing selectors would otherwise mean every existing lead in the role.
+      if (people !== undefined && (!tools.addPeople || !list.length))
+        return { settled: { sent: false, recipientPreviewUnavailable: true } };
       if (Array.isArray(emails) && emails.length && tools.saveEmails)
         await runInternal(
           tools.saveEmails,
           { ...(roleId ? { role_id: roleId } : {}), steps: emails },
           stepCall(call, "emails"),
         );
-      const list = Array.isArray(people) ? people.map(object).filter((p) => p !== undefined) : [];
       if (list.length && tools.addPeople) {
         const add = {
           ...(roleId ? { role_id: roleId } : {}),
@@ -87,44 +94,71 @@ export function sendEmailDefinition(
             : {}),
         };
         const preview = await readStep(tools.addPeople, { ...add, dry_run: true }, stepCall(call, "people-preview"));
-        rest.add_people = add;
-        rest.adding = Array.isArray(preview?.wouldAdd) ? preview.wouldAdd : [];
-        if (!Array.isArray(rest.recipients) || !rest.recipients.length)
-          rest.recipients = await recipientsOf(deps, roleId ?? call.scope.roleId ?? undefined, list);
+        if (!Array.isArray(preview?.wouldAdd) || preview.noCampaign)
+          return { settled: { sent: false, recipientPreviewUnavailable: true } };
+        const skipped = new Set<string>(Array.isArray(preview.skippedMissingEmail) ? preview.skippedMissingEmail : []);
+        if (skipped.size) {
+          rest.skippedMissingEmail = [...skipped];
+          rest.missingEmailNames = await missingNames(deps, roleId ?? call.scope.roleId, list, skipped);
+        }
+        const resolved = object(preview.resolvedEmails);
+        const ready = list.flatMap((person) => {
+          const key = person.candidate_key;
+          if (typeof key !== "string" || skipped.has(key)) return [];
+          const email = person.email || resolved?.[key];
+          return typeof email === "string" ? [{ ...person, email }] : [];
+        });
+        if (!ready.length)
+          return { settled: { sent: false, skippedMissingEmail: [...skipped], missingEmailNames: rest.missingEmailNames ?? [] } };
+        const adding = preview.wouldAdd as Person[];
+        const explicit = Array.isArray(rest.recipients) ? rest.recipients : undefined;
+        const selected = new Set(explicit
+          ? explicit.map((entry) => matchRecipient(adding, entry))
+          : adding);
+        const included = adding.filter((person) => selected.has(person));
+        const byEmail = new Map(included.map((person) => [person.email.toLowerCase(), person]));
+        const approved = ready.flatMap((person) => {
+          const shown = byEmail.get(person.email.toLowerCase());
+          if (!shown) return [];
+          return [shown.emailType ? { ...person, email_type: shown.emailType } : person];
+        });
+        if (approved.length) {
+          rest.add_people = { ...add, candidates: approved };
+          rest.adding = included;
+        }
+        if (!explicit) rest.recipients = ready.map((person) => person.email);
       }
       return activate.prepareSend(rest, call);
     },
 
     // The confirmed card's people are added first, then the send goes out as the card showed.
     async dispatch(request, call, effectId) {
-      const { add_people, adding, ...send } = object(request) ?? {};
+      const { add_people, adding: _adding, skippedMissingEmail: _keys, missingEmailNames: _names, ...send } = object(request) ?? {};
       const add = object(add_people);
       if (add && tools.addPeople) await runInternal(tools.addPeople, add, stepCall(call, "people"));
-      return activate.dispatch(add || adding ? (send as JsonValue) : request, call, effectId);
+      return activate.dispatch(send as JsonValue, call, effectId);
     },
   };
 }
 
-/** Each person as the send matches them: their email, else the saved contact, else their name. */
-async function recipientsOf(
+/** Keep the total even where only a candidate key is known. Keys never serve as display names. */
+async function missingNames(
   deps: ConnectorCatalogDeps,
-  roleId: string | undefined,
+  roleId: string | null | undefined,
   people: Record<string, unknown>[],
-): Promise<string[]> {
-  const keys = people.flatMap((p) => (typeof p.candidate_key === "string" ? [p.candidate_key] : []));
-  const saved =
-    roleId && keys.length
-      ? await deps.prisma.recruitingCandidate.findMany({
-          where: { roleId, candidateKey: { in: keys } },
-          select: { candidateKey: true, contactEmail: true, contactName: true },
-        })
-      : [];
-  const byKey = new Map(saved.map((row) => [row.candidateKey, row]));
-  return people.flatMap((p) => {
-    const row = typeof p.candidate_key === "string" ? byKey.get(p.candidate_key) : undefined;
-    const name = [p.first_name, p.last_name].filter((part) => typeof part === "string" && part).join(" ");
-    const value =
-      (typeof p.email === "string" && p.email) || row?.contactEmail || name || row?.contactName || "";
-    return value ? [value] : [];
-  });
+  skipped: Set<string>,
+) {
+  const saved = roleId
+    ? await deps.prisma.recruitingCandidate.findMany({
+        where: { roleId, candidateKey: { in: [...skipped] } },
+        select: { candidateKey: true, contactName: true, occurrences: { select: { name: true } } },
+      })
+    : [];
+  const names = new Map(saved.map((row) => [row.candidateKey, row.contactName ?? row.occurrences?.find((o) => o.name)?.name]));
+  for (const person of people) {
+    const key = person.candidate_key;
+    if (typeof key !== "string" || !skipped.has(key) || names.get(key)) continue;
+    names.set(key, [person.first_name, person.last_name].filter(Boolean).join(" "));
+  }
+  return [...skipped].flatMap((key) => names.get(key) || []);
 }

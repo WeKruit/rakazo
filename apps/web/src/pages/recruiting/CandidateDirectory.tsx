@@ -821,6 +821,7 @@ export function CandidateDirectory({
                     <ContactCell
                       email={row.email}
                       phone={row.crm?.phone}
+                      lookingUpEmail={row.sourced?.contactLookup === "still_looking"}
                       notice={lookupNotice(row.sourced?.contactLookup, row.email)}
                     />
                   </td>

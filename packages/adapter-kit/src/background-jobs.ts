@@ -76,6 +76,7 @@ const payloadSchemas = {
     botId: z.string().min(1),
     runId: z.string().min(1),
     invocationId: z.string().min(1).optional(),
+    automatic: z.literal(true).optional(),
     roleId: z.string().min(1),
     requirementsRevision: z.number().int().positive(),
     candidateKeys: z.array(z.string().min(1)).min(1).max(200),

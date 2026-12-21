@@ -515,6 +515,11 @@ function QuestionAskCard({
                 : block.credential.origin}
             </div>
           ) : null}
+          {block.emailExclusionNote ? (
+            <p className="mt-2 text-sm text-foreground [overflow-wrap:anywhere]">
+              {block.emailExclusionNote}
+            </p>
+          ) : null}
           {quoted.length && canAnswer && block.status !== "answered" ? (
             // An email waiting to go out reads as written, quoted, with who it is for.
             <div className="space-y-3">

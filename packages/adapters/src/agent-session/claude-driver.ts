@@ -78,13 +78,6 @@ import {
   createClaudeToolServer,
   listenClaudeTools,
 } from "./claude-tool-server.js";
-import {
-  REPLY_CHOICE_SCHEMA,
-  replyAnswered,
-  replySuperseded,
-  replyChoices,
-  replyMessage,
-} from "./claude-reply-choice.js";
 import { claudeTranscript } from "./claude-transcript.js";
 import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
 import { createRunProjection, publishMessage, recordRunUsage } from "./run-projection.js";
@@ -329,32 +322,13 @@ async function runClaudeQuery(
   let pendingDraft: DraftTarget | undefined;
   let predictionController: AbortController | undefined;
   let lastAnswer: { uuid: string; text: string } | undefined;
-  // The text written after the turn's last tool call: the reply a structured turn already wrote.
-  let closingText: { uuid: string; text: string } | undefined;
-  // The reply the turn's StructuredOutput call gave, before its result arrives (a Stop hook may
-  // post it first; set-zh 12-20: the note before that call went out instead).
-  let structuredAnswer: { uuid: string; text: string } | undefined;
-  // The turn's latest structured reply, whether it asked on a card itself, the live-shown texts,
-  // and whether the Stop hook sent a choice left in the reply's words back to the agent.
   const shownLive = new Set<string>();
+  // A continuation may echo the same reply under a new SDK UUID. Keep the published entry
+  // for live frames, the final result and any suggestion until the next recruiter input.
+  const postedAtStop = new Map<string, string>();
   // A tool ran in this turn: later text is the agent's working notes (user decision 2026-12-18).
   let workedThisTurn = false;
-  // Live words wait for the next block of their model response: words that response ends with a
-  // StructuredOutput call are that reply's own text, and the reply posts its message instead
-  // (stage 12-17: a response wrote "StructuredOutput" as text before the call).
-  let heldLive: { runId: string; uuid: string; text: string; responseId: string } | undefined;
-  const showHeldLive = async () => {
-    const held = heldLive;
-    heldLive = undefined;
-    if (!held) return;
-    await projection.postText(held.runId, held.text, held.uuid);
-    shownLive.add(held.uuid);
-  };
   let withheld: { uuid: string; text: string }[] = [];
-  // Answers a role already posted when its Stop hook continued the turn.
-  const postedAtStop = new Set<string>();
-  // Their texts this turn: a continuation that writes no new reply ends with the same one.
-  const postedAtStopText = new Set<string>();
   const seenWhenConsumed = new Map<string, number>();
   let resumeInput: Input | undefined;
   let humanDecisionSent = false;
@@ -619,6 +593,8 @@ async function runClaudeQuery(
       while (queue.length) {
         const next = queue.shift()!;
         if (requireLease) await verifyStageLease(true, endpoint.stageGateway, key.spaceId);
+        // A forwarded recruiter message steers the role just like one typed there.
+        if (next.uuid && submitted.get(next.uuid)?.trigger === "user") postedAtStop.clear();
         yield next;
         if (next.uuid) {
           inputWritten.get(next.uuid)?.();
@@ -816,12 +792,12 @@ async function runClaudeQuery(
           reasons.push(open);
           // The text the role stopped with is its answer to this turn; the continuation follows it
           // and may end with the silent reply (round DC 12-13: a draft and two questions erased).
-          const answer = structuredAnswer ?? lastAnswer;
-          if (answer && run && !activeMailInput() && !isExactNoResponse(answer.text) && !postedAtStop.has(answer.uuid)) {
-            postedAtStop.add(answer.uuid);
-            postedAtStopText.add(answer.text);
-            withheld = withheld.filter((frame) => frame.uuid !== answer.uuid);
-            await projection.postText(run.id, answer.text, answer.uuid);
+          const answer = lastAnswer;
+          if (answer && run && !activeMailInput() && !isExactNoResponse(answer.text) && !postedAtStop.has(answer.text)) {
+            const { uuid } = answer;
+            postedAtStop.set(answer.text, uuid);
+            withheld = withheld.filter((frame) => frame.uuid !== uuid);
+            if (!shownLive.has(uuid)) await projection.postText(run.id, answer.text, uuid);
           }
         }
       }
@@ -1104,6 +1080,11 @@ async function runClaudeQuery(
       const current = run;
       return {
         id: current.id,
+        resolveQuestions: async (input) => {
+          const seq = await answerHeldOpenQuestions(db, key, input);
+          if (seq !== null) await deps.projection.events.notify(key.threadId, seq);
+          return seq !== null;
+        },
         showRole: (role, clientNonce = "open-role:" + role.groupId) =>
           publishMessage(
             { prisma: db, events: deps.projection.events },
@@ -1559,7 +1540,7 @@ async function runClaudeQuery(
       config.systemPrompt,
       ...(endpoint.recruiting
         ? [
-            `When a message the recruiter typed starts the turn, in a role's conversation or in Kruit's main chat, what you write before your first tool call appears in their chat at once, exactly as written; text you write after a tool result stays in your working notes, which the recruiter does not see; your final answer is shown when you finish. On other turns only your final answer shows; a final answer that is exactly NO_RESPONSE posts nothing. On a run a scheduled routine started: ${ROUTINE_SILENT_REPLY} Write what the recruiter sees in their language and plain recruiting words, without naming tools, agents, records or your next internal step. When a request needs tools, open with one short sentence on what you understood and will do. Put everything the recruiter needs from the work (people found, a count reached, a step that failed and what you did instead) in the final answer. Do not repeat facts or questions the recruiter already has.`,
+            `In a recruiter turn, text before the first tool call and the final answer are visible. Intermediate notes are private. Other turns show only the final answer. A reply of exactly NO_RESPONSE posts nothing. For scheduled routines: ${ROUTINE_SILENT_REPLY}`,
           ]
         : []),
       ...(endpoint.recruiting ? [
@@ -1567,10 +1548,10 @@ async function runClaudeQuery(
           "When opening a role, read both the position and hiring company from the recruiter's brief, including attachments and earlier material. Pass the hiring company as new_role.client even if it has no existing client entry or does not appear in the role title. Use null only when the employer is unknown or ambiguous. The returned client is the saved filing.",
         ] : []),
         roleAgent
-          ? "Answer questions about this role from its own records and finish once the requested outcome is clear. Keep internal handoffs private. When the recruiter explicitly requests checks across roles from this role, complete this role’s part and use native SendMessage to kruit in this turn for the outstanding roles. Include the recruiter’s exact request, originating role and your checked result. The recruiter can stay in this conversation."
-          : "When a role relays the recruiter’s request for a cross-role check, obtain each outstanding role’s result and use native SendMessage to return the combined findings to the originating role. Answer the status the recruiter asked about: role membership from recruiting_candidates directory, completed sends from read_send_receipts. For a requested saved breakdown of a role's slate, publish the reviewed members and remainder together in the role chat with recruiting_candidates operation subset and show:true.",
+          ? "For a request relayed by Kruit, return the verified outcome or remaining dependency via native SendMessage to kruit. Keep decisions on this role's cards."
+          : "When a role relays work, return the verified results to the originating role with native SendMessage. For a requested saved breakdown of a slate, publish its members and remainder in the role chat with recruiting_candidates operation subset and show:true.",
       ] : []),
-      "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, use read_send_receipts for each exact recipient address. Use scope account when the recruiter requests coverage across roles and follow the returned authorized route with the original request. In Kruit it covers sends approved in this chat and in the account’s active roles. For a confirmed Gmail send, its receipt identifies the outgoing message and thread on provider.sourceId. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. For exact wording request FULL_CONTENT and show the selected message. The product displays its original text when supplied and links to the source. Refer to that original and label your own interpretation as a summary. Use get_thread or show false for background reconciliation. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. new_role delivers the selected recruiter message to the role it opens and returns the role address; when assignmentDispatched is false, send the assignment to that address with native SendMessage. For an existing chat or a different recruiter message, open_recruiting_chat delivers the selected recruiter message the same way. ToolSearch discovers deferred tools. Current peers:",
+      "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, use read_send_receipts for each exact recipient address. Use scope account when the recruiter requests coverage across roles and follow the returned authorized route with the original request. In Kruit it covers sends approved in this chat and in the account’s active roles. For an existing mailbox receipt, provider.sourceId identifies the message and thread when available. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. For exact wording request FULL_CONTENT and show the selected message. The product displays its original text when supplied and links to the source. Refer to that original and label your own interpretation as a summary. Use get_thread or show false for background reconciliation. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Open a relevant procedure when useful or requested with Skill and its plugin-qualified name. Native ListAgents and SendMessage address persistent peers. new_role and open_recruiting_chat can deliver a selected recruiter message. Check assignmentDispatched before using SendMessage to avoid duplicate delivery. ToolSearch discovers deferred tools. Current peers:",
     ].join("\n");
     instructions = {
       text: `${instructionText}\n${JSON.stringify(addresses)}`,
@@ -1637,12 +1618,8 @@ async function runClaudeQuery(
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
         ],
         ...(agentsFile ? { extraArgs: { agents: agentsFile } } : {}),
-        // A recruiting turn ends with its structured reply: the choice it leaves for the recruiter.
-        ...(endpoint.recruiting
-          ? { outputFormat: { type: "json_schema" as const, schema: REPLY_CHOICE_SCHEMA } }
-          : {}),
         allowedTools: [
-          ...(endpoint.recruiting ? [clockToolName, "StructuredOutput"] : []),
+          ...(endpoint.recruiting ? [clockToolName] : []),
           "Skill",
           "ToolSearch",
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
@@ -1681,7 +1658,9 @@ async function runClaudeQuery(
         // conversation's earlier turns had spent it (prod 12-19). Spend stops only at the account's
         // monthly cap (maintainer 12-19: no blocks on recruiter requests).
         abortController: controller,
-        systemPrompt: instructions.text,
+        systemPrompt: endpoint.recruiting
+          ? { type: "preset", preset: "claude_code", append: instructions.text }
+          : instructions.text,
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
           const childEnv: Record<string, string | undefined> = modelEnvironment(endpoint);
           // The transport adds its own entrypoint/stream flags. Never inherit credentials from API/worker.
@@ -1750,7 +1729,7 @@ async function runClaudeQuery(
                     if (owed) await confirmReturn(owed, e.tool_use_id, receipt);
                     if (opened) return { hookSpecificOutput: {
                       hookEventName: "PostToolUse",
-                      additionalContext: "Delivery to the newly opened role is confirmed. Its card and the original assignment are visible. The role handles the request and all follow-up in its own conversation.",
+                      additionalContext: "Delivery to the newly opened role is confirmed. Its card and the original assignment are visible.",
                     } };
                   }
                   return {};
@@ -1953,7 +1932,7 @@ async function runClaudeQuery(
                         hookEventName: "PreToolUse",
                         permissionDecision: "deny",
                         permissionDecisionReason:
-                          "Delivered in the role conversation as the recruiter's own message, with your note. The role acts on it there and answers the recruiter in that conversation; if it was waiting on the recruiter's answer to its question, this message is that answer. No native message was sent.",
+                          "The recruiter's message and your note were delivered to this role. No additional native message was sent.",
                       },
                     };
                   }
@@ -2006,18 +1985,6 @@ async function runClaudeQuery(
             getLogger().warn("recruiting.draft.unavailable", { step: "publish" }),
           );
           continue;
-        }
-        if (heldLive) {
-          const sameResponse =
-            m.type === "assistant" && !m.parent_tool_use_id && m.message.id === heldLive.responseId;
-          if (
-            sameResponse &&
-            m.message.content.some((b) => b.type === "tool_use" && b.name === "StructuredOutput")
-          ) {
-            heldLive = undefined;
-            closingText = undefined;
-          } else if (!sameResponse || m.message.content.some((b) => b.type === "tool_use"))
-            await showHeldLive();
         }
         // A compaction summarizes the role context away; the SessionStart hook above reads it
         // again, and the SDK records the current instructions as the system prompt again.
@@ -2119,18 +2086,12 @@ async function runClaudeQuery(
             .flatMap((b) => (b.type === "text" ? [b.text] : []))
             .join("");
           const toolStep = m.message.content.some(
-            (b) => b.type === "tool_use" && b.name !== "StructuredOutput",
+            (b) => b.type === "tool_use",
           );
-          if (toolStep) closingText = undefined;
-          for (const block of m.message.content) {
-            const given = block.type === "tool_use" && block.name === "StructuredOutput" ? replyMessage(block.input) : undefined;
-            if (given !== undefined) structuredAnswer = { uuid: m.uuid, text: given };
-          }
           if (resumeInput?.kind === "cardAnswer" && run.answer?.approved && !humanDecisionSent)
             continue;
           if (text.trim()) {
             lastAnswer = { uuid: m.uuid, text };
-            if (!toolStep) closingText = lastAnswer;
             // On a message the recruiter typed, in a role's conversation or Kruit's main chat, they
             // see the agent's opening words at once (user decisions 2026-12-11 and 2026-12-15).
             // Text written after a tool result is the agent's working notes, kept like thinking;
@@ -2148,9 +2109,9 @@ async function runClaudeQuery(
               // after a Stop-hook continuation the recruiter saw a message reading "NO_RESPONSE").
               if ([...submitted.values()].some((i) => i.payload.nativePeer))
                 withheld.push(lastAnswer);
-              else if (!isExactNoResponse(text)) {
-                await showHeldLive();
-                heldLive = { runId: run.id, uuid: m.uuid, text, responseId: m.message.id };
+              else if (!isExactNoResponse(text) && !postedAtStop.has(text)) {
+                await projection.postText(run.id, text, m.uuid);
+                shownLive.add(m.uuid);
               }
             }
           }
@@ -2158,18 +2119,7 @@ async function runClaudeQuery(
         }
         if (m.type !== "result") continue;
         const resultAt = lastActivity;
-        await showHeldLive();
         if (!run) continue;
-        // The SDK's validated structured output carries the final answer. Earlier prose may be
-        // only an acknowledgement; substituting it drops deliverables returned in the message.
-        // Reuse the earlier message identity only when its text is the same final answer.
-        const structured = m.subtype === "success" ? replyMessage(m.structured_output) : undefined;
-        if (structured !== undefined && m.subtype === "success") {
-          if (closingText?.text === structured) lastAnswer = closingText;
-          m.result = structured;
-        }
-        closingText = undefined;
-        structuredAnswer = undefined;
         shownLive.clear();
         workedThisTurn = false;
         settling = true;
@@ -2264,10 +2214,12 @@ async function runClaudeQuery(
         // A missing filing is a fact the Stop hook already gave the role; the answer still goes out.
         if (mailProgress?.error)
           getLogger().warn("recruiting.mail.disposition_missing", { runId: id, error: mailProgress.error.message });
+        const stoppedEntry = m.subtype === "success" ? postedAtStop.get(m.result) : undefined;
+        const answerId = stoppedEntry ??
+          (m.subtype === "success" && lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid);
         if (incoming.length && !held && !error && m.subtype === "success" && m.result.trim()) {
           // Bind the true final SDK answer before exposing it. A worker that dies after
           // publication can acknowledge this exact message without asking the model again.
-          const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
           await db.sessionInput.updateMany({
             where: {
               sessionId: key.sessionId,
@@ -2304,9 +2256,7 @@ async function runClaudeQuery(
           const silentReply = m.subtype === "success" && isExactNoResponse(m.result);
           const publicAnswer = !cardOnlyCancellation && !silentReply && (resolvedMail ||
             (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground))));
-          if (publicAnswer && m.subtype === "success" && m.result.trim() && !postedAtStopText.has(m.result) &&
-            !postedAtStop.has(lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid)) {
-            const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
+          if (publicAnswer && m.subtype === "success" && m.result.trim() && !stoppedEntry) {
             // An approved card's send result is the paused tool call's result; the agent reports
             // it in its own words (Agent SDK, "Handle approvals and user input").
             await projection.postText(id, m.result, answerId);
@@ -2317,36 +2267,7 @@ async function runClaudeQuery(
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
-        postedAtStopText.clear();
-        // Each choice the reply states goes under it as a held-open question card (ask_user
-        // keepWorking), the same card and answer path as a question the agent asks mid-turn;
-        // several page as one stack (core stackQuestions).
-        const choices =
-          !held && !error && m.subtype === "success" ? replyChoices(m.structured_output) : [];
-        for (const choice of choices)
-          await tools.system("ask_user", { ...choice, keepWorking: true });
-        // The open questions the agent says the person's message answered close with their words;
-        // the agent reads the message and names the cards, code only records it.
-        const answeredBy = [run.input, ...consumed.map((uuid) => submitted.get(uuid))]
-          .filter(
-            (input) => input?.kind === "message" && !!input.messageId && !input.payload.internal,
-          )
-          .at(-1)?.messageId;
-        const answered =
-          !held && !error && m.subtype === "success" ? replyAnswered(m.structured_output) : [];
-        const superseded =
-          !held && !error && m.subtype === "success" ? replySuperseded(m.structured_output) : [];
-        if ((answered.length || superseded.length) && answeredBy) {
-          const seq = await answerHeldOpenQuestions(db, key, {
-            cardIds: answered,
-            messageId: answeredBy,
-            superseded,
-          }).catch((error) => {
-            getLogger().error("recruiting.held_open_answer", error, { runId: run?.id });
-            return null;
-          });
-          if (seq !== null) await deps.projection.events.notify(key.threadId, seq);
-        }
+        postedAtStop.clear();
         // Only the visible result of one human exchange can own a suggestion.
         const prediction =
           draftGrant !== null &&
@@ -2370,7 +2291,7 @@ async function runClaudeQuery(
                 runId: id,
                 grant: draftGrant,
                 resultAt,
-                entryId: lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid,
+                entryId: answerId,
               }
             : undefined;
         withheld = [];

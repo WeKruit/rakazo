@@ -18,7 +18,8 @@ export type JourneyFrame = {
 };
 
 /** A loopback Anthropic Messages response. Claude's regular SDK owns input and tool dispatch. */
-export function journeyModelResponse(model: string, stream: boolean, block: JourneyBlock) {
+export function journeyModelResponse(model: string, stream: boolean, reply: JourneyBlock | JourneyBlock[]) {
+  const blocks = Array.isArray(reply) ? reply : [reply];
   const message = {
     id: `msg_${randomUUID()}`,
     type: "message",
@@ -27,25 +28,27 @@ export function journeyModelResponse(model: string, stream: boolean, block: Jour
     stop_sequence: null,
     usage: { input_tokens: 12, output_tokens: 8 },
   };
-  const usingTool = block.type === "tool_use";
+  const usingTool = blocks.some((block) => block.type === "tool_use");
   const stop_reason = usingTool ? "tool_use" : "end_turn";
-  if (!stream) return Response.json({ ...message, content: [block], stop_reason });
+  if (!stream) return Response.json({ ...message, content: blocks, stop_reason });
   const frame = (type: string, data: object) =>
     `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
   return new Response(
     [
       frame("message_start", { message: { ...message, content: [], stop_reason: null } }),
-      frame("content_block_start", {
-        index: 0,
-        content_block: usingTool ? { ...block, input: {} } : { type: "text", text: "" },
-      }),
-      frame("content_block_delta", {
-        index: 0,
-        delta: usingTool
-          ? { type: "input_json_delta", partial_json: JSON.stringify(block.input) }
-          : { type: "text_delta", text: block.text },
-      }),
-      frame("content_block_stop", { index: 0 }),
+      ...blocks.flatMap((block, index) => [
+        frame("content_block_start", {
+          index,
+          content_block: block.type === "tool_use" ? { ...block, input: {} } : { type: "text", text: "" },
+        }),
+        frame("content_block_delta", {
+          index,
+          delta: block.type === "tool_use"
+            ? { type: "input_json_delta", partial_json: JSON.stringify(block.input) }
+            : { type: "text_delta", text: block.text },
+        }),
+        frame("content_block_stop", { index }),
+      ]),
       frame("message_delta", {
         delta: { stop_reason, stop_sequence: null },
         usage: { output_tokens: 8 },

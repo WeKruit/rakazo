@@ -1,5 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
+import { RecruitingCandidateSchema } from "@rakazo/contracts";
 import type { PrismaClient, SavedContactLookups } from "@rakazo/db";
+import { foldContactLookups } from "@rakazo/db";
 import { beforeEach, expect, it, vi } from "vitest";
 import { readRecruitingCandidatePage, readRoleState } from "./candidate-page.js";
 
@@ -65,6 +67,21 @@ it("keeps the observed address for an unmatched identity", async () => {
     email: "observed@example.test",
     emailSource: "candidate_record",
   });
+});
+it("reopens a pending lookup even after an older miss, then shows the completed result", async () => {
+  const linkedinUrl = "https://www.linkedin.com/in/test";
+  const pending = { linkedinUrl, emails: [], lookups: [{ source: 1, outcome: "pending", job: "j" }] };
+  const miss = { linkedinUrl, emails: [], lookups: [{ source: 1, outcome: "not_found" }] };
+  db.list.mockImplementation(async () => ({ items: [{ candidateKey: "alias", linkedinUrl }] }));
+  db.lookup
+    .mockResolvedValueOnce(foldContactLookups([pending, miss]))
+    .mockResolvedValueOnce(foldContactLookups([miss, pending]));
+  const read = async () => {
+    const page = await readRecruitingCandidatePage(prisma, actor, input);
+    return RecruitingCandidateSchema.shape.contactLookup.parse(page.items[0]?.contactLookup);
+  };
+  expect(await read()).toBe("still_looking");
+  expect(await read()).toBe("none_found");
 });
 it("does not load contact history or resolve sourced CRM aliases for a compact page", async () => {
   const result = await readRecruitingCandidatePage(prisma, actor, input, { contacts: "brief" });

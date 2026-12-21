@@ -6,6 +6,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("@lingui/core/macro", () => ({
+  t: (input: TemplateStringsArray | { message: string }, ...values: unknown[]) =>
+    "message" in input ? input.message : String.raw(input, ...values),
+}));
+
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
     t: (parts: TemplateStringsArray, ...values: unknown[]) =>
@@ -493,6 +498,24 @@ it("points a replaced card to the card that waits now", () => {
     )!;
     act(() => button.click());
     expect(jump).toHaveBeenCalledOnce();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("shows missing addresses above the draft without opening the details", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const note = "2 people have no email address on file. Excluded from this send.";
+  try {
+    act(() => root.render(<AskCard canAnswer onAnswer={vi.fn()} block={{
+      kind: "ask", status: "pending", approvalEffectId: "batch", text: "Review",
+      reviewedEmails: [{ to: ["ari@example.test"], subject: "Role", body: "Hello" }],
+      emailExclusionNote: note, detail: "Only Ari",
+      actions: [{ id: "allow", label: "Confirm and send" }, { id: "deny", label: "Cancel" }],
+    }} />));
+    expect(container.textContent).toContain(note);
+    expect(container.querySelector("details")?.textContent).not.toContain(note);
   } finally {
     act(() => root.unmount());
   }

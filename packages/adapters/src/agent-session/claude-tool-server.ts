@@ -131,6 +131,12 @@ export interface ClaudeCardAnswer {
   recruiterHistory?: unknown;
 }
 
+const questionResolution = z.strictObject({
+  recruiterMessageId: z.string().min(1).optional(),
+  answered: z.array(z.string().min(1)).optional(),
+  superseded: z.array(z.string().min(1)).optional(),
+});
+
 export interface ClaudeToolRun {
   id: string;
   signal: AbortSignal;
@@ -141,6 +147,7 @@ export interface ClaudeToolRun {
   openingBrief(source: { messageId: string; originalRequestId?: string | null }): Promise<string | undefined>;
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
   recordRecruiterDecision(): Promise<void>;
+  resolveQuestions(input: { messageId: string; cardIds: string[]; superseded: string[] }): Promise<boolean>;
   pauseApproval(effectId: string): Promise<void>;
   showRole(
     role: { groupId: string; title: string; openingRequestMessageId?: string },
@@ -262,6 +269,12 @@ export function createClaudeToolServer(
       ...(peer.recruiting
         ? [
             {
+              name: "resolve_questions",
+              description:
+                "Close open question cards in this chat when a recruiter message answers them (answered) or makes them irrelevant (superseded). Use question card IDs from current facts. Select recruiterMessageId if several messages are active. Cannot approve or cancel a send.",
+              inputSchema: { ...z.toJSONSchema(questionResolution), type: "object" as const },
+            },
+            {
               name: "read_send_receipts",
               description:
                 "Read direct Gmail sends, sends of a role's first emails and candidate replies by recipient or role. Kruit includes its own sends and the account’s active roles. Each confirmed Gmail delivery identifies the original sending connection (provider.sourceId), messageId and threadId. Use that connection and those IDs for provider reads. For a clickable original in a report, use the returned provider.inboxUrl. Each receipt shows the card, questions asked while it was pending, when they were answered, and the human decision. Results of sending a role's emails record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards. Calendar invitations and their guests' current responses are not receipts here; recruiting_candidates operation interviews reads them from the calendar. mailService lists each person emailed as the mail service last reported them (waiting with the next send time, sent, replied, paused, stopped, bounced, unsubscribed; last email, last reply, observedAt; roleArchived when its role is archived) with counts over all of them; it is refreshed after each send, on each reply and every 15 minutes while sending.",
@@ -289,7 +302,7 @@ export function createClaudeToolServer(
             {
               name: "open_recruiting_chat",
               description:
-                "Open the selected existing recruiting conversation and deliver the selected recruiter message to it (assignmentDispatched); when that is false, send it to the address with native SendMessage. Use its exact address from the recruiting directory: kruit or role-<id>. A change the recruiter asks for to a role or its people goes to a role: archiving goes to that role, and a person's Contacts tags or notes to a role the person is in (recruiting_candidates contacts lists their roles). A request that changes several roles, such as moving a person from one role to another, goes to each of them: one call per role address, with the same recruiterMessageId.",
+                "Open the selected existing recruiting conversation and deliver the selected recruiter message to it (assignmentDispatched); only when ready is true, send it to the address with native SendMessage. Use its exact address from the recruiting directory: kruit or role-<id>. A change the recruiter asks for to a role or its people goes to a role: archiving goes to that role, and a person's Contacts tags or notes to a role the person is in (recruiting_candidates contacts lists their roles). A request that changes several roles, such as moving a person from one role to another, goes to each of them: one call per role address, with the same recruiterMessageId.",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
@@ -412,7 +425,7 @@ export function createClaudeToolServer(
       toolId,
       t.prepareArguments ? t.prepareArguments(args) : args,
       () => {},
-      scope,
+      system ? { ...scope, system: true } : scope,
       {
         invocationId,
         operationId: run.id,
@@ -519,7 +532,7 @@ export function createClaudeToolServer(
         return decision("deny", "This specialist can only read its assigned recruiting tools.");
       }
     }
-    if ((name === "open_recruiting_chat" || name === "read_send_receipts") && peer.recruiting) {
+    if ((name === "open_recruiting_chat" || name === "read_send_receipts" || name === "resolve_questions") && peer.recruiting) {
       permitted.set(id, {
         name,
         args: tool_input as Record<string, unknown>,
@@ -691,6 +704,19 @@ export function createClaudeToolServer(
     if (!item || typeof id !== "string" || item.name !== request.params.name)
       throw new Error("The SDK tool request has no matching permitted call.");
     permitted.delete(id);
+    if (item.name === "resolve_questions") {
+      const parsed = questionResolution.safeParse(item.args);
+      if (!parsed.success) return { isError: true, content: [{ type: "text", text: parsed.error.message }] };
+      const { answered = [], superseded = [], recruiterMessageId } = parsed.data;
+      const original = source(recruiterMessageId);
+      if (!original || (!answered.length && !superseded.length) || answered.some((id) => superseded.includes(id))) {
+        return { isError: true, content: [{ type: "text", text: original
+          ? "At least one open question ID is required. Answered and superseded IDs must be disjoint."
+          : "No matching recruiter message in this turn." }] };
+      }
+      const changed = await item.run.resolveQuestions({ messageId: original.messageId, cardIds: answered, superseded });
+      return { content: [{ type: "text", text: JSON.stringify({ changed }) }] };
+    }
     if (item.name === "read_send_receipts") {
       const scope = await config.toolContext();
       const { recipient, roleId, before } = item.args;
@@ -748,9 +774,23 @@ export function createClaudeToolServer(
     }
     if (item.name === "open_recruiting_chat") {
       const to = item.args.address;
-      if (typeof to !== "string" || !(await peer.prepareSend(to, item.run.signal)))
+      if (typeof to !== "string")
         throw new Error("The chosen recruiting conversation is unavailable.");
+      const target = (await peer.addresses()).find((entry) => entry.address === to);
+      if (!target) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: JSON.stringify({
+            assignmentDispatched: false,
+            reason: "Address outside the current recruiting directory.",
+            ...(peer.title === "kruit"
+              ? { directory: { tool: "recruiting_candidates", operation: "roles" } }
+              : { accountAddress: "kruit" }),
+          }) }],
+        };
+      }
       let delivered: string | undefined;
+      let forwarded: RoleSource | undefined;
       if (peer.title === "kruit") {
         const chosen = item.args.recruiterMessageId !== undefined || item.args.priorMaterialMessageId !== undefined;
         if (item.args.recruiterMessageId !== undefined && typeof item.args.recruiterMessageId !== "string")
@@ -758,26 +798,32 @@ export function createClaudeToolServer(
         const original = source(item.args.recruiterMessageId);
         if (!original && chosen) throw new Error("Choose the recruiterMessageId of a request in this turn.");
         if (original) {
-          const forwarded = await withMaterial(item.run, original, item.args.priorMaterialMessageId);
+          forwarded = await withMaterial(item.run, original, item.args.priorMaterialMessageId);
           // The recruiter's message reaches the role as it opens, the way new_role delivers the
           // opening request, instead of after two more model steps (ToolSearch for the deferred
           // SendMessage, then SendMessage) whose hook delivered the same copy (round AH 12-10:
           // forwards answered 10.6–13.5 s after the message).
-          delivered = await peer
-            .sourceFor(to, "Kruit forwarded the recruiter's message below to this role.", forwarded)
-            .then((body) => peer.deliverRecruiterMessage(to, body, forwarded))
-            .catch((error: unknown) => {
-              getLogger().warn("recruiting.forward.failed", { address: to, error: String(error) });
-              return undefined;
-            });
-          bindSource?.(item.run.id, to, forwarded, false, delivered);
+          try {
+            const body = await peer.sourceFor(to, "Kruit forwarded the recruiter's message below to this role.", forwarded);
+            delivered = await peer.deliverRecruiterMessage(to, body, forwarded);
+          } catch (error) {
+            getLogger().warn("recruiting.forward.failed", { address: to, error: String(error) });
+            return { isError: true, content: [{ type: "text", text: JSON.stringify({
+              address: to, recruiterMessageId: forwarded.messageId, delivery: "unconfirmed",
+            }) }] };
+          }
           // The forward's result is answered in the role's conversation: its card opens that exact
           // role, as delegate_work shows one after giving work (AGENTS.md: acknowledge and open
           // that role's full conversation; stage 12-15: 4 roles shared one name).
-          const card = delivered && (await peer.roleCard(to));
-          if (card) await item.run.showRole(card, `forward-role:${delivered}`);
+          if (delivered && target.groupId)
+            await item.run.showRole({ groupId: target.groupId, title: target.label }, `forward-role:${delivered}`);
         }
       }
+      // A copied user input is durable and wakes its own session. Only a native
+      // SendMessage needs the receiving process online before the call returns.
+      if (!delivered && !(await peer.prepareSend(to, item.run.signal)))
+        throw new Error("The chosen recruiting conversation is unavailable.");
+      if (forwarded) bindSource?.(item.run.id, to, forwarded, false, delivered);
       return {
         content: [
           {
@@ -787,7 +833,7 @@ export function createClaudeToolServer(
             // while both reads said searching:false).
             text: JSON.stringify({
               address: to,
-              ready: true,
+              ...(delivered ? { deliveryId: delivered } : { ready: true }),
               assignmentDispatched: Boolean(delivered),
               ...(peer.title === "kruit" ? { roleRequestNow: (await peer.roleNow(to).catch(() => undefined)) ?? null } : {}),
             }),

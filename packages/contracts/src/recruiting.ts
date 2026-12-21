@@ -1397,12 +1397,14 @@ const CandidateEmailEvidence = {
   observedEmail: z.string().optional(),
 };
 
+const ContactLookupStatus = z.enum(["not_looked_up", "still_looking", "none_found"]);
+
 export const RecruitingCandidateSchema = z.strictObject({
   ...CandidateEmailEvidence,
   origin: z.literal("recruiter_outreach").optional(),
   email: z.string().nullable().optional(),
   contactLookup: z.union([
-    z.enum(["not_looked_up", "none_found"]),
+    ContactLookupStatus,
     z.object({
       address: z.string(),
       type: z.string().nullable(),
@@ -1537,6 +1539,7 @@ export const RecruitingRoleCandidateSchema = z.strictObject({
   sourced: z
     .strictObject({
       candidateKey: RecruitingId,
+      contactLookup: ContactLookupStatus.optional(),
       origin: z.literal("recruiter_outreach").optional(),
       /** A search returned this person; false for a contact saved without one (stage test contacts). */
       discovered: z.boolean().optional(),

@@ -9,6 +9,8 @@ import {
   roleRequestFacts,
   roleSearchRequirementsSnapshot,
   savePreferenceFindings,
+  shownPeopleMissingPreferences,
+  shownPeopleRecheck,
   submitConversationWakeOnce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -175,7 +177,7 @@ export async function rejudgeSavedPeople(
   // transaction timed out and the retry stopped here) still tells the role, once (wakeKey).
   if (!keys.length) {
     log.info("recruiting.rejudge.skipped", { ...payload, reason: "already re-read" });
-    return tellRole(deps, run, scope, creationKey, payload.candidateKeys);
+    return tellRole(deps, run, scope, creationKey, payload, payload.candidateKeys);
   }
   const server = await deps.prisma.mcpServer.findFirst({
     where: { spaceId: run.spaceId, userId: run.userId, endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT },
@@ -272,7 +274,7 @@ export async function rejudgeSavedPeople(
     ms: Date.now() - startedAt,
   });
   if (!saved?.judged) return;
-  await tellRole(deps, run, scope, creationKey, binding.candidateKeys);
+  await tellRole(deps, run, scope, creationKey, payload, binding.candidateKeys);
 }
 
 /**
@@ -321,6 +323,7 @@ async function rejudgePreferences(
   if (!run.botId || !saved) return;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
   const creationKey = `rejudge-preferences:${scope.roleId}:${revision}:${createHash("sha256").update(`${payload.invocationId ?? payload.runId}|${[...payload.candidateKeys].sort().join(",")}|${preferred.map((p) => p.id).join(",")}`).digest("hex").slice(0, 24)}`;
+  if (payload.automatic) return tellRole(deps, run, scope, creationKey, payload, payload.candidateKeys);
   const byKey = new Map(read.map((person) => [person.candidateKey, person.findings]));
   // Facts only: each person's nice-to-have findings as saved in Results.
   const text = `The check of ${payload.candidateKeys.length} people already found against the role's current nice-to-haves finished: the judge read the full profile saved for each; their grades are unchanged. Nice-to-have findings, as saved in Results: ${JSON.stringify(
@@ -346,29 +349,44 @@ async function tellRole(
   run: { spaceId: string; userId: string; threadId: string; botId: string | null },
   scope: { roleId: string; spaceId: string; userId: string },
   creationKey: string,
+  payload: BackgroundJobPayloads["recruiting_recheck.rejudge"],
   candidateKeys: readonly string[],
 ): Promise<void> {
   if (!run.botId) return;
-  const requestId =
-    (await roleRequestFacts(deps.prisma, scope, [scope.roleId])).get(scope.roleId)?.progress.requestId ?? null;
   const key = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId, botId: run.botId };
   const sessions = await deps.prisma.$transaction(async (tx) => {
     const facts = (await roleRequestFacts(tx, scope, [scope.roleId])).get(scope.roleId);
     if (!facts) return [];
-    // Facts only, the same ones a finished search re-check delivers (recruiting-agent-run-wait.ts).
-    const text = `The re-check of ${candidateKeys.length} people under the role's current hard requirements finished: the judge re-read the full profile the search had returned for each. Re-checked people, as saved in Results: ${JSON.stringify(
-      candidateKeys.map((candidateKey) => ({
-        candidateKey,
-        qualification: facts.candidates.get(candidateKey)?.state ?? "unknown",
-        unconfirmedRequirements: facts.openRequirements.get(candidateKey) ?? [],
-      })),
-    )}. ${recruitingCompletionMessage(undefined, requestId ? await recruiterRequestText(tx, run.threadId, requestId) : "")}`;
-    const notice = await submitConversationWakeOnce(tx, key, {
+    const requestId = facts.progress.requestId;
+    const receipt = payload.automatic
+      ? `auto:${scope.roleId}:${payload.requirementsRevision}:${payload.runId}`
+      : creationKey;
+    let text: string | undefined;
+    if (payload.automatic) {
+      // All batches from the role edit share one receipt. Check the saved findings, not
+      // the queue: a later batch may not have been submitted yet.
+      const preferred = await rolePreferredCriteria(tx, scope.roleId);
+      const pending = await shownPeopleRecheck(tx, scope);
+      if (!pending.notStarted.length && !pending.running.length &&
+        !(await shownPeopleMissingPreferences(tx, scope.roleId, preferred.map((item) => item.id))).length)
+        text = `The automatic checks of saved profiles for this role have finished in Results. Hard checks without a result: ${pending.finishedWithoutResult.length}.`;
+    } else {
+      // Facts only, the same ones a finished search re-check delivers (recruiting-agent-run-wait.ts).
+      text = `The re-check of ${candidateKeys.length} people under the role's current hard requirements finished: the judge re-read the full profile the search had returned for each. Re-checked people, as saved in Results: ${JSON.stringify(
+        candidateKeys.map((candidateKey) => ({
+          candidateKey,
+          qualification: facts.candidates.get(candidateKey)?.state ?? "unknown",
+          unconfirmedRequirements: facts.openRequirements.get(candidateKey) ?? [],
+        })),
+      )}. ${recruitingCompletionMessage(undefined, requestId ? await recruiterRequestText(tx, run.threadId, requestId) : "")}`;
+    }
+    const notice = text === undefined ? null : await submitConversationWakeOnce(tx, key, {
       kind: "followUp",
       trigger: "recruiting_research" satisfies RunTrigger,
-      payload: { text, internal: true, wakeKey: `recruiting-rejudge:${creationKey}`, ...(requestId ? { recruitingRequestId: requestId } : {}) },
+      payload: { text, internal: true, wakeKey: `recruiting-rejudge:${receipt}`, ...(requestId ? { recruitingRequestId: requestId } : {}) },
     });
-    const continued = requestId
+    // An open search still continues independently of the completion notice.
+    const continued = requestId && !payload.preferencesOnly
       ? await continueRoleDiscovery(tx, { ...key, roleId: scope.roleId }, `rechecked:${creationKey}`, requestId)
       : null;
     return [notice?.sessionId, continued].filter((id): id is string => Boolean(id));

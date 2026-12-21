@@ -123,6 +123,18 @@ it("uses supplied assets and links in both layouts without changing row order or
   expect(scroll.className).toContain("overflow-auto");
 });
 
+it("shows a saved email lookup in progress until an address is known", async () => {
+  const person = row("pending");
+  person.sourced!.contactLookup = "still_looking";
+  const renderRow = () => <CandidateDirectory rows={[person]} onOpen={vi.fn()} />;
+  const { view, render } = await mount(renderRow());
+  expect(view.querySelector("tbody")?.textContent).toContain("Still looking");
+  person.email = "person@example.test";
+  await render(renderRow());
+  expect(view.querySelector("tbody")?.textContent).toContain(person.email);
+  expect(view.querySelector("tbody")?.textContent).not.toContain("Still looking");
+});
+
 it("lets a recruiter open an email-only candidate from the table and the cards", async () => {
   const address = "candidate@fixture.example";
   const person = { ...row("directory-entry"), name: null, email: address };

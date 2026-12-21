@@ -5422,15 +5422,19 @@ describe("local native Instantly campaign and lead tools", () => {
       },
     ];
     f.state.requests.length = 0;
-    const out = f.result(
-      await f.run("add_shortlist_leads", {
-        role_id: "role-1",
-        candidates: [
-          { candidate_key: "https://www.linkedin.com/in/ada-l/", first_name: "Ada" },
-          { candidate_key: "c" },
-        ],
-      }),
-    );
+    const input = {
+      role_id: "role-1",
+      candidates: [
+        { candidate_key: "https://www.linkedin.com/in/ada-l/", first_name: "Ada" },
+        { candidate_key: "c" },
+      ],
+    };
+    const preview = f.result(await f.run("add_shortlist_leads", { ...input, dry_run: true }));
+    expect(preview).toMatchObject({
+      resolvedEmails: { "https://www.linkedin.com/in/ada-l/": "ada@home.test" },
+      skippedMissingEmail: ["c"],
+    });
+    const out = f.result(await f.run("add_shortlist_leads", input));
     expect(out).toMatchObject({
       added: ["https://www.linkedin.com/in/ada-l/"],
       skippedMissingEmail: ["c"],

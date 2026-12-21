@@ -279,11 +279,6 @@ export async function openClaudePeer(scope: PeerScope) {
         ? { target: state.target, counted: state.counted, remaining: state.remaining, searching: state.searching, stopped: state.stopped }
         : undefined;
     },
-    /** The role card for an address Kruit forwards to: the conversation the recruiter opens. */
-    async roleCard(to: string) {
-      const target = await endpointFor(to);
-      return target?.groupId ? { groupId: target.groupId, title: target.label } : undefined;
-    },
     async started(pid: number) {
       const identity = await processIdentity(pid);
       if (!identity)

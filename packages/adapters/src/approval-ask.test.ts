@@ -1,3 +1,4 @@
+import { AskBlockSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { buildApprovalAskBlock } from "./approval-ask.js";
 
@@ -352,6 +353,27 @@ describe("buildApprovalAskBlock", () => {
       { id: "deny", label: "Deny" },
     ]);
     expect(args.token).toBe("token-secret");
+  });
+
+  it.each(["en", "zh"] as const)("keeps missing addresses visible and outside the reviewed envelope in %s", (language) => {
+    const card = AskBlockSchema.parse(buildApprovalAskBlock(
+      "approve", "send_email",
+      { skippedMissingEmail: ["private-1", "private-2"], missingEmailNames: ["Nia"] },
+      [], {
+        oneTimeOnly: true,
+        language,
+        instantlyActivation: {
+          campaignName: "Engineer", status: "Draft", mailbox: "from@example.test",
+          recipients: [{ name: "Ari", email: "ari@example.test" }],
+          recipientCount: 1, stopOnReply: true, schedule: "Now",
+        },
+      },
+    ));
+    expect(card.reviewedEmails?.flatMap(({ to }) => to)).toEqual(["ari@example.test"]);
+    expect(card.emailExclusionNote).toContain("Nia");
+    expect(card.emailExclusionNote).toContain("2");
+    expect(card.emailExclusionNote).toContain(language === "zh" ? "邮箱" : "email");
+    expect(JSON.stringify(card)).not.toContain("private-");
   });
 
   it("shows live campaign facts on the Instantly activation card", () => {

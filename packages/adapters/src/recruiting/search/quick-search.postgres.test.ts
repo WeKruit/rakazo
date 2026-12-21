@@ -173,8 +173,8 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
     expect(grades.get("linkedin:/in/bo")?.reason).toBe("Kubernetes in production: not shown on the profile");
     const facts = (await recruiting.roleRequestFacts(prisma, scope, [roleId])).get(roleId)!;
     expect(facts.candidates.get("linkedin:/in/ada")?.state).toBe("verified");
-    // Someone the judge could not confirm is saved but does not count toward the target.
-    expect(facts.candidates.get("linkedin:/in/bo")?.state).not.toBe("verified");
+    // A graded person with no contradiction counts, while missing evidence stays visible (P5).
+    expect(facts.candidates.get("linkedin:/in/bo")?.state).toBe("verified");
     const assessment = await prisma.recruitingAssessment.findFirstOrThrow({
       where: { roleId, candidateKey: "linkedin:/in/ada" },
     });
@@ -292,6 +292,31 @@ describePostgres("quick people search beside a deep search (PostgreSQL)", () => 
       { ...request, invocationId: "later-call", candidateKeys: ["linkedin:/in/bo"] },
     );
     expect(rejudge).toHaveBeenCalledTimes(3);
+
+    // A system re-check of all saved profiles runs in separate jobs. Results update per
+    // person, while only one completion reaches the role. Explicit requests remain independent.
+    const changed = await prisma.recruitingRole.findUniqueOrThrow({ where: { id: roleId } });
+    await recruiting.reviseRecruitingRole(prisma, actor, {
+      roleId, expectedRevision: changed.revision, title: "SRE", sourceRefs: [ref], preferences: [],
+      definitionQuestions: [], criteria: [hard("k8s", "Kubernetes in production"), hard("go", "Production Go")],
+    });
+    const { revision: next } = await recruiting.roleSearchRequirementsSnapshot(prisma, scope);
+    await prisma.recruitingSearchRequest.updateMany({ where: { roleId }, data: { target: 1 } });
+    const runBatch = (key: string, automatic?: true) => rejudgeSavedPeople(
+      { ...deps, judge: { resolve: async () => ({ criteria: rejudge }) } },
+      { ...request, requirementsRevision: next, candidateKeys: [key], automatic, invocationId: (automatic ? "auto" : "explicit") + key },
+    );
+    const noticesNow = () => prisma.sessionInput.count({ where: { session: { threadId: thread.id } } });
+    const before = await noticesNow();
+    await runBatch("linkedin:/in/bo", true);
+    expect(await recruiting.shownPeopleToRecheck(prisma, scope)).toEqual(["linkedin:/in/ada"]);
+    expect(await noticesNow()).toBe(before);
+    await runBatch("linkedin:/in/ada", true);
+    await runBatch("linkedin:/in/bo", true);
+    await runBatch("linkedin:/in/ada", true);
+    expect(await noticesNow()).toBe(before + 1);
+    await runBatch("linkedin:/in/bo");
+    expect(await noticesNow()).toBe(before + 2);
   });
 
   it("offers people already in our pool (any account's) to a new role first, reuses only those who really fit, and pays only for the rest", async () => {

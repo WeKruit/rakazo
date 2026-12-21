@@ -68,6 +68,7 @@ assert.ok(
     "published",
     "adjacent",
     "steer",
+    "decision",
     "queued-stop",
     "double",
     "instructions",
@@ -89,8 +90,12 @@ let crashPending = false,
   allowRetry = false,
   crashedPid;
 let roleReturnSent = false;
+let openQuestionId;
 let steeringTurnStarted = false;
-const steerText = "Include the changed interview time of 16:30.";
+const lookupReady = Promise.withResolvers();
+const steerOpening = "I’ll check the outgoing interview emails.";
+const steerText = "Check only the new time of 16:30.";
+const steerAnswer = "I found no sent email for 16:30.";
 let queuedDecisions = 0;
 const nextQuestion = "Which ten names were confirmed?";
 const namesAnswer = "Ari, Bo, Cam, Dee, Eli, Fay, Gus, Hal, Ian, Joy.";
@@ -166,28 +171,37 @@ const server = createServer(async (req, res) => {
     }
     queuedDecisions++;
     block = textBlock(namesAnswer);
+  } else if (mode === "decision") {
+    if (texts.some((t) => t.includes(typedText))) {
+      assert.ok(openQuestionId && JSON.stringify(d).includes(openQuestionId));
+      block = calls.some((c) => c.id === "toolu_resolve")
+        ? textBlock("I used your corrected schedule.")
+        : call("toolu_resolve", "mcp__recruiting__resolve_questions", { answered: [openQuestionId] });
+    } else if (calls.some((c) => c.id === "toolu_decision")) {
+      block = textBlock("I finished the independent review.");
+    } else {
+      block = call("toolu_decision", "mcp__recruiting__ask_user", {
+        question: "Which interview schedule should I use?",
+        options: [{ label: "Original" }, { label: "Corrected" }],
+        keepWorking: true,
+      });
+    }
   } else if (mode === "steer") {
     if (!calls.some((c) => c.id === "toolu_steer")) {
       steeringTurnStarted = true;
-      await until(
-        "SDK enqueued the second live prompt",
-        async () =>
-          (await app.prisma.sessionEntry.count({
-            where: {
-              AND: [
-                { body: { path: ["operation"], equals: "enqueue" } },
-                { body: { path: ["type"], equals: "queue-operation" } },
-              ],
-            },
-          })) >= 2,
-      );
-      block = call("toolu_steer", "ListAgents", {});
+      await lookupReady.promise;
+      block = [
+        textBlock(steerOpening),
+        call("toolu_steer", "mcp__recruiting__read_send_receipts", { scope: "conversation" }),
+      ];
     } else {
+      assert.ok(results.some((r) => r.tool_use_id === "toolu_steer" && !r.is_error));
       assert.ok(
-        JSON.stringify(d).includes(steerText),
+        texts.some((t) => t.includes(steerText)),
         "SDK consumed recruiter steer before drafting",
       );
-      block = textBlock(steerText);
+      assert.ok(!d.tools.some((t) => t.name === "StructuredOutput"), "ordinary replies do not require a card");
+      block = textBlock(steerAnswer);
     }
   } else if (mode === "double") {
     const cardId = isRole ? "toolu_role_card" : "toolu_kruit_card";
@@ -196,7 +210,7 @@ const server = createServer(async (req, res) => {
     else if (!calls.some((c) => c.id === cardId))
       block = call(cardId, "mcp__recruiting__ask_user", {
         question: "Which schedule?",
-        options: ["Keep", "Withdraw"],
+        options: [{ label: "Keep" }, { label: "Withdraw" }],
       });
     else block = textBlock("Decision recorded for " + cardId);
   } else if (
@@ -226,7 +240,7 @@ const server = createServer(async (req, res) => {
     else if (!calls.some((c) => c.id === "toolu_card"))
       block = call("toolu_card", "mcp__recruiting__ask_user", {
         question: "Which schedule do you want?",
-        options: ["Use the original", "Withdraw"],
+        options: [{ label: "Use the original" }, { label: "Withdraw" }],
       });
     else block = textBlock("Decision recorded.");
   } else if (direct) block = textBlock(directAnswer);
@@ -379,7 +393,12 @@ try {
     await rpc("threads/send", {
       groupId: global.id,
       addressing: "coordinator",
-      text: "Open a new Platform Product role, and have its lead confirm this exact request.",
+      text:
+        mode === "decision"
+          ? "Check the review and ask me which of the two schedules to use."
+          : mode === "steer"
+          ? "Did the interview update go out?"
+          : "Open a new Platform Product role, and have its lead confirm this exact request.",
     });
   if (instructionProbe) {
     await instructionProbe.verify({
@@ -430,9 +449,66 @@ try {
       "PASS QUEUED TURN AFTER STOP",
       JSON.stringify({ first: stopped.id, next: next.id }),
     );
+  } else if (mode === "decision") {
+    const chat = async () => (await rpc("threads/get", { groupId: global.id })).messages;
+    const replied = (messages, text) =>
+      messages.some((m) => m.role === "bot" && m.blocks.some((b) => b.text === text));
+    const before = await until("independent reply with the question still open", async () => {
+      const messages = await chat();
+      return replied(messages, "I finished the independent review.") && messages;
+    });
+    const cards = (messages) => messages.flatMap((m) =>
+      m.blocks.filter((b) => b.kind === "ask").map((b) => ({ id: m.id, ...b })));
+    const [question] = cards(before);
+    assert.equal(cards(before).length, 1);
+    assert.equal(question.status, "pending");
+    assert.ok(question.heldOpen);
+    openQuestionId = question.id;
+    await rpc("threads/send", { groupId: global.id, addressing: "coordinator", text: typedText });
+    const after = await until("typed answer received", async () => {
+      const messages = await chat();
+      return replied(messages, "I used your corrected schedule.") && messages;
+    });
+    assert.equal(cards(after).length, 1);
+    assert.equal(cards(after)[0].id, openQuestionId);
+    assert.equal(cards(after)[0].status, "answered");
+    assert.ok(cards(after)[0].answeredInChat);
+    console.log("PASS OPTIONAL DECISION");
   } else if (mode === "steer") {
     await until("the first prompt is processing", () => steeringTurnStarted);
-    await rpc("threads/send", { groupId: global.id, addressing: "coordinator", text: steerText });
+    const replyTexts = (rows) => rows.flatMap((m) => m.blocks.flatMap((b) => b.text ?? []));
+    // Hold this isolated database's sent-mail read while the assistant opens and the user steers.
+    const opening = await app.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`LOCK TABLE recruiting_outreach_people IN ACCESS EXCLUSIVE MODE`;
+      lookupReady.resolve();
+      await until("the opening is visible during the blocked sent-mail read", async () => {
+        const waiting = await tx.$queryRaw`SELECT 1 FROM pg_locks
+          WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            AND relation = 'recruiting_outreach_people'::regclass
+            AND mode = 'AccessShareLock' AND NOT granted`;
+        return waiting.length && tx.message.findFirst({
+          where: { threadId, role: "bot", runId: { not: null } },
+          select: { id: true },
+        });
+      });
+      const chat = await rpc("threads/get", { groupId: global.id });
+      const replies = chat.messages.filter((m) => m.role === "bot" && m.runId);
+      assert.deepEqual(replyTexts(replies), [steerOpening]);
+      await rpc("threads/send", { groupId: global.id, addressing: "coordinator", text: steerText });
+      await until(
+        "SDK enqueued the second live prompt",
+        async () =>
+          (await app.prisma.sessionEntry.count({
+            where: {
+              AND: [
+                { body: { path: ["operation"], equals: "enqueue" } },
+                { body: { path: ["type"], equals: "queue-operation" } },
+              ],
+            },
+          })) >= 2,
+      );
+      return replies[0];
+    }, { timeout: 15_000 });
     const messages = await until("two human inputs consumed", async () => {
       const rows = await app.prisma.sessionInput.findMany({
         where: { session: { threadId }, trigger: "user", deliveredAt: { not: null } },
@@ -444,13 +520,10 @@ try {
     const turn = await app.prisma.run.findUniqueOrThrow({ where: { id: messages[0].operationId } });
     assert.equal(turn.sourceMessageId, messages[0].messageId);
     const visible = await rpc("threads/get", { groupId: global.id });
-    assert.equal(
-      visible.messages.filter(
-        (m) =>
-          m.runId === turn.id && m.blocks.some((b) => b.text === steerText) && m.role === "bot",
-      ).length,
-      1,
-    );
+    assert.equal(opening.runId, turn.id);
+    const replies = visible.messages.filter((m) => m.runId === turn.id && m.role === "bot");
+    assert.equal(replies[0].id, opening.id);
+    assert.deepEqual(replyTexts(replies), [steerOpening, steerAnswer]);
     console.log(
       "PASS SAME-RUN STEER",
       JSON.stringify({ run: turn.id, inputs: messages.map((m) => m.id) }),

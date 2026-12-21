@@ -109,9 +109,16 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   48: "e4c3a70fcfdfbfb3c32fc31aafc968551d6e5bdb181ca9334955ba047b00c1c1",
   // 49: optional fromName on a mail reply (the sender name shown instead of the address).
   49: "5f1a1e03c49cb8309fc6f58ce0ed491db08e9e6c7dbec7ca78c328f3a39a4c0e",
+  // 50: optional exclusion summary on the reviewed send card.
+  50: "6675a7fa08dd52c7ee144304603a3ca8ef3c8763dfcc50ba91712e38ee834dcf",
 };
 
 const OLD_ROWS: unknown[] = [
+  {
+    kind: "ask", text: "Send the draft?", status: "pending", approvalEffectId: "before-summary",
+    reviewedEmails: [{ to: ["a@example.test"], subject: "Interview", body: "Hello" }],
+    actions: [{ id: "allow", label: "Send" }, { id: "deny", label: "Cancel" }],
+  },
   {
     kind: "ask", text: "Approve these two emails?", status: "answered", answer: "deny",
     toolCallId: "gmail-batch", approvalEffectId: "reviewed-batch",

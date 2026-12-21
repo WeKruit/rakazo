@@ -153,6 +153,24 @@ for (const width of [1440, 390]) {
     await captureScreenshot(page, info, `send-card-${width}`);
   });
 
+  test(`a mixed send names excluded people before confirmation at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const note = "1 recipient. 1 excluded for missing email addresses (Taylor).";
+    await roleChatWithCard(page, "Here is the draft.", {
+      kind: "ask",
+      text: "Send this email?",
+      status: "pending",
+      approvalEffectId: "mixed",
+      emailExclusionNote: note,
+      reviewedEmails: [{ to: ["alex@example.test"], subject: "Your next role", body: "Hi Alex, are you available next week?" }],
+      actions: [{ id: "allow", label: "Confirm and send" }, { id: "deny", label: "Cancel" }],
+    });
+    await expect(page.getByText(note)).toBeVisible();
+    await expect(page.getByTestId("email-preview").getByText(/alex@example.test/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Confirm and send", exact: true })).toBeVisible();
+    await captureScreenshot(page, info, `mixed-send-${width}`);
+  });
+
   test(`a test email card previews each email under one envelope at ${width}px`, async ({
     page,
   }, info) => {

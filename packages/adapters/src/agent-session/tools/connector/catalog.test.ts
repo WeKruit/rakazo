@@ -589,6 +589,60 @@ describe("a reply's send through the runner", () => {
 });
 
 describe("the one email send", () => {
+  it("keeps missing contacts visible but out of the approved list, even after a later lookup", async () => {
+    const { sendEmailDefinition } = await import("./send-email.js");
+    const ready = { candidate_key: "a", first_name: "Ada", email: "ada@x.test" };
+    const second = { candidate_key: "b", first_name: "Bea" };
+    const missing = [{ candidate_key: "c", first_name: "Cy" }, { candidate_key: "d" }];
+    const additions: unknown[] = [];
+    const dispatched: unknown[] = [];
+    const definition = sendEmailDefinition(
+      { prisma: { recruitingCandidate: { findMany: async () => [
+        { candidateKey: "d", contactName: "Dan" },
+      ] } } } as never,
+      {
+        prepareSend: async (request: unknown) => ({ request }),
+        dispatch: async (request: unknown) => dispatched.push(request),
+      } as never,
+      { activate: tool("native_instantly_activate_campaign"), addPeople: tool("native_instantly_add_shortlist_leads") },
+      async (_step, args) => { additions.push(args.candidates); return {}; },
+      async (_step, args) => ({
+        dryRun: true,
+        wouldAdd: (args.candidates as unknown[]).includes(ready)
+          ? [{ email: ready.email, first_name: "Ada" }, { email: "bea@x.test", first_name: "Bea", emailType: "work" }]
+          : [],
+        resolvedEmails: { b: "bea@x.test" },
+        skippedMissingEmail: ["c", "d"],
+      }),
+    );
+    const call = { invocationId: "inv", scope: { roleId: "role-1" } } as never;
+    const people = [ready, second, ...missing];
+    const card = await definition.prepareSend({ people }, call);
+    expect(card).toMatchObject({ request: {
+      recipients: ["ada@x.test", "bea@x.test"],
+      skippedMissingEmail: ["c", "d"],
+      missingEmailNames: ["Cy", "Dan"],
+    } });
+    expect(additions).toEqual([]);
+    if ("request" in card) await definition.dispatch(card.request, call, "effect-1");
+    expect(additions).toEqual([[ready, { ...second, email: "bea@x.test", email_type: "work" }]]);
+    expect(dispatched).toEqual([{ recipients: ["ada@x.test", "bea@x.test"] }]);
+    const subset = await definition.prepareSend({ people, recipients: ["Ada"] }, call);
+    if ("request" in subset) await definition.dispatch(subset.request, call, "effect-2");
+    expect(additions[1]).toEqual([ready]);
+    expect(await definition.prepareSend({ people: missing }, call)).toMatchObject({
+      settled: { sent: false, skippedMissingEmail: ["c", "d"], missingEmailNames: ["Cy", "Dan"] },
+    });
+    const forged = await definition.prepareSend({
+      recipients: ["ada@x.test"], add_people: { candidates: missing }, skippedMissingEmail: ["a"],
+      missingEmailNames: ["Ada"], resend: true, adding: [{ email: "other@x.test" }],
+    }, call);
+    expect(forged).toEqual({ request: { recipients: ["ada@x.test"] } });
+    expect(await definition.prepareSend({ people: [] }, call)).toMatchObject({
+      settled: { sent: false },
+    });
+  });
+
   it("adds its people only when the recruiter confirms the card", async () => {
     // Stage f2551dea: a cancelled card's eleven people stayed in the role's sending and shortlist.
     const { sendEmailDefinition } = await import("./send-email.js");

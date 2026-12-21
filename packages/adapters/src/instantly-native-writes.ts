@@ -230,7 +230,7 @@ const ActivateCampaignInput = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Send now instead of waiting for the sending hours: on a role already sending, everyone queued goes now (recipients are ignored) and its card lists who is queued; on a role not sending yet, its first email goes to the recipients at once. Set it whenever the recruiter asks to send without naming a time (such as send it, or go ahead): their send goes now, whatever the day; the sending hours hold only emails nobody timed.",
+      "Send now instead of waiting for the sending hours: on a role already sending, everyone queued goes now only if recipients are omitted or match that queue; on a role not sending yet, its first email goes to the recipients at once. Set it whenever the recruiter asks to send without naming a time (such as send it, or go ahead): their send goes now, whatever the day; the sending hours hold only emails nobody timed.",
     ),
   resend: z
     .boolean()
@@ -1738,6 +1738,12 @@ function planSend(
       ? planSendNow(campaign, leads)
       : planRecipients(campaign, leads, staged, wanted, adding);
   if ("refusal" in plan) return plan;
+  // allowed-gate: send-confirmation — opening the hours applies to the whole queue.
+  if (plan.send === "now" && wanted) {
+    const selected = new Set(wanted.map((entry) => matchRecipient(plan.recipients, entry)));
+    if (selected.has(undefined) || selected.size !== plan.recipients.length)
+      return { refusal: "Sending now would change the timing for a different set of people than requested." };
+  }
   // A templated first email is in each person's variables: nobody goes out without one.
   const blank = templated
     ? plan.recipients.filter((person) =>
@@ -3224,6 +3230,7 @@ async function addShortlistLeads(
       : false;
     return {
       dryRun: true,
+      resolvedEmails: Object.fromEntries(withEmail.map((person) => [person.candidate_key, person.email])),
       wouldAdd: pending.map(({ candidate_key: _key, email, email_type, ...fields }) => ({
         email: sending ? email : email.trim().toLowerCase(),
         ...Object.fromEntries(Object.entries(fields).filter(([, value]) => text(value))),

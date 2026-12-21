@@ -230,6 +230,7 @@ function conciseDirectoryRow(person: RecruitingRoleCandidate) {
     shortlisted: person.shortlisted,
     sourced: sourced && {
       candidateKey: sourced.candidateKey,
+      ...(sourced.contactLookup ? { contactLookup: sourced.contactLookup } : {}),
       tier: sourced.tier,
       ...(sourced.qualification ? { qualification: sourced.qualification.state } : {}),
     },
@@ -254,7 +255,10 @@ function fitFullRows<T extends { items: Record<string, unknown>[] }>(page: T): T
     "shortlisted", "ranking", "qualification", "shownInRound", "numberInRound", "alreadySeen", "recruiterVerdict"];
   return {
     ...page,
-    items: page.items.map((item) => Object.fromEntries(keep.flatMap((key) => (key in item ? [[key, item[key]]] : [])))),
+    items: page.items.map((item) => ({
+      ...Object.fromEntries(keep.flatMap((key) => (key in item ? [[key, item[key]]] : []))),
+      ...(typeof item.contactLookup === "string" ? { contactLookup: item.contactLookup } : {}),
+    })),
     detail: `identifying fields only: full rows for these ${page.items.length} people are ${chars} characters, more than one result holds; name one person with query for their full row`,
   };
 }

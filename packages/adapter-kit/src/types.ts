@@ -731,6 +731,8 @@ export interface BackgroundJobPayloads {
     runId: string;
     /** The tool call that asked for the re-check; one re-read per call (absent on older jobs). */
     invocationId?: string;
+    /** One batch of the system's re-check after a role edit. */
+    automatic?: true;
     roleId: string;
     requirementsRevision: number;
     candidateKeys: string[];

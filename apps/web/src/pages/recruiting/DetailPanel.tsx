@@ -331,6 +331,9 @@ export function RecruitingDetailPanel({
   const email = person.email ?? savedProfile?.email ?? sections.email;
   // What the contact lookup knows about the shown address: its kind, where it came from, its check.
   const lookup = candidate?.contactLookup;
+  const lookupStatus = lookup === "still_looking"
+    ? t`Still looking. Check back in a few minutes.`
+    : lookup === "none_found" ? t`None found` : "—";
   const found = typeof lookup === "object" && lookup.address === email ? lookup : null;
   const emailFacts = found
     ? [
@@ -655,8 +658,8 @@ export function RecruitingDetailPanel({
                 <Trans>Email</Trans>
               </dt>
               <dd className="flex items-center justify-between gap-2 break-all">
-                <span>
-                  {email || (lookup === "none_found" ? t`None found` : "—")}
+                <span className="empty:hidden">
+                  {email || (!actions?.findEmail && lookupStatus)}
                   {emailFacts.length ? (
                     <small className="ms-2 text-muted-foreground">{emailFacts.join(" · ")}</small>
                   ) : null}
@@ -668,7 +671,7 @@ export function RecruitingDetailPanel({
                   ) : null}
                 </span>
                 {!email && actions?.findEmail ? (
-                  <FindEmailButton key={person.candidateId} find={actions.findEmail} />
+                  <FindEmailButton key={person.candidateId} status={lookupStatus} find={actions.findEmail} />
                 ) : null}
               </dd>
               {(directoryPhones.length > 0 || !mailContacts.length) && (

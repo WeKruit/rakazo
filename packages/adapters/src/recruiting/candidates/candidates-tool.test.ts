@@ -31,12 +31,14 @@ vi.mock("../roles/account.js", () => ({ readRecruitingAccountView: overview.read
 const lookups = vi.hoisted(() => ({
   saved: vi.fn(async () => new Map()),
   searched: vi.fn(async () => new Map<string, Set<string>>()),
+  jobs: vi.fn(async () => new Map<string, string>()),
 }));
 vi.mock("../search/research.js", async (original) => ({
   ...(await original<object>()),
   lookedUpContacts: async () => ({
     emails: await lookups.saved(),
     searched: await lookups.searched(),
+    jobs: await lookups.jobs(),
   }),
 }));
 vi.mock("@rakazo/db", async (original) => ({
@@ -154,13 +156,20 @@ describe("native saved candidate reads", () => {
   it("returns full rows too large for one result as their identifying fields", async () => {
     const f = fixture();
     const report = "x".repeat(12_000);
+    lookups.jobs.mockResolvedValueOnce(new Map([["c0", "lookup-in-progress"]]));
+    lookups.saved.mockResolvedValueOnce(new Map([
+      ["c1", [{ address: "learned@example.test", type: "work", status: "DELIVERABLE" }]],
+    ]));
     db.candidates.mockResolvedValueOnce({
       roleId: "role", total: 6, nextCursor: null,
       items: Array.from({ length: 6 }, (_, i) => ({ candidateKey: `c${i}`, name: `P${i}`, report })),
     });
     const page = (await executeRecruitingCandidatesTool(f.deps, trusted, { operation: "list", roleId: "role" }, context)) as {
       items: Record<string, unknown>[]; detail?: string };
-    expect(page.items).toEqual(Array.from({ length: 6 }, (_, i) => ({ candidateKey: `c${i}`, name: `P${i}` })));
+    expect(page.items).toEqual(Array.from({ length: 6 }, (_, i) => ({
+      candidateKey: `c${i}`, name: `P${i}`,
+      ...(i === 1 ? { email: "learned@example.test" } : { contactLookup: i === 0 ? "still_looking" : "not_looked_up" }),
+    })));
     expect(page.detail).toMatch(/identifying fields only/);
     expect(JSON.stringify(page).length).toBeLessThan(40_000);
   });
@@ -1316,7 +1325,7 @@ describe("native cross-role recruiting reads", () => {
     const person = {
       key: "sourced:jane", name: "Jane", title: "SRE", location: "Austin", email: null,
       linkedinUrl: "https://www.linkedin.com/in/jane", shortlisted: false, shortlistedAt: null, crm: null,
-      sourced: { candidateKey: "jane", score: 90, rank: 1, tier: "Strong", matchSummary: "x".repeat(2_000),
+      sourced: { candidateKey: "jane", contactLookup: "still_looking", score: 90, rank: 1, tier: "Strong", matchSummary: "x".repeat(2_000),
         criteria: [{ label: "Austin", status: "match", evidence: "y".repeat(2_000) }],
         qualification: { state: "verified", reason: "sourced" } },
     };
@@ -1327,7 +1336,7 @@ describe("native cross-role recruiting reads", () => {
         { operation: "directory", roleId: "role", ...(detail ? { detail } : {}) }, context) as Promise<{ items: unknown[] }>;
     expect((await read()).items).toEqual([{ key: "sourced:jane", name: "Jane", title: "SRE", location: "Austin",
       linkedinUrl: "https://www.linkedin.com/in/jane", email: null, shortlisted: false, crm: null,
-      sourced: { candidateKey: "jane", tier: "Strong", qualification: "verified" } }]);
+      sourced: { candidateKey: "jane", contactLookup: "still_looking", tier: "Strong", qualification: "verified" } }]);
     expect((await read("detailed")).items).toEqual([person]);
     // Round BD solo: a detailed page of 78 people (55,645 characters) came back as a saved-file
     // notice, so a page past one result's size answers in concise rows and says so.

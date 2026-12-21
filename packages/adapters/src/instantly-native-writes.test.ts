@@ -304,6 +304,15 @@ describe("activation card for one person's own first email", () => {
     expect((await preview()).refusal).toContain("single first email");
   });
 
+  it("never substitutes the entire waiting queue for a named send-now", async () => {
+    const active = async (tool: string) => tool === "native_instantly_get_campaign"
+      ? { ...campaign, status: 1, email_gap: 10 }
+      : { items: leads };
+    const display = await describeCampaignActivation(active, "c-1", null, binding, ["Ada"], true);
+    expect(display.recipients.some((r) => r.email === "bob@x.test")).toBe(false);
+    expect(display.refusal).toBeDefined();
+  });
+
   it("shows people a send card adds on confirmation before they are in the campaign", async () => {
     // Stage f2551dea: the send card added its people before it was confirmed, so a cancelled
     // card left them in the role's sending. Now they are on the card from a dry run only.

@@ -18,7 +18,7 @@ vi.mock("@lingui/react/macro", () => ({
   }),
 }));
 
-import { BulkFindEmail, emailLookup } from "./FindEmail";
+import { BulkFindEmail, emailLookup, FindEmailButton } from "./FindEmail";
 
 // User 2026-12-15: Find email ran through the role chat, one person at a time. It now calls the
 // lookup directly for the ticked people and says what it may use first.
@@ -68,4 +68,25 @@ it("looks up the ticked people after saying how many lookups it may use", async 
   expect(host.textContent).toContain("1 still looking");
   await act(async () => root.unmount());
   host.remove();
+});
+
+it("replaces the saved pending status with the next lookup result", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const find = vi.fn(async () => ({
+    people: [{
+      candidateKey: "bo",
+      outcome: "found" as const,
+      emails: [{ address: "bo@example.test", type: "work" as const, status: null }],
+    }],
+    paidLookups: 0,
+  }));
+  await act(async () => root.render(<FindEmailButton find={find} status="Still looking" />));
+  expect(host.textContent).toContain("Still looking");
+  expect(find).not.toHaveBeenCalled();
+  await act(async () => host.querySelector("button")!.click());
+  expect(host.textContent).toContain("bo@example.test");
+  expect(host.textContent).not.toContain("Still looking");
+  await act(async () => root.unmount());
 });

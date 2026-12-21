@@ -548,6 +548,8 @@ export const AskBlockSchema = z
     /** Original model tool call which displayed this card. */
     toolCallId: Id.optional(),
     approvalEffectId: Id.optional(),
+    /** People omitted from this send. This notice never authorizes recipients. */
+    emailExclusionNote: z.string().optional(),
     /**
      * Addressed drafts as reviewed on this card; batch subjects belong to their own recipients.
      * `body` is the email's text, shown on the card as written (the first few emails only).
@@ -1118,7 +1120,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 49;
+export const EVENT_FORMAT_VERSION = 50;
 
 export const ProductEventSchema = z
   .object({

@@ -4260,6 +4260,7 @@ export async function mergeRoleCandidates(
       linkedinUrl: candidate.linkedinUrl ?? contact?.linkedinUrl ?? null,
       sourced: {
         candidateKey: candidate.candidateKey,
+        ...(typeof candidate.contactLookup === "string" ? { contactLookup: candidate.contactLookup } : {}),
         ...(candidate.origin ? { origin: candidate.origin } : {}),
         ...(typeof candidate.discoveryCount === "number" ? { discovered: candidate.discoveryCount > 0 } : {}),
         qualification: candidate.qualification,

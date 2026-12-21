@@ -4197,6 +4197,9 @@ function AskBlock({
           {secretDestinationLabel(ask.credential)}
         </Text>
       ) : null}
+      {ask.emailExclusionNote ? (
+        <Text style={{ color: tokens.foreground, fontSize: 13.5 }}>{ask.emailExclusionNote}</Text>
+      ) : null}
       {ask.detail && !secretInput ? (
         <Text style={{ color: tokens.mutedForeground, fontSize: 13.5 }}>{ask.detail}</Text>
       ) : null}

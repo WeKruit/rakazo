@@ -126,10 +126,12 @@ export async function readRecruitingCandidatePage(
         ...savedEmailJudgement(found),
       };
     } else {
-      const searched = [linkedinPersonKey(candidate.linkedinUrl), candidate.candidateKey].some(
-        (key) => key && lookups.searched.has(key),
-      );
-      candidate.contactLookup = searched ? "none_found" : "not_looked_up";
+      const keys = [linkedinPersonKey(candidate.linkedinUrl), candidate.candidateKey];
+      candidate.contactLookup = keys.some((key) => key && lookups.jobs.has(key))
+        ? "still_looking"
+        : keys.some((key) => key && lookups.searched.has(key))
+          ? "none_found"
+          : "not_looked_up";
     }
   }
   return page;

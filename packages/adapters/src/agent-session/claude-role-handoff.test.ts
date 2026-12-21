@@ -2,6 +2,23 @@ import { describe, expect, it } from "vitest";
 import { RoleHandoffs } from "./claude-role-handoff.js";
 
 describe("native role handoff", () => {
+  it("keeps two independent requests to the same role until each gets its own receipt", () => {
+    const handoffs = new RoleHandoffs();
+    handoffs.prepare("role-a", { messageId: "first" }, true);
+    handoffs.submitting("role-a", "open-call");
+    handoffs.prepare("role-a", { messageId: "second" });
+    handoffs.prepare("role-b", { messageId: "second" });
+    handoffs.submitting("role-a", "change-call");
+    handoffs.acknowledge("change-call", "change-accepted");
+    expect(handoffs.beforeStop()).toContain("role-a");
+    expect(handoffs.beforeStop()).toContain("role-b");
+    expect(handoffs.acknowledge("open-call", "open-accepted")).toBe(true);
+    expect(handoffs.beforeStop()).not.toContain("role-a");
+    handoffs.submitting("role-b", "other-call");
+    handoffs.acknowledge("other-call", "other-accepted");
+    expect(handoffs.beforeStop()).toBeUndefined();
+  });
+
   it("closes a new opening only on its own native delivery receipt", () => {
     const handoffs = new RoleHandoffs();
     handoffs.prepare("new-role", { messageId: "opening" }, true);

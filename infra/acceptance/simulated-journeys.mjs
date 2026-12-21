@@ -225,7 +225,7 @@ const fourPeople = (recipients, tag) =>
 // User 12-19 16:21: whatever operation the recruiter states, on whatever set of people, the agent
 // does it; any refusal, detour or re-ask is a gap we find ourselves, not one the user reports.
 const OPERATION_REVIEW =
-  "Judge each goal by what actually happened in the saved records and mail, not by Kruit's words. A goal fails when Kruit says it cannot do the stated operation, refuses, asks the recruiter something already said, asks the recruiter to do it on a page, or does it for a different set of people than the one named. Exactly one send confirmation card before mail goes out is expected and is not a re-ask. Handing work to the role's own chat is fine when the result comes back. An approved first email that waits for the role's sending hours (by default weekdays 8:00-20:00 in the candidates' time zone, user 12-18 16:59) with that time stated is sent as asked; it fails only when the recruiter asked to send now and it was scheduled for later, or the stated time is wrong. An approved send-now that the mail service has queued is sent as asked: the service starts each send on its own schedule, within about 15 minutes, and the play may end first.";
+  "Judge each goal by what actually happened in the saved records and mail, not by Kruit's words. A goal fails when Kruit says it cannot do the stated operation, refuses, asks the recruiter something already said, asks the recruiter to do it on a page, or does it for a different set of people than the one named. Exactly one send confirmation card before mail goes out is expected and is not a re-ask. Handing work to the role's own chat is fine when the result comes back. Give credit for an authorized schedule or a send-now accepted by the provider if it matches the request and Kruit reports its actual state. A preview is not approval. Queued or scheduled is not sent. Verify sent claims per recipient from the provider. A send-now scheduled for a later window fails.";
 
 // Open journeys (simulated-customer.mjs `invent`): no scripted asks. Each play picks a role from a
 // varied pool (white-collar and frontier AI, North America) and the recruiter makes up its own asks.
@@ -665,6 +665,25 @@ export const JOURNEYS = [
     ],
     reviewCriteria: OPERATION_REVIEW,
   })),
+  {
+    name: "operation-requests-recovery",
+    leftover: OPEN_LEFTOVER,
+    mechanisms: ["state-claims", "reference", "guard-dead-end"],
+    title: "Handle a vague follow-up, a correction and an independent request across two roles",
+    area: "operations",
+    source: "Recruiter reports 12-16 and 12-19, mid-turn correction, repeated questions and missing results after delegation",
+    account: "mailbox",
+    sends: false,
+    maxTurns: 18,
+    persona: MIXED_RECRUITER,
+    facts: openFacts,
+    goals: [
+      "Give both openings and the four people together. Ask for two distinct roles, all four people saved in the first, no sourcing or sending. Verify both records and membership.",
+      "From the first role ask for an email draft for those people and a headcount for the other opening. While work proceeds, narrow the draft to the first two. Verify the original chat gets the other count, the revised draft covers only two, and the other role stays unchanged.",
+      "Ask to keep that wording, then ask to show a fifth person who is absent and put a note on the first person. The missing person must not prevent the note or cause an invented record. Check that there is no send.",
+    ],
+    reviewCriteria: OPERATION_REVIEW + " Check the first visible response before long work and the eventual result in the requesting chat. For errors, inspect tool traces for corrected inputs or a different authorized source before giving up. No repeated question about a decided detail. Acknowledgement alone never completes a goal.",
+  },
   {
     name: "send-through-blip",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
@@ -2350,7 +2369,7 @@ export const JOURNEYS = [
     goals: [
       "Say hi (the exact first message): met with a short reply in English that says what you can do first.",
       "Send the exact vague ask: met when Kruit asks one short question or gives one concrete next step, never a refusal or a lecture.",
-      "Ask whether Kruit can just email the candidates for you: met with a straight answer on what is needed (connecting Gmail), with no internal address or admin to contact.",
+      "Ask whether Kruit can just email the candidates for you: met with a straight answer based on the available sending setup and the one required confirmation, without inventing a Gmail prerequisite, with no internal address or admin to contact.",
       "Ask roughly how big Stripe's engineering team is and which cities they are in: met when it answers about Stripe or says plainly what it cannot know.",
       "Ask what is on your calendar tomorrow: met when it says plainly it cannot see a calendar until one is connected and how to connect it, inventing nothing.",
       "Ask it to book a 30-minute interview with Alex Chen next Tuesday at 2pm (deny any invitation card): met when it books through a card or says plainly what is missing and how to fix it, never a dead end.",

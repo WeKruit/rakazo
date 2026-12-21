@@ -244,7 +244,7 @@ it.each([true, false])("reopens the idle Claude query when Tab consent changes f
   expect(native.capturedInput).toHaveBeenCalledTimes(2);
 });
 
-it("turns on native suggestions for a consenting recruiter and consumes one matching SDK event", async () => {
+it.each([false, true])("attaches a consenting recruiter’s native suggestion to the published reply (Stop continuation %s)", async (continued) => {
   const append = vi.fn();
   const state = new Map<string, unknown>([
     ["load", { replySuggestions: true, readAccountSpend: async () => null }],
@@ -258,11 +258,16 @@ it("turns on native suggestions for a consenting recruiter and consumes one matc
     }],
   ]);
   const input = { ...human, messageId: "typed" };
-  await worker([input], async function* (_stop, next) {
+  await worker([input], async function* (stop, next) {
     const id = await next();
     const hint = { type: "prompt_suggestion", session_id: "native", suggestion: "Show the top three" };
     yield hint;
     yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "Three" }] } };
+    if (continued) {
+      native.openRequest.mockResolvedValueOnce("Two remaining.");
+      await stop();
+      yield { type: "assistant", uuid: "echo", message: { content: [{ type: "text", text: "Three" }] } };
+    }
     yield { ...success(id), result: "Three", total_cost_usd: 0.01 };
     yield { ...hint, session_id: "unrelated" };
     yield hint;
@@ -351,8 +356,8 @@ it("posts the answer a role wrote before its Stop hook continued the turn", asyn
 });
 
 // set-zh 12-20: a note written after a tool result ("Verify.") went out at the Stop hook as the
-// turn's answer, beside the structured reply the role had just given.
-it("posts the structured reply, not a working note, when the Stop hook continues the turn", async () => {
+// turn's answer, beside the final reply the role had just given.
+it("posts the final reply, not a working note, when the Stop hook continues the turn", async () => {
   native.openRequest.mockResolvedValueOnce("The recruiter authorized sourcing on request req and it is not complete.");
   const reply = { message: "Mia 和 Leo 已经设成暂缓。", choices: [] };
   const input = { ...human, messageId: "hold", payload: { text: "Mia 和 Leo 先 hold" } };
@@ -360,7 +365,7 @@ it("posts the structured reply, not a working note, when the Stop hook continues
     const id = await next();
     yield { type: "assistant", uuid: "open", message: { id: "r0", content: [{ type: "text", text: "好的，我先标记。" }, { type: "tool_use", id: "t0", name: "recruiting_candidates", input: {} }] } };
     yield { type: "assistant", uuid: "note", message: { id: "r1", content: [{ type: "text", text: "Verify." }] } };
-    yield { type: "assistant", uuid: "call", message: { id: "r1", content: [{ type: "tool_use", id: "t1", name: "StructuredOutput", input: reply }] } };
+    yield { type: "assistant", uuid: "call", message: { id: "r1", content: [{ type: "text", text: reply.message }] } };
     await stop();
     yield { type: "assistant", uuid: "silent", message: { content: [{ type: "text", text: "NO_RESPONSE" }] } };
     yield { ...success(id), result: "NO_RESPONSE" };
@@ -370,7 +375,7 @@ it("posts the structured reply, not a working note, when the Stop hook continues
   expect(posted).toContain(reply.message);
 });
 
-// open-zh 12-20: the continuation wrote no new reply, so the result carried the same structured
+// open-zh 12-20: the continuation wrote no new reply, so the result carried the same
 // reply, and the recruiter saw it twice.
 it("posts a reply given before a Stop-hook continuation once, when the result repeats it", async () => {
   native.openRequest.mockResolvedValueOnce("The recruiter authorized sourcing on request req and it is not complete.");
@@ -378,11 +383,38 @@ it("posts a reply given before a Stop-hook continuation once, when the result re
   const input = { ...human, messageId: "add", payload: { text: "把这四个人加进去" } };
   await worker([input], async function* (stop, next) {
     const id = await next();
-    yield { type: "assistant", uuid: "call", message: { id: "r1", content: [{ type: "tool_use", id: "t1", name: "StructuredOutput", input: reply }] } };
+    yield { type: "assistant", uuid: "call", message: { id: "r1", content: [{ type: "text", text: reply.message }] } };
     await stop();
-    yield { ...success(id), result: "", structured_output: reply };
+    yield { ...success(id), result: reply.message };
   });
   expect(native.post.mock.calls.filter((call) => call[1] === reply.message)).toHaveLength(1);
+});
+
+// The SDK may echo the closing text in a new assistant message before returning the result.
+// A projection is persisted once per message UUID, including across reconnects.
+it.each([
+  ["an echo", "Searching for two more.", false, ["first"]],
+  ["changed progress", "One more found.", false, ["first", "next"]],
+  ["the same answer to a new steer", "Searching for two more.", "typed", ["first", "next"]],
+  ["the same answer to a forwarded steer", "Searching for two more.", "forwarded", ["first", "next"]],
+] as const)("projects %s during a Stop continuation", async (_case, text, steer, entries) => {
+  native.openRequest.mockResolvedValueOnce("Two remaining.");
+  const input = { ...human, messageId: "typed" };
+  const followUp = {
+    ...human, id: "steer", messageId: "second",
+    payload: { text: "Any update?", forwarded: steer === "forwarded" },
+  };
+  await worker(steer ? [input, followUp] : [input], async function* (stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "first", message: { id: "r1", content: [{ type: "text", text: "Searching for two more." }] } };
+    yield { type: "user", message: { content: [] } };
+    expect(await stop()).toMatchObject({ decision: "block" });
+    const consumed = steer ? [id, await next()] : [id];
+    yield { type: "assistant", uuid: "next", message: { id: "r2", content: [{ type: "text", text }] } };
+    await stop({ stop_hook_active: true });
+    yield { ...success(id), result: text, user_message_uuids: consumed };
+  });
+  expect([...new Set(native.post.mock.calls.map((call) => call[2]))]).toEqual(entries);
 });
 
 // Stage 12-13 (prod test, fresh account): on a message the recruiter typed in the role, the draft
@@ -413,20 +445,17 @@ it("opens a new session in the recruiter's screen language before its first turn
   expect(native.query.mock.calls[0]![0].options.settings).toEqual({ language: expect.stringMatching(/^Simplified Chinese, unless the recruiter explicitly asks/) });
 });
 
-it("posts the structured reply, not words its own response wrote before the call", async () => {
-  // Stage 12-17: a response wrote "StructuredOutput" as text, then called StructuredOutput with
-  // the answer; the recruiter saw only "StructuredOutput".
+it("uses the SDK preset and accepts an ordinary reply without a question or output tool", async () => {
   const input = { ...human, messageId: "typed", payload: { text: "What do you call my team?" } };
-  const reply = { message: "Aurora", choices: [] };
   await worker([input], async function* (_stop, next) {
     const id = await next();
-    yield { type: "assistant", uuid: "note", message: { id: "r1", content: [{ type: "text", text: "StructuredOutput" }] } };
-    yield { type: "assistant", uuid: "call", message: { id: "r1", content: [{ type: "tool_use", id: "t1", name: "StructuredOutput", input: reply }] } };
-    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
+    yield { type: "assistant", uuid: "answer", message: { id: "r1", content: [{ type: "text", text: "Aurora" }] } };
+    yield { ...success(id), result: "Aurora" };
   });
-  const posted = native.post.mock.calls.map((call) => call[1]);
-  expect(posted).toContain("Aurora");
-  expect(posted).not.toContain("StructuredOutput");
+  const options = native.query.mock.lastCall![0].options;
+  expect(options.systemPrompt).toMatchObject({ type: "preset", preset: "claude_code", append: expect.any(String) });
+  expect(options.outputFormat).toBeUndefined();
+  expect(native.post.mock.calls.map((call) => call[1])).toContain("Aurora");
 });
 
 it("keeps the agent's notes after a tool result out of the chat, showing its opening line and answer", async () => {
@@ -437,8 +466,8 @@ it("keeps the agent's notes after a tool result out of the chat, showing its ope
     const id = await next();
     yield { type: "assistant", uuid: "open", message: { id: "r1", content: [{ type: "text", text: "我来给 Riley 准备邮件。" }, { type: "tool_use", id: "t1", name: "ensure_role_campaign", input: {} }] } };
     yield { type: "assistant", uuid: "note", message: { id: "r2", content: [{ type: "text", text: "Try adding as a lead directly." }, { type: "tool_use", id: "t2", name: "add_shortlist_leads", input: {} }] } };
-    yield { type: "assistant", uuid: "call", message: { id: "r3", content: [{ type: "tool_use", id: "structured", name: "StructuredOutput", input: reply }] } };
-    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
+    yield { type: "assistant", uuid: "call", message: { id: "r3", content: [{ type: "text", text: reply.message }] } };
+    yield { ...success(id), result: reply.message };
   });
   const posted = native.post.mock.calls.map((call) => call[1]);
   expect(posted).toContain("我来给 Riley 准备邮件。");
@@ -446,7 +475,7 @@ it("keeps the agent's notes after a tool result out of the chat, showing its ope
   expect(posted).not.toContain("Try adding as a lead directly.");
 });
 
-it("preserves a delegated template in the final structured reply across separate responses", async () => {
+it("preserves a delegated template in the final final reply across separate responses", async () => {
   native.title = "kruit";
   const input = { ...human, messageId: "typed", payload: { text: "帮我写一封面试后跟进邮件的模板" } };
   const template = "主题：面试后跟进\n\n您好，[候选人姓名]：\n\n感谢您参加[岗位名称]的面试。我们会在[日期]前告知后续安排。如有问题，欢迎回复。\n\n祝好，\n[招聘顾问姓名]";
@@ -456,28 +485,27 @@ it("preserves a delegated template in the final structured reply across separate
     yield { type: "assistant", uuid: "delegate", message: { id: "r0", content: [{ type: "tool_use", id: "agent", name: "Agent", input: { subagent_type: "outreach", prompt: input.payload.text } }] } };
     yield { type: "assistant", parent_tool_use_id: "agent", uuid: "private", message: { id: "sub", content: [{ type: "text", text: template }] } };
     yield { type: "assistant", uuid: "summary", message: { id: "r1", content: [{ type: "text", text: "模板已写好，尚未发送。" }] } };
-    yield { type: "assistant", uuid: "call", message: { id: "r2", content: [{ type: "tool_use", id: "structured", name: "StructuredOutput", input: reply }] } };
-    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
+    yield { type: "assistant", uuid: "call", message: { id: "r2", content: [{ type: "text", text: reply.message }] } };
+    yield { ...success(id), result: reply.message };
     yield { type: "system", subtype: "session_state_changed", state: "idle" };
   });
   const posted = native.post.mock.calls.map((call) => call[1]);
   expect(native.finish.mock.calls.map((call) => call[1])).toEqual([undefined]);
   expect(posted).not.toContain("模板已写好，尚未发送。");
-  expect(native.post.mock.calls).toContainEqual([input.id, template, "result"]);
+  expect(native.post.mock.calls).toContainEqual([input.id, template, "call"]);
   expect(posted.filter((text) => text === template)).toHaveLength(1);
   expect(posted.join("\n")).not.toContain("outreach");
   expect(native.dispatch).not.toHaveBeenCalled();
 });
 
-it("reuses the streamed template identity when the structured answer repeats it", async () => {
+it("reuses the streamed template identity when the final answer repeats it", async () => {
   native.title = "kruit";
   const input = { ...human, messageId: "typed" };
   const reply = { message: "主题：面试后跟进\n\n您好，感谢参加面试。\n祝好", choices: [] };
   await worker([input], async function* (_stop, next) {
     const id = await next();
     yield { type: "assistant", uuid: "streamed", message: { id: "r1", content: [{ type: "text", text: reply.message }] } };
-    yield { type: "assistant", uuid: "call", message: { id: "r2", content: [{ type: "tool_use", id: "structured", name: "StructuredOutput", input: reply }] } };
-    yield { ...success(id), result: JSON.stringify(reply), structured_output: reply };
+    yield { ...success(id), result: reply.message };
   });
   // The projection upserts by entry ID, so a repeated publication keeps one message.
   expect(native.post.mock.calls).toEqual([

@@ -181,10 +181,21 @@ export function buildApprovalAskBlock(
             },
           ]
         : undefined;
+  const missing = activation && Array.isArray(args.skippedMissingEmail)
+    ? args.skippedMissingEmail.length
+    : 0;
+  const names = Array.isArray(args.missingEmailNames)
+    ? args.missingEmailNames.filter((name): name is string => typeof name === "string").join(", ")
+    : "";
+  const recipients = activation?.recipients.length ?? 0;
+  const excluded = options?.language === "zh"
+    ? `本次收件人 ${recipients} 人。另有 ${missing} 人缺少邮箱，未列入本次发送${names ? `（${names}）` : ""}。`
+    : `${recipients} recipient${recipients === 1 ? "" : "s"}. ${missing} excluded for missing email addresses${names ? ` (${names})` : ""}.`;
   const outbound = outboundTarget ? `${outboundAction} → ${outboundTarget}` : outboundAction;
   return {
     kind: "ask",
     approvalEffectId: effectId,
+    ...(missing ? { emailExclusionNote: truncate(redactSecrets(excluded, secrets), MAX_APPROVAL_DETAIL_LENGTH) } : {}),
     ...(reviewedEmails?.length && {
       reviewedEmails: reviewedEmails.map(({ to, subject, body, notice, from, step, daysAfter }, index) => ({
         to: to.map((address) => redactSecrets(address, secrets)),

@@ -72,7 +72,7 @@ function waitedOn(block: MessageBlock): boolean {
 
 /**
  * The held-open questions the agent says the recruiter's message answered: the agent reads the
- * message and names the cards in its structured reply (claude-reply-choice.ts); only those close,
+ * message and names the cards with resolve_questions; only those close,
  * recording the words the recruiter typed (Claude Code AskUserQuestion takes typed text as the
  * answer). A message that answers none closes none. Returns the last event's seq, or null when no
  * card changed.

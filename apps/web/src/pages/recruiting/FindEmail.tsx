@@ -52,7 +52,13 @@ function PersonOutcome({ person }: { person: Person }) {
 }
 
 /** Find email for the person open in the panel, with its cost and its answer in place. */
-export function FindEmailButton({ find }: { find: () => Promise<CandidateEmailLookupOutput> }) {
+export function FindEmailButton({
+  find,
+  status,
+}: {
+  find: () => Promise<CandidateEmailLookupOutput>;
+  status: string;
+}) {
   const [state, setState] = useState<"idle" | "pending" | "failed" | Person>("idle");
   const run = () => {
     setState("pending");
@@ -67,20 +73,23 @@ export function FindEmailButton({ find }: { find: () => Promise<CandidateEmailLo
       </span>
     );
   return (
-    <span className="flex flex-col items-end gap-1">
-      <Button size="sm" variant="outline" disabled={state === "pending"} onClick={run}>
-        {state === "pending" ? <Trans>Looking up…</Trans> : <Trans>Find email</Trans>}
-      </Button>
-      <small aria-live="polite" className="text-xs text-muted-foreground">
-        {state === "failed" ? (
-          <span role="alert" className="text-destructive">
-            <Trans>Could not look this up. Try again.</Trans>
-          </span>
-        ) : (
-          <Trans>A lookup uses credits, also when it finds nothing.</Trans>
-        )}
-      </small>
-    </span>
+    <>
+      <span>{status}</span>
+      <span className="flex flex-col items-end gap-1">
+        <Button size="sm" variant="outline" disabled={state === "pending"} onClick={run}>
+          {state === "pending" ? <Trans>Looking up…</Trans> : <Trans>Find email</Trans>}
+        </Button>
+        <small aria-live="polite" className="text-xs text-muted-foreground">
+          {state === "failed" ? (
+            <span role="alert" className="text-destructive">
+              <Trans>Could not look this up. Try again.</Trans>
+            </span>
+          ) : (
+            <Trans>A lookup uses credits, also when it finds nothing.</Trans>
+          )}
+        </small>
+      </span>
+    </>
   );
 }
 
