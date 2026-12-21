@@ -67,7 +67,8 @@ describe("thread subscription recovery", () => {
     await vi.advanceTimersByTimeAsync(250);
     expect(callbacks.loadHead).toHaveBeenCalledTimes(2);
     expect(callbacks.subscribe).toHaveBeenCalledWith(10);
-    channel.send(event(11));
+    // The first delta advanced the cursor, so the committed snapshot already contains it.
+    channel.send({ ...event(11), payload: { delta: "stored", streaming: true } });
     await vi.advanceTimersByTimeAsync(0);
     channel.send(event(12));
     await vi.advanceTimersByTimeAsync(0);
@@ -75,6 +76,33 @@ describe("thread subscription recovery", () => {
     expect(callbacks.onEvent).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(250);
     expect(callbacks.applyEvent.mock.calls.map(([item]) => item.seq)).toEqual([12]);
+    abort.abort();
+    channel.end();
+    await running;
+  });
+
+  it("keeps same-cursor text while the first snapshot loads and ignores unrelated threads", async () => {
+    vi.useFakeTimers();
+    const { abort, channel, state, callbacks } = setup(null);
+    callbacks.refresh.mockImplementation(async () => {
+      state.committed = head;
+    });
+    const running = runThreadSubscription(callbacks);
+    await vi.advanceTimersByTimeAsync(0);
+    const frame = { ...event(10), runId: "run", payload: { text: "Partial", streaming: true } };
+    channel.send({ ...frame, threadId: "elsewhere", seq: 80 });
+    await vi.advanceTimersByTimeAsync(0);
+    channel.send(frame);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(callbacks.applyEvent).toHaveBeenCalledExactlyOnceWith(frame);
+    expect(callbacks.onEvent).toHaveBeenCalledTimes(1);
+    channel.end();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(callbacks.subscribe).toHaveBeenLastCalledWith(10);
+    const resumed = { ...frame, id: "resume", payload: { text: "Full reply", streaming: true } };
+    channel.send(resumed);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callbacks.applyEvent).toHaveBeenLastCalledWith(resumed);
     abort.abort();
     channel.end();
     await running;

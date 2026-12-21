@@ -155,6 +155,32 @@ describe("shared thread reducer", () => {
     expect(visible(late)).toEqual(visible(fold(base, turn)));
   });
 
+  it("rejects cross-thread text", () => {
+    const started = reduceThreadEvent(base, event(11, "run.started"));
+    const frame = event(11, "thread.progress", { text: "Partial", streaming: true });
+    expect(reduceThreadEvent(started, { ...frame, threadId: "other" })).toBe(started);
+  });
+
+  it("removes the preview row when the run discards its draft", () => {
+    const cleared = fold(base, [
+      event(11, "run.started"),
+      event(11, "thread.progress", { text: "Discarded", streaming: true }),
+      event(11, "thread.progress", { text: "", streaming: true }),
+    ]);
+    expect(cleared.messages).toEqual([]);
+    expect(cleared.run?.status).toBe("running");
+  });
+
+  it("ignores buffered previews following cancellation", () => {
+    const started = reduceThreadEvent(base, event(11, "run.started"));
+    const frame = event(11, "thread.progress", { text: "Partial", streaming: true });
+    const preview = reduceThreadEvent(started, frame);
+    expect(preview.messages).toHaveLength(1);
+    const cancelled = reduceThreadEvent(preview, event(12, "run.cancelled"));
+    expect(cancelled.messages).toEqual([]);
+    expect(reduceThreadEvent(cancelled, { ...frame, seq: 12 })).toBe(cancelled);
+  });
+
   it("never moves the cursor back for a transient (seq 0) progress frame", () => {
     const progressed = reduceThreadEvent(base, event(0, "thread.progress", { delta: "Hi" }));
     expect(progressed.cursor).toBe(10);

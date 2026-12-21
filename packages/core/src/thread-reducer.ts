@@ -395,6 +395,7 @@ function closeToolExecution(
 }
 
 export function reduceThreadEvent<S extends LiveThread>(prev: S, event: LiveThreadEvent): S {
+  if (event.threadId !== undefined && event.threadId !== prev.threadId) return prev;
   const next = reduce(prev, event);
   return next as S;
 }
@@ -659,6 +660,14 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
     };
   }
   if (event.type === "thread.progress" || event.type === "agent.tool.called") {
+    // Push frames can follow a terminal event in the same batch at its durable cursor.
+    if (
+      event.type === "thread.progress" &&
+      payload.streaming === true &&
+      (event.seq ?? 0) <= (prev.cursor ?? -1) &&
+      !runsOf(prev).some((run) => run.id === event.runId && run.status === "running")
+    )
+      return prev;
     const liveId = progressMessageId(event);
     const { previous, remaining } = takeLiveMessage(prev.messages, liveId);
     const name = String(payload.name ?? "");
@@ -674,6 +683,7 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
             ...toolCallStepFields(payload),
           },
     );
+    if (!blocks.length) return { ...prev, cursor, messages: remaining };
     // The hidden marker keeps a current call distinct from historical developer steps.
     if (event.type === "agent.tool.called" && blocks.at(-1)?.kind === "steps")
       blocks.push({ kind: "progress", activity: true, text: "" });
@@ -778,7 +788,10 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
     const replacedSubagentIds = new Set(
       blocks.filter((block) => block.kind === "subagent").map((block) => block.agentId),
     );
-    const { remaining } = takeLiveMessage(base.messages, progressMessageId(event));
+    // A steer belongs to the running turn but does not replace its streamed answer.
+    const remaining = next.role === "user"
+      ? base.messages
+      : takeLiveMessage(base.messages, progressMessageId(event)).remaining;
     const without = remaining.filter((message) => !replacedSubagent(message, replacedSubagentIds));
     const queued = base.queuedMessageIds ?? [];
     // A replay older than the snapshot must not requeue a message the run already read.

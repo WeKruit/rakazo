@@ -12,6 +12,7 @@ import {
   listSubagents,
   type ModelUsage,
   query,
+  type SDKPartialAssistantMessage,
   type SDKUserMessage,
   type HookInput,
   type StopHookInput,
@@ -27,18 +28,16 @@ import {
   RUN_WALL_CLOCK_LIMIT_MS,
   type RunBudgetLimit,
   redactSecrets,
-  type ReplyLanguage,
 } from "@rakazo/core";
 import { type Prisma } from "@rakazo/db"
 import { acquireSessionLease, type ConversationSessionKey, markSessionInputDelivered, pendingSessionInputs, answerHeldOpenQuestions, recordTypedCardAnswers, releaseSessionLease, renewSessionLease, sessionTopic } from "@rakazo/domain/conversations";
 import { getLogger } from "@rakazo/logging";
-import { recruiterScreenLanguage } from "@rakazo/adapters/modules/recruiter-language";
 import { roleMailDispositionProgress } from "@rakazo/adapters/modules/candidate-mail-disposition";
 import { recheckShownPeople } from "@rakazo/adapters/modules/recruiting/candidates/recheck-shown";
 import { openRequestAtStop } from "@rakazo/adapters/modules/recruiting/search/open-request-at-stop";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "@rakazo/adapters/modules/send-confirmation";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
-import { isExactNoResponse } from "@rakazo/adapters/modules/silent-reply";
+import { isExactNoResponse, NO_RESPONSE } from "@rakazo/adapters/modules/silent-reply";
 import { ROUTINE_SILENT_REPLY } from "../prompts/system-prompt.js";
 import { compactForCurrentTools } from "./claude-tool-refresh.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
@@ -219,16 +218,6 @@ function nativeMessageReceipt(result: unknown): string | undefined {
 
 type Peer = Awaited<ReturnType<typeof openClaudePeer>>;
 
-/**
- * Claude Code's `language` setting, which Claude Code passes to the model verbatim: the
- * recruiter's screen language, and a language they explicitly ask for wins (user decision
- * 2026-12-17).
- */
-function responseLanguage(screen: ReplyLanguage | undefined): string | undefined {
-  const named = screen === "zh" ? "Simplified Chinese" : screen === "en" ? "English" : undefined;
-  return named && `${named}, unless the recruiter explicitly asks you to answer in another language`;
-}
-
 function modelEnvironment(peer: Peer) {
   const env: Record<string, string | undefined> = {
     PATH: process.env.PATH,
@@ -332,8 +321,6 @@ async function runClaudeQuery(
   let unsub: (() => void) | undefined;
   let client: ReturnType<typeof query> | undefined;
   let effort: EffortLevel | undefined;
-  /** Claude Code's response-language setting: the recruiter's screen language (user decision 2026-12-11). */
-  let language: string | undefined;
   let peer: Peer | undefined;
   let toolEndpoint: Awaited<ReturnType<typeof listenClaudeTools>> | undefined;
   let clockEndpoint: Awaited<ReturnType<typeof listenClaudeTools>> | undefined;
@@ -369,6 +356,22 @@ async function runClaudeQuery(
     ...(process.env.ANTHROPIC_API_KEY ? [process.env.ANTHROPIC_API_KEY] : []),
   ];
   const projection = createRunProjection({ ...deps.projection, prisma: db, secrets }, key);
+  // The SDK stamps the first top-level stream event for a submitted prompt. Never
+  // infer ownership from the current run alone: peers and steers share the query.
+  let previewPrompt: string | undefined;
+  let preview: { runId: string; index?: number; prefix?: string; write?: Promise<void> } | undefined;
+  const discardPreview = async () => {
+    const old = preview;
+    preview = undefined;
+    if (!old) return;
+    await old.write;
+    try {
+      await projection.clearPreview(old.runId);
+    } catch {
+      // A failed live notification must not prevent a stop or lease release.
+      getLogger().warn("recruiting.preview.clear_failed", { runId: old.runId });
+    }
+  };
   function fail(error: unknown) {
     fatal ??= error instanceof Error ? error : new Error(String(error));
     close();
@@ -406,9 +409,6 @@ async function runClaudeQuery(
         : { trigger: "bot_message", sourceMessageId: r.source?.messageId }),
       model: { provider: "anthropic", id: RECRUITING_CLAUDE_MODEL },
     });
-    const screenRead = peer?.recruiting
-      ? recruiterScreenLanguage(db, key).catch(() => undefined)
-      : Promise.resolve(undefined);
     if (configureEffort) {
       const [, next] = await Promise.all([
         openingRun,
@@ -419,12 +419,6 @@ async function runClaudeQuery(
         effort = next;
       }
     } else await openingRun;
-    const screen = await screenRead;
-    const nextLanguage = responseLanguage(screen);
-    if (nextLanguage !== language) {
-      if (client) await client.applyFlagSettings({ language: nextLanguage ?? null });
-      language = nextLanguage;
-    }
     return r;
   };
   const finish = async (
@@ -584,6 +578,10 @@ async function runClaudeQuery(
       while (queue.length) {
         const next = queue.shift()!;
         if (requireLease) await verifyStageLease(true, endpoint.stageGateway, key.spaceId);
+        await discardPreview();
+        const input = next.uuid ? submitted.get(next.uuid) : undefined;
+        previewPrompt = endpoint.recruiting && isRecruiterMessage(input) && !input?.payload.answeredCardId
+          ? next.uuid : undefined;
         // A forwarded recruiter message steers the role just like one typed there.
         if (next.uuid && submitted.get(next.uuid)?.trigger === "user") {
           postedAtStop.clear();
@@ -1318,6 +1316,10 @@ async function runClaudeQuery(
       if (i.kind === "stop") {
         const stoppedId = i.payload.runId ?? run?.id;
         if (stoppedId) {
+          if (stoppedId === run?.id) {
+            previewPrompt = undefined;
+            await discardPreview();
+          }
           await endStoppedSessionRun(deps, key, stoppedId);
           if (owed?.runId === stoppedId) await saveReturn(null);
           if (deferred?.runId === stoppedId) await setValue("deferred", null);
@@ -1548,12 +1550,6 @@ async function runClaudeQuery(
       else if (idle()) close();
     };
     const addresses = await endpoint.addresses();
-    const screen = endpoint.recruiting
-      ? await recruiterScreenLanguage(db, key).catch(() => undefined)
-      : undefined;
-    // The session starts in the recruiter's language: a turn's own read (start) only updates it,
-    // and the first turn of a new session would otherwise run without it.
-    language ??= responseLanguage(screen);
     const instructionText = [
       config.systemPrompt,
       ...(endpoint.recruiting
@@ -1611,6 +1607,7 @@ async function runClaudeQuery(
       prompt: inputs(config.requiresStageLease, endpoint),
       options: {
         cwd: peer.cwd,
+        includePartialMessages: endpoint.recruiting,
         promptSuggestions: draftGrant !== null,
         env: {
           ...modelEnvironment(peer),
@@ -1628,7 +1625,6 @@ async function runClaudeQuery(
         title: peer.title,
         model: RECRUITING_CLAUDE_MODEL,
         ...(effort ? { effort } : {}),
-        ...(language ? { settings: { language } } : {}),
         ...(hasTranscript ? { resume: peer.nativeSessionId } : { sessionId: peer.nativeSessionId }),
 
         persistSession: true,
@@ -2004,10 +2000,64 @@ async function runClaudeQuery(
       if (compacted && instructions) await setValue(INSTRUCTIONS_VALUE, instructions.hash);
       await setValue(TOOLS_VALUE, tools.catalogDigest);
     }
+    const streamPreview = async (m: SDKPartialAssistantMessage) => {
+      if (closing || !run || m.parent_tool_use_id !== null || m.session_id !== endpoint.nativeSessionId)
+        return;
+      const event = m.event;
+      if (event.type === "message_start") {
+        await discardPreview();
+        if (
+          previewPrompt && m.user_message_uuid === previewPrompt &&
+          isRecruiterMessage(run.input) && !activeMailInput() && !workedThisTurn &&
+          !resumeInput && !m.resume_reason && !owed && !awaitingBackground &&
+          !postedAtStop.size && ![...submitted.values()].some((i) => i.payload.nativePeer) &&
+          !m.user_message_uuids?.some((id) => !isRecruiterMessage(submitted.get(id)))
+        ) {
+          preview = { runId: run.id, prefix: "" };
+          previewPrompt = undefined;
+        }
+        return;
+      }
+      if (!preview || preview.runId !== run.id) return;
+      if (event.type === "content_block_start") {
+        const kind = event.content_block.type;
+        if (kind === "text") preview.index = event.index;
+        else if (kind !== "thinking" && kind !== "redacted_thinking") await discardPreview();
+        return;
+      }
+      if (event.type === "content_block_stop" || event.type === "message_stop") {
+        preview.index = undefined;
+        return;
+      }
+      if (event.type !== "content_block_delta" || event.index !== preview.index ||
+          event.delta.type !== "text_delta") return;
+      let delta = event.delta.text;
+      if (preview.prefix !== undefined) {
+        // Keep even a split or repeated silent token out of live progress.
+        delta = preview.prefix + delta;
+        let rest = delta.trimStart();
+        while (rest.startsWith(NO_RESPONSE)) rest = rest.slice(NO_RESPONSE.length).trimStart();
+        if (NO_RESPONSE.startsWith(rest)) {
+          preview.prefix = delta;
+          return;
+        }
+        preview.prefix = undefined;
+      }
+      const runId = run.id;
+      preview.write = projection.streamText(runId, delta).catch(() => {
+        getLogger().warn("recruiting.preview.unavailable", { runId });
+      });
+      await preview.write;
+    };
     client = query(native);
     const consume = (async () => {
       for await (const m of settledSpecialistResults(client!)) {
+        if (allSignals.aborted) break;
         lastActivity = Date.now();
+        if (m.type === "stream_event") {
+          await streamPreview(m);
+          continue;
+        }
         if (m.type === "prompt_suggestion") {
           if (m.session_id !== endpoint.nativeSessionId) continue;
           const target = pendingDraft;
@@ -2047,6 +2097,8 @@ async function runClaudeQuery(
         if (m.type === "system" && ["mirror_error", "session_writes_lost"].includes(m.subtype))
           throw new Error("The recruiting session transcript could not be persisted.");
         if (m.type === "user" && m.origin?.kind === "peer" && !m.parent_tool_use_id && m.uuid) {
+          previewPrompt = undefined;
+          await discardPreview();
           const origin = m.origin;
           const deliveryId = m.uuid;
           admittingPeer = (async () => {
@@ -2097,6 +2149,7 @@ async function runClaudeQuery(
         }
         if (m.type === "assistant" && !m.parent_tool_use_id && run) {
           run.apiFailure = m.error;
+          if (m.error) await discardPreview();
           if (activeMailInput()) {
             for (const uuid of m.user_message_uuids ??
               (m.user_message_uuid ? [m.user_message_uuid] : [])) {
@@ -2141,11 +2194,15 @@ async function runClaudeQuery(
                 withheld.push(lastAnswer);
               else if (!isExactNoResponse(text) && !postedAtStop.has(text)) {
                 await projection.postText(run.id, text, m.uuid);
+                preview = undefined;
                 shownLive.add(m.uuid);
               }
             }
           }
-          if (toolStep) workedThisTurn = true;
+          if (toolStep) {
+            workedThisTurn = true;
+            await discardPreview();
+          }
         }
         if (m.type !== "result") continue;
         const resultAt = lastActivity;
@@ -2164,6 +2221,7 @@ async function runClaudeQuery(
           }
         }
         if (!run) continue;
+        const postedLive = lastAnswer && shownLive.has(lastAnswer.uuid) ? lastAnswer.uuid : undefined;
         shownLive.clear();
         workedThisTurn = false;
         settling = true;
@@ -2309,7 +2367,7 @@ async function runClaudeQuery(
           if (publicAnswer && m.subtype === "success" && m.result.trim() && !stoppedEntry) {
             // An approved card's send result is the paused tool call's result; the agent reports
             // it in its own words (Agent SDK, "Handle approvals and user input").
-            await projection.postText(id, m.result, answerId);
+            if (answerId !== postedLive) await projection.postText(id, m.result, answerId);
           } else if (silentReply && stoppedDraft && !awaitingBackground && !mailInputId && !cardOnlyCancellation) {
             await projection.postText(id, stoppedDraft.text, stoppedDraft.uuid);
           } else if (silentReply) {
@@ -2319,6 +2377,7 @@ async function runClaudeQuery(
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
         }
+        await discardPreview();
         // A background idle result is not terminal: the stopped draft waits for the true result.
         if (held || error || !awaitingBackground) {
           postedAtStop.clear();
@@ -2653,6 +2712,7 @@ async function runClaudeQuery(
     unsub?.();
     close();
     await pumping;
+    await discardPreview();
     allSignals.removeEventListener("abort", onAbort);
     if (skillsDir) await rm(skillsDir, { recursive: true, force: true });
     await toolEndpoint?.close();

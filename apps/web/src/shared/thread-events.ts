@@ -90,7 +90,17 @@ export function mergeThreadSnapshot(
   // A threads.get started before SSE caught up must not wipe newer live state
   // (e.g. ask cards applied after send's post-refresh request was already in flight).
   if (prev && prev.threadId === next.threadId && prev.cursor > next.cursor) return prev;
-  return mergeThreadHistory(prev, next, preserveLoadedHistory);
+  const merged = mergeThreadHistory(prev, next, preserveLoadedHistory);
+  // A read at the same cursor cannot see push-only reply text. Keep it while the same
+  // run is writing, unless the refreshed snapshot supplies its own progress.
+  if (prev?.threadId !== next.threadId || prev.cursor !== next.cursor) return merged;
+  const previews = prev.messages.filter(message =>
+    message.id === `progress:${message.runId}` &&
+    message.blocks.some(block => block.kind === "progress" && !block.activity && block.text) &&
+    activeThreadRuns(next).some(run => run.id === message.runId && run.status === "running") &&
+    !merged.messages.some(row => row.id === message.id),
+  );
+  return previews.length ? { ...merged, messages: [...merged.messages, ...previews] } : merged;
 }
 
 /**

@@ -736,6 +736,21 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
     lastProgressAt = Date.now();
   };
 
+  const streamText = async (runId: string, delta: string) => {
+    const run = runs.get(runId);
+    if (!run) return;
+    run.pendingProgress += run.progress.push(delta);
+    await flushProgress(run);
+  };
+
+  const resetProgress = (run: LiveRun) => {
+    run.progress = createStreamingRedactor(secrets);
+    run.pendingProgress = "";
+    run.progressText = "";
+    run.streamed = false;
+    lastProgressAt = 0;
+  };
+
   const startRun = async (runId: string, startedAt: number, input: RunInput | undefined) => {
     if (!input) throw new Error("run_start needs the input that started the run");
     const run: LiveRun = {
@@ -889,10 +904,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
   ) => {
     if (!text) return;
     // The durable reply replaces the streamed preview.
-    run.progress = createStreamingRedactor(secrets);
-    run.pendingProgress = "";
-    run.progressText = "";
-    run.streamed = false;
+    resetProgress(run);
     const blocks = redactBlocks(appendTextSegment(run.steps, text), secrets);
     run.steps = [];
     run.posted.push(...blocks);
@@ -1062,7 +1074,19 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
   };
 
   return {
-    /** A progress line beside the coming answer, kept apart from the run's steps and reply. */
+    streamText,
+    /** A discarded draft has no durable message to replace its transient progress. */
+    async clearPreview(runId: string) {
+      const run = runs.get(runId);
+      if (!run) return;
+      const visible = run.streamed;
+      resetProgress(run);
+      if (visible) await deps.events.publishTransient({
+        ...target(run),
+        type: "thread.progress",
+        payload: { text: "", streaming: true },
+      });
+    },
     async postText(runId: string, text: string, sdkMessageId: string, replyToMessageId?: string) {
       const run = runs.get(runId);
       if (run) await postText(run, text, sdkMessageId, replyToMessageId);
@@ -1162,8 +1186,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
       if (event.type === "tool_end") return endTool(run, event);
       for (const runtimeEvent of harnessEventToRuntimeEvents(event)) {
         if (runtimeEvent.type === "text") {
-          run.pendingProgress += run.progress.push(runtimeEvent.text);
-          await flushProgress(run);
+          await streamText(run.id, runtimeEvent.text);
         } else if (runtimeEvent.type === "tool") {
           await startTool(run, { ...runtimeEvent, name: storedName(runtimeEvent.name) });
         }

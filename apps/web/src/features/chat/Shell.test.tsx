@@ -3,7 +3,7 @@ import { recruitingReadViewFixture } from "../../shared/query.test-support";
 import { createRecruitingReadCache } from "../../shared/recruiting-read-cache";
 // @vitest-environment jsdom
 
-import { ORPCError } from "@orpc/client";
+import { ORPCError, streamToEventIterator } from "@orpc/client";
 import type { LinkFavicons } from "@rakazo/chat-ui/web";
 import { LinkFaviconsContext } from "@rakazo/chat-ui/web";
 import type {
@@ -5400,6 +5400,45 @@ it.each(["mounted", "unmounted", "late-receipt"] as const)(
     expect(shellApi.get.mock.calls.length).toBe(reads + (unmount ? 0 : 1));
   },
 );
+
+it("renders subscribed reply text across a steer and replaces it with one durable answer", async () => {
+  const channel = new TransformStream<ProductEvent, ProductEvent>();
+  const writer = channel.writable.getWriter();
+  vi.mocked(rpc.threads.subscribe).mockResolvedValueOnce(streamToEventIterator(channel.readable));
+  setToolActivityPreference("off");
+  const { thread } = await renderFeedbackShell("group", ["running"], {
+    isDeploymentOwner: false,
+    openFeedback: false,
+  });
+  const emit = (seq: number, type: ProductEvent["type"], payload: ProductEvent["payload"]) =>
+    act(async () => {
+      await writer.write({
+        id: crypto.randomUUID(), threadId: thread.threadId, botId: "bot-1", spaceId: "space-1",
+        runId: "run-0", seq, type, payload, createdAt: "2026-01-01T00:00:00Z",
+      });
+    });
+  const preview = () => container!.querySelector('[data-message-id="progress:run-0"]')?.textContent;
+  await emit(1, "thread.progress", { text: "First draft", streaming: true });
+  await act(async () => { await import("./ShellMessage"); });
+  expect(preview()).toContain("First draft");
+  await emit(1, "thread.progress", { text: "Updated", streaming: true });
+  expect(preview()).not.toContain("First draft");
+  await emit(2, "thread.message.created", {
+    messageId: "steer", role: "user", queued: true, blocks: [{ kind: "text", text: "Only local" }],
+  });
+  await emit(3, "run.steering.claimed", { messageIds: ["steer"] });
+  await emit(3, "thread.progress", { delta: " reply", streaming: true });
+  expect(preview()).toContain("Updated reply");
+  await emit(4, "thread.message.created", {
+    messageId: "answer", role: "bot", blocks: [{ kind: "text", text: "Final answer" }],
+  });
+  expect(preview()).toBeUndefined();
+  await emit(5, "run.completed", {});
+  await emit(5, "thread.progress", { text: "Late preview", streaming: true });
+  expect(preview()).toBeUndefined();
+  expect(container!.textContent?.match(/Final answer/g)).toHaveLength(1);
+  await writer.close();
+});
 
 it("shows a sent message at once and finishes the turn from events without re-reading", async () => {
   const streams: Array<{

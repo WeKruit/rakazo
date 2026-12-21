@@ -19,6 +19,8 @@ const native = vi.hoisted(() => ({
   capturedInput: vi.fn(),
   beforeFinish: vi.fn(),
   post: vi.fn(),
+  stream: vi.fn(async () => {}),
+  clear: vi.fn(),
   dropSteps: vi.fn(),
   unresolved: vi.fn(),
   title: "role-one",
@@ -48,7 +50,6 @@ vi.mock("./role-mail-evidence.js", async (load) => ({
   ...(await load<typeof import("./role-mail-evidence.js")>()),
   readRoleMailEvidence: native.approvalMailbox,
 }));
-vi.mock("@rakazo/adapters/modules/recruiter-language", () => ({ recruiterScreenLanguage: async () => "zh" }));
 vi.mock("@rakazo/adapters/modules/candidate-mail-disposition", () => ({
   roleMailDispositionProgress: native.unresolved,
 }));
@@ -99,6 +100,8 @@ vi.mock("./run-projection.js", () => ({
     endTool: vi.fn(),
     finishRun: native.finish,
     postText: native.post,
+    streamText: native.stream,
+    clearPreview: native.clear,
     dropSteps: native.dropSteps,
   }),
 }));
@@ -141,7 +144,12 @@ const success = (id: string) => ({
 });
 type Stop = (fields?: object) => Promise<Record<string, unknown>>;
 type Scenario = (stop: Stop, next: () => Promise<string>, readInput: () => Promise<{ done?: boolean }>) => AsyncIterable<object>;
-function worker(rows: { id: string }[], scenario: Scenario, state = new Map<string, unknown>()) {
+function worker(
+  rows: { id: string }[],
+  scenario: Scenario,
+  state = new Map<string, unknown>(),
+  signal = new AbortController().signal,
+) {
   vi.stubEnv("ANTHROPIC_API_KEY", "local-test-only");
   const received = new Set<string>();
   native.pending.mockImplementation(async () => rows.filter((r) => !received.has(r.id)));
@@ -224,9 +232,144 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
       realtime: { subscribe: async () => () => {} },
     } as unknown as Parameters<typeof driveClaudeRecruitingSession>[0],
     key,
-    new AbortController().signal,
+    signal,
   );
 }
+const partial = (event: object, fields: object = {}) => ({
+  type: "stream_event", session_id: "native", parent_tool_use_id: null, event, ...fields,
+});
+const textStart = (id: string) => [
+  partial({ type: "message_start", message: { id: "response" } }, { user_message_uuid: id }),
+  partial({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+] as const;
+const textDelta = (text: string, fields?: object) =>
+  partial({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }, fields);
+
+it("streams only the recruiter's top-level text before posting one settled SDK entry", async () => {
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    yield* textStart(id);
+    yield textDelta("private", { parent_tool_use_id: "child" });
+    yield textDelta("other", { session_id: "other" });
+    yield partial({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "private" } });
+    yield partial({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "secret" } });
+    yield textDelta("N");
+    yield textDelta("ow ");
+    yield textDelta("ready.");
+    expect(native.stream.mock.calls).toEqual([[id, "Now "], [id, "ready."]]);
+    expect(native.post).not.toHaveBeenCalled();
+    yield partial({ type: "content_block_stop", index: 0 });
+    yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: "Now ready." }] } };
+    yield { ...success(id), result: "Now ready." };
+  });
+  expect(native.query.mock.lastCall![0].options.includePartialMessages).toBe(true);
+  expect(native.post.mock.calls).toEqual([[input.id, "Now ready.", "public"]]);
+});
+
+it("keeps fragmented silence, unbound streams and working notes after tools off the projection", async () => {
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    yield* textStart("other");
+    yield textDelta("foreign");
+    yield* textStart(id);
+    yield textDelta("  NO_");
+    yield textDelta("RESPONSE NO");
+    yield textDelta("_RESPONSE ");
+    yield partial({ type: "content_block_start", index: 1, content_block: { type: "tool_use" } });
+    yield textDelta("tool");
+    yield { type: "assistant", uuid: "tool", message: { content: [{ type: "tool_use", name: "lookup" }] } };
+    yield* textStart(id);
+    yield textDelta("working notes");
+    yield { ...success(id), result: "NO_RESPONSE" };
+  });
+  expect(native.stream).not.toHaveBeenCalled();
+  expect(native.post).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["forwarded", { ...human, messageId: "forward", payload: { forwarded: true } }],
+  ["private", { ...human, messageId: "internal", payload: { internal: true } }],
+  ["mail", mail],
+] as const)("never previews %s input", async (_label, input) => {
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    yield* textStart(id);
+    yield textDelta("not public");
+    yield { ...success(id), result: "NO_RESPONSE" };
+  });
+  expect(native.stream).not.toHaveBeenCalled();
+});
+
+it("drops a direct preview when a native peer takes over the turn", async () => {
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    yield* textStart(id);
+    yield textDelta("Checking.");
+    yield {
+      type: "user", uuid: "delivery", message: { role: "user", content: "role request" },
+      origin: { kind: "peer", from: "kruit", verifiedPeerPid: 17, body: "role request" },
+    };
+    yield textDelta("peer content");
+    yield* textStart("delivery");
+    yield textDelta("handoff");
+  });
+  expect(native.stream.mock.calls).toEqual([[input.id, "Checking."]]);
+  expect(native.clear).toHaveBeenCalledWith(input.id);
+});
+
+it("rejects a mixed prompt batch and an unstamped continuation", async () => {
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (_stop, next) {
+    const id = await next();
+    const [start, block] = textStart(id);
+    yield { ...start, user_message_uuids: ["unverified", id] };
+    yield block;
+    yield textDelta("mixed");
+    yield partial({ type: "message_start", message: { id: "next" } });
+    yield block;
+    yield textDelta("continuation");
+    yield success(id);
+  });
+  expect(native.stream).not.toHaveBeenCalled();
+});
+
+it("discards a preview on steer and ignores late partials from the first request", async () => {
+  const first = { ...human, messageId: "typed" };
+  const second = { ...human, id: "steer", messageId: "newer" };
+  await worker([first, second], async function* (_stop, next) {
+    const id = await next();
+    yield* textStart(id);
+    yield textDelta("First");
+    const steer = await next();
+    expect(native.clear).toHaveBeenCalledWith(id);
+    yield textDelta("stale");
+    yield* textStart(steer);
+    yield textDelta("Second");
+    yield { ...success(steer), user_message_uuids: [id, steer], result: "Second" };
+  });
+  expect(native.stream.mock.calls).toEqual([[first.id, "First"], [first.id, "Second"]]);
+  expect(native.post.mock.calls).toEqual([[first.id, "Second", "result"]]);
+});
+
+it("clears the preview on abort even if the SDK still yields a late answer", async () => {
+  const abort = new AbortController();
+  const input = { ...human, messageId: "typed" };
+  await worker([input], async function* (_stop, next) {
+    yield* textStart(await next());
+    yield textDelta("First");
+    abort.abort();
+    yield textDelta("late");
+    yield { type: "assistant", uuid: "late", message: { content: [{ type: "text", text: "Late answer" }] } };
+    yield success(input.id);
+  }, new Map(), abort.signal);
+  expect(native.stream.mock.calls).toEqual([[human.id, "First"]]);
+  expect(native.clear).toHaveBeenCalledWith(human.id);
+  expect(native.post).not.toHaveBeenCalled();
+});
+
 it.each([true, false])("reopens the idle Claude query when Tab consent changes from %s", async (allowed) => {
   const rows = [{ ...human, messageId: "typed" }];
   const state = new Map<string, unknown>([
@@ -312,12 +455,7 @@ it.each([
   });
   // The final answer is published under the SDK message that wrote it (one row per message).
   expect(native.post.mock.calls).toEqual([
-    ...(showsWork
-      ? [
-          [input.id, update, "interim"],
-          [input.id, answer, "public"],
-        ]
-      : []),
+    ...(showsWork ? [[input.id, update, "interim"]] : []),
     [input.id, answer, "public"],
   ]);
 });
@@ -393,12 +531,15 @@ it("keeps a provisional search summary private when the continuation updates the
       { type: "text", text: "I'll check the current results." },
       { type: "tool_use", id: "t1", name: "recruiting_candidates", input: {} },
     ] } };
+    yield* textStart(id);
+    yield textDelta("Found eight. Two remaining.");
     yield { type: "assistant", uuid: "interim", message: { content: [{ type: "text", text: "Found eight. Two remaining." }] } };
     expect(await stop()).toMatchObject({ decision: "block" });
     expect(native.post.mock.calls.map((call) => call[2])).toEqual(["open"]);
     yield { type: "assistant", uuid: "settled", message: { content: [{ type: "text", text: "All ten found." }] } };
     yield { ...success(id), result: "All ten found." };
   });
+  expect(native.stream).not.toHaveBeenCalled();
   expect(native.post.mock.calls.map((call) => call[2])).toEqual(["open", "settled"]);
 });
 
@@ -517,14 +658,17 @@ it("shows nothing for the silent reply on a turn the recruiter typed in the role
   expect(native.post.mock.calls.map((call) => call[1])).not.toContain("NO_RESPONSE");
 });
 
-it("opens a new session in the recruiter's screen language before its first turn", async () => {
-  // Stage 12-17: a new main chat's first progress line came out in English on a Chinese screen;
-  // the language setting reached the session only from the first turn's own read.
-  await worker([human], async function* (_stop, next) {
+it("leaves the response language to the model and posts its text verbatim", async () => {
+  const input = { ...human, messageId: "typed", payload: { text: "这个人呢？" } };
+  const text = "Here’s the update on 杨.";
+  await worker([input], async function* (_stop, next) {
     const id = await next();
-    yield { ...success(id), result: "On it." };
+    yield { type: "assistant", uuid: "answer", message: { id: "r1", content: [{ type: "text", text }] } };
+    yield { ...success(id), result: text };
   });
-  expect(native.query.mock.calls[0]![0].options.settings).toEqual({ language: expect.stringMatching(/^Simplified Chinese, unless the recruiter explicitly asks/) });
+  expect(native.query.mock.lastCall![0].options.settings?.language).toBeUndefined();
+  expect(native.applyFlagSettings).not.toHaveBeenCalledWith(expect.objectContaining({ language: expect.anything() }));
+  expect(native.post.mock.calls.map((call) => call[1])).toEqual([text]);
 });
 
 it("uses the SDK preset and accepts an ordinary reply without a question or output tool", async () => {
@@ -627,11 +771,7 @@ it("reuses the streamed template identity when the final answer repeats it", asy
     yield { type: "assistant", uuid: "streamed", message: { id: "r1", content: [{ type: "text", text: reply.message }] } };
     yield { ...success(id), result: reply.message };
   });
-  // The projection upserts by entry ID, so a repeated publication keeps one message.
-  expect(native.post.mock.calls).toEqual([
-    [input.id, reply.message, "streamed"],
-    [input.id, reply.message, "streamed"],
-  ]);
+  expect(native.post.mock.calls).toEqual([[input.id, reply.message, "streamed"]]);
 });
 
 it("starts a new run for an input whose earlier run already ended", async () => {
@@ -1079,8 +1219,7 @@ it("keeps the next recruiter message ahead of new tools from an automatic SDK re
     async function* (_stop, next) {
       await next();
       const config = native.query.mock.calls.at(-1)![0].options;
-      // Claude Code's own response-language setting carries the screen language too.
-      expect(config.settings).toEqual({ language: expect.stringMatching(/^Simplified Chinese, unless the recruiter explicitly asks/) });
+      expect(config.settings?.language).toBeUndefined();
       const toolName = "mcp__recruiting__mail__reply_to_email";
       // The SDK invokes all matching PreToolUse hooks together.
       const hooks = config.hooks.PreToolUse

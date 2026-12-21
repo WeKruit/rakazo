@@ -43,7 +43,7 @@ export async function runThreadSubscription(options: {
   let cursor = head.cursor;
   let unfolded = false;
   let snapshotReady = options.currentSnapshot()?.threadId === head.threadId;
-  const pendingSnapshotEvents: ProductEvent[] = [];
+  const pendingSnapshotEvents: { event: ProductEvent; liveText: boolean }[] = [];
   if (!snapshotReady) {
     void (async () => {
       let snapshotRetryMs = 250;
@@ -54,8 +54,9 @@ export async function runThreadSubscription(options: {
         const committed = options.currentSnapshot();
         if (committed?.threadId === head.threadId) {
           snapshotReady = true;
-          for (const event of pendingSnapshotEvents.splice(0)) {
-            if (event.seq > committed.cursor) options.applyEvent(event);
+          for (const { event, liveText } of pendingSnapshotEvents.splice(0)) {
+            if (event.seq > committed.cursor || (liveText && event.seq === committed.cursor))
+              options.applyEvent(event);
           }
           return;
         }
@@ -85,13 +86,20 @@ export async function runThreadSubscription(options: {
           const event = next.value;
           retryMs = 250;
           // Heartbeats only prove the socket is alive; they carry no state and no cursor.
-          if (event.type === "heartbeat") continue;
+          if (event.type === "heartbeat" || event.threadId !== head.threadId) continue;
+          const previousCursor = cursor;
           cursor = Math.max(cursor, event.seq);
           options.beforeEvent?.(event);
           if (snapshotReady && options.currentSnapshot()?.threadId === event.threadId) {
             options.applyEvent(event);
           } else if (!snapshotReady) {
-            pendingSnapshotEvents.push(event);
+            // Push-only previews reuse the cursor. A progress event that advances it
+            // was stored durably and a snapshot at that cursor already includes it.
+            const liveText =
+              event.seq === previousCursor &&
+              event.type === "thread.progress" &&
+              event.payload.streaming === true;
+            pendingSnapshotEvents.push({ event, liveText });
           } else {
             // Dropped while history paging or a jump owns the snapshot; only a read recovers it.
             unfolded = true;

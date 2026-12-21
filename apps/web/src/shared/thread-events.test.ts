@@ -187,6 +187,24 @@ describe("thread event reduction", () => {
     expect(mergeThreadSnapshot(live, stale, true)).toBe(live);
   });
 
+  it("keeps transient text over an equal-cursor refresh until the next full frame or final", () => {
+    const run = threadRun("run-1");
+    const initial = { ...snapshot([]), run, activeRuns: [run] };
+    const preview = reduceThreadSnapshot(initial, event({
+      seq: initial.cursor, payload: { text: "Current", streaming: true },
+    }));
+    const refreshed = mergeThreadSnapshot(preview, initial);
+    const continued = reduceThreadSnapshot(refreshed, event({
+      seq: initial.cursor, payload: { delta: " draft", streaming: true },
+    }));
+    expect(continued?.messages[0]?.blocks).toEqual([{ kind: "progress", text: "Current draft" }]);
+    const resumed = reduceThreadSnapshot(continued, event({
+      seq: initial.cursor, payload: { text: "Full reply", streaming: true },
+    }));
+    expect(resumed?.messages[0]?.blocks).toEqual([{ kind: "progress", text: "Full reply" }]);
+    expect(mergeThreadSnapshot(resumed, snapshot([])).messages).toEqual([]);
+  });
+
   it("accumulates progress deltas and keeps only the active progress message", () => {
     const stale = message("progress:older", [{ kind: "progress", text: "old run" }]);
     const initial = snapshot([stale]);

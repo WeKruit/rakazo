@@ -236,6 +236,30 @@ describe("projectMessages", () => {
     expect(messages[1]?.blocks[0]).toEqual({ kind: "progress", text: "Lisbon" });
   });
 
+  it("clears a discarded draft even when its first sentence preceded a tool call", () => {
+    const first = reduceLiveMessageBlocks([], {
+      type: "progress", payload: { text: "Old draft.", streaming: true },
+    });
+    const withTool = reduceLiveMessageBlocks(first, { type: "tool", name: "search" });
+    const reset = reduceLiveMessageBlocks(withTool, {
+      type: "progress", payload: { text: "", streaming: true },
+    });
+    const next = reduceLiveMessageBlocks(reset, {
+      type: "progress", payload: { text: "New.", streaming: true },
+    });
+    expect(next).toEqual([expect.objectContaining({ kind: "steps" }), { kind: "progress", text: "New." }]);
+  });
+
+  it("retains a partial reply when replaying a steer in its run", () => {
+    const frame = { threadId: "thread", runId: "run", createdAt: "2026-01-01T00:00:00Z" };
+    const messages = projectMessages([
+      { ...frame, id: "a", seq: 1, type: "thread.progress", payload: { text: "First", streaming: true } },
+      { ...frame, id: "b", seq: 2, type: "thread.message.created", payload: { role: "user", queued: true } },
+      { ...frame, id: "c", seq: 3, type: "thread.progress", payload: { delta: " reply", streaming: true } },
+    ]);
+    expect(messages.at(-1)?.blocks).toEqual([{ kind: "progress", text: "First reply" }]);
+  });
+
   it("drops streaming tokens once the completed message is durable", () => {
     const messages = projectMessages([
       {

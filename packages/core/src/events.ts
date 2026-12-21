@@ -55,8 +55,8 @@ export function projectMessages(
     const createdAt =
       typeof event.createdAt === "string" ? event.createdAt : event.createdAt.toISOString();
     if (event.type === "thread.message.created") {
-      clearLive(event);
       const role = (payload.role as ThreadMessage["role"]) ?? "bot";
+      if (role !== "user") clearLive(event);
       const blocks = (payload.blocks as MessageBlock[]) ?? [];
       for (const block of blocks) {
         if (block.kind === "subagent") {
@@ -182,7 +182,7 @@ export function isRunTerminalEvent(event: { type: string }): boolean {
 export const RESPONSE_STREAMING_STORAGE_KEY = "rakazo.responseStreaming";
 export type ResponseStreamingPreference = "on" | "off";
 
-/** Missing and unknown values stay off; only an explicit "on" enables streaming. */
+/** Replies stream unless the user explicitly turned streaming off. */
 export function normalizeResponseStreamingPreference(
   raw: string | null | undefined,
 ): ResponseStreamingPreference {
@@ -279,6 +279,10 @@ export function reduceLiveMessageBlocks(
   blocks: readonly MessageBlock[],
   update: LiveMessageUpdate,
 ): MessageBlock[] {
+  // The producer clears an abandoned draft with an empty full frame. Some sentences
+  // may already be separate text blocks before tools, which remain part of this run.
+  if (update.type === "progress" && update.payload?.streaming === true && update.payload.text === "")
+    return blocks.filter((block) => block.kind === "steps");
   const tail = blocks.at(-1);
   // The question being written stays until its card replaces it; tool status does not cover it.
   const question =
