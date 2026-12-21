@@ -29,6 +29,7 @@ import { recruitingSendReceipts } from "@rakazo/domain/mail"
 import { reserveSessionSeqs, type QuestionResolution } from "@rakazo/domain/conversations";
 import { formatAgentSkillsListing, skillAtLocation, skillNameAtLocation, skillsForAgent } from "@rakazo/adapters/modules/agent-skills";
 import { pausedApprovalEffectId } from "@rakazo/adapters/modules/approval-effect";
+import { isSenderRead } from "@rakazo/adapters/modules/instantly-senders";
 import { parseConnectorToolArgs } from "@rakazo/adapters/modules/lazy-tool-catalog";
 import { RoleMaterialConflict, type openClaudePeer } from "./claude-peers.js";
 import type { ApprovedCallOutcome } from "./session-host.js";
@@ -246,7 +247,33 @@ export function createClaudeToolServer(
     Promise.resolve()
       .then(async () => senderNames(db, await config.toolContext()))
       .catch(() => undefined);
-  const agentText = async () => (await names())?.shown ?? ((text: string) => text);
+  const agentText = async (senderRead = false) => {
+    const account = await names();
+    return (text: string): string => {
+      if (!account) return text;
+      const shown = account.shown(text);
+      if (shown === text) return text;
+      let value;
+      try { value = JSON.parse(text); } catch { return shown; }
+      // A name in an email field looks like a broken mailbox. Keep the provider's usability facts.
+      const route = senderRead && value?.structuredContent?.result;
+      if (Array.isArray(route?.senders)) {
+        for (const sender of route.senders) {
+          const name = typeof sender?.email === "string" && account.nameOf(sender.email);
+          if (!name) continue;
+          sender.displayName = name;
+          delete sender.email;
+        }
+        const name = typeof route.defaultMailbox === "string" && account.nameOf(route.defaultMailbox);
+        if (name) {
+          route.defaultSenderName = name;
+          delete route.defaultMailbox;
+        }
+      }
+      // Escape quotes in a display name as part of the JSON value.
+      return JSON.stringify(value, (_, part) => typeof part === "string" ? account.shown(part) : part);
+    };
+  };
   server.instance.server.registerCapabilities({ tools: {} });
   const toolMap = new Map(
     config.toolSet.tools
@@ -633,7 +660,7 @@ export function createClaudeToolServer(
           if (effectId) await run.pauseApproval(effectId);
           return decision("defer");
         }
-        item.result = converted(result, await agentText());
+        item.result = converted(result, await agentText(isSenderRead(config.storedToolName(name), args)));
       }
     }
     permitted.set(id, item);
@@ -699,7 +726,8 @@ export function createClaudeToolServer(
         offset: 0,
         limit: 100,
       });
-      return { content: [{ type: "text", text: JSON.stringify({
+      const shown = await agentText();
+      return { content: [{ type: "text", text: shown(JSON.stringify({
         ...records,
         mailService,
         coverage: {
@@ -711,7 +739,7 @@ export function createClaudeToolServer(
           includesCalendarInvitations: false,
           ...(accountScope ? {} : { threadId: scope.threadId, accountAuditAddress: "kruit" }),
         },
-      }) }] };
+      })) }] };
     }
     if (item.name === "open_recruiting_chat") {
       const { address: to, recruiterMessageId, priorMaterialMessageIds }: z.infer<typeof chatRequest> = openChat.parse(item.args);
@@ -820,7 +848,11 @@ export function createClaudeToolServer(
       ];
       const output = { content, details: { approval: "approved" } };
       await item.run.ended(item.name, id, output, approved.isError);
-      return { content, isError: approved.isError };
+      const shown = await agentText();
+      return {
+        content: content.map((block, index) => index && block.type === "text" ? { ...block, text: shown(block.text) } : block),
+        isError: approved.isError,
+      };
     }
     if (item.result) {
       if (item.run.answer?.toolCallId === id) {
@@ -837,7 +869,8 @@ export function createClaudeToolServer(
       }
       return item.result;
     }
-    return converted(await invoke(item.name, id, item.args, item.run), await agentText());
+    return converted(await invoke(item.name, id, item.args, item.run),
+      await agentText(isSenderRead(config.storedToolName(item.name), item.args)));
   });
   return {
     server,

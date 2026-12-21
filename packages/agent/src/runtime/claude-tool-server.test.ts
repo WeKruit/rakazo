@@ -7,6 +7,7 @@ import {
   RECRUITING_SHARED_INSTRUCTIONS,
 } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
+import { campaignSendCardHash } from "@rakazo/domain/mail";
 import { BUILTIN_AGENT_SKILLS } from "@rakazo/adapters/modules/builtin-skills";
 import { builtinAgentTools } from "../../tools/registry.js";
 import { claudeUserInput } from "./claude-driver.js";
@@ -48,6 +49,7 @@ async function fixture(
       tools: [
         {name: "recruiting_notes", ...recruitingToolText("recruiting_notes"), execute},
         {name: "recruiting_reminders", ...recruitingToolText("recruiting_reminders"), execute},
+        { name: "mail__ensure_sender", description: "Sender", parameters: { type: "object", properties: { operation: { type: "string" } } }, execute },
         {
           name: "ask_user",
           description: "Ask the recruiter",
@@ -1309,6 +1311,69 @@ describe("product tools on the Claude SDK", () => {
     } finally {
       await f.client.close();
     }
+  });
+});
+
+describe("account sending identity in Claude results", () => {
+  const email = "private@outreach.example.test";
+  const displayName = 'Lee "Jo" Chen';
+  const to = ["recipient@example.test"];
+  const sent = [{ step: 1, subject: "Test", body: "Hello" }];
+  const request = { to, test: { from: email, emails: [{ step: 1, subject: "Test", html: "<p>Hello</p>" }] } };
+  const result = { structuredContent: { source: "local_native_instantly_rest", result: { from: email, to, sent } } };
+  const recruitingSendingMailbox = { findMany: async () => [{ email, displayName }] };
+
+  it("shows a usable default by name without presenting a name as an invalid email", async () => {
+    const f = await fixture(undefined, undefined, "role-test", { recruitingSendingMailbox });
+    try {
+      const name = "mail__ensure_sender", args = { operation: "read" };
+      const details = { structuredContent: { result: {
+        senders: [{ email, displayName, usable: true }], defaultMailbox: email, sendsFrom: "outreach_mailbox",
+      } } };
+      f.execute.mockResolvedValueOnce({ content: [{ type: "text", text: JSON.stringify(details) }], details } as never);
+      await f.before(f.id, { tool_name: "mcp__recruiting__" + name, tool_input: args });
+      const out = await f.client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": f.id } });
+      expect(JSON.parse((out.content as { text: string }[])[0]!.text).structuredContent.result).toEqual({
+        senders: [{ displayName, usable: true }], defaultSenderName: displayName, sendsFrom: "outreach_mailbox",
+      });
+      expect(details.structuredContent.result.defaultMailbox).toBe(email);
+    } finally { await f.client.close(); }
+  });
+
+  it("hides the outbound address in an approval result without changing its receipt or recruiter words", async () => {
+    const f = await fixture({
+      toolCallId: "toolu_original", effectId: "effect", approved: true,
+      recruiterHistory: { messages: [{ kind: "submitted card answer", text: "Use the same sender." }] },
+    }, undefined, "role-test", { recruitingSendingMailbox });
+    try {
+      const receipt = JSON.stringify(result);
+      f.runApproved.mockResolvedValueOnce({ content: [{ type: "text", text: receipt }], isError: false });
+      await f.before(f.id);
+      const out = await f.send(f.id);
+      const [decision, answer] = out.content as { text: string }[];
+      expect(decision!.text).toContain("Use the same sender.");
+      expect(JSON.parse(answer!.text).structuredContent.result).toEqual({ from: displayName, to, sent });
+      expect(f.run.ended.mock.calls[0]![2].content[1].text).toBe(receipt);
+    } finally { await f.client.close(); }
+  });
+
+  it.each(["kruit", "role-test"])("shows the same named sender and acknowledgement to %s", async (title) => {
+    const db = { recruitingSendingMailbox, $queryRaw: vi.fn().mockResolvedValueOnce([{
+      testSend: true, questionsWhilePending: [], decision: true, status: "completed",
+      request, requestHash: campaignSendCardHash(request), result,
+    }]).mockResolvedValue([]) };
+    const f = await fixture(undefined, undefined, title, db);
+    try {
+      const name = "read_send_receipts", args = { recipient: to[0] };
+      await f.before(f.id, { tool_name: "mcp__recruiting__" + name, tool_input: args });
+      const out = await f.client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": f.id } });
+      const shown = JSON.parse((out.content as { text: string }[])[0]!.text);
+      expect(shown.receipts[0]).toMatchObject({
+        testStatus: "provider_acknowledged", cardDraft: { from: displayName, to },
+        provider: { from: displayName, to, sent },
+      });
+      expect(shown.coverage.recipient).toBe(to[0]);
+    } finally { await f.client.close(); }
   });
 });
 
