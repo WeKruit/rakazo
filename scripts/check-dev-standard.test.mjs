@@ -295,6 +295,21 @@ describe("development standard", () => {
     expect(rules({ files: [contract], body: docs })).toEqual(["runtime-contract"]);
     const approved = `${docs}\nRuntime-Contract-Approved: https://example.invalid/approval`;
     expect(rules({ files: [contract], body: approved })).toEqual([]);
+    // Deleting or moving the operations away is a contract change too.
+    const removed = {
+      path: "packages/agent/src/runtime/contract.ts",
+      status: "D",
+      baseLines: 200,
+      added: 0,
+      deleted: 200,
+    };
+    expect(rules({ files: [removed], body: docs })).toEqual(["runtime-contract"]);
+    const moved = {
+      ...modified("packages/agent/src/runtime/ops.ts", 200, 0, 0),
+      oldPath: "packages/agent/src/runtime/contract.ts",
+    };
+    expect(rules({ files: [moved], body: docs })).toEqual(["runtime-contract"]);
+    expect(rules({ files: [removed, moved], body: approved })).toEqual([]);
   });
 
   it("lets a PR skip one named rule with a reason, and only that rule", () => {

@@ -24,7 +24,7 @@ Provider clients are still constructed in the API and the worker. They are not i
 | Confirm | the original card, tool call, effect, and revision are checked | `adoptCardConfirmation` |
 | Peer reply | the sender and the original call are kept; a peer result is not a recruiter confirmation | `packages/agent/src/runtime/claude-peers.ts` |
 
-`packages/agent/src/runtime/contract.ts` declares `open / send / decide / interrupt / events`. The recruiting session is still driven by `driveClaudeRecruitingSession` from `session-driver.ts`. Those contract methods are the boundary; the driver is the caller. Moving files does not change input priority.
+`packages/agent/src/runtime/contract.ts` declares `AgentSessionRuntime`: `drive` and `approvalContext`. `session-driver.ts` calls only those two; `session-runner.ts` binds the Claude implementation, `driveClaudeRecruitingSession`. The unused `open / send / decide / interrupt / events` declarations were removed with the maintainer's approval (2026-12-21). Ordinary and scripted sessions stay on the Pi session host. Moving files does not change input priority.
 
 The context list is `packages/agent/src/runtime/run-context.json`. A compaction restores facts through the session-start hook. A one-round correction stays on that request.
 

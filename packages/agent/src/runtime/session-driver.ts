@@ -1,4 +1,4 @@
-import type { RuntimeSessionKey } from "./contract.js";
+import type { AgentSessionRuntime } from "./contract.js";
 import { verifyDeferredApproval, type ApprovalDispatchBinding } from "@rakazo/adapters/modules/approval-verification";
 import { randomUUID } from "node:crypto";
 import type { JsonValue } from "@rakazo/contracts";
@@ -217,8 +217,6 @@ export async function runApprovedCall(
   }
 }
 
-type OwnedSessionKey = RuntimeSessionKey & { userId: string };
-
 /**
  * `session.drive`: owns one conversation session while it has work. Binds the session host to
  * the database lease and outbox, the realtime notify, Postgres storage, the run projection and
@@ -227,13 +225,7 @@ type OwnedSessionKey = RuntimeSessionKey & { userId: string };
 export function createSessionDriver(
   deps: SessionDriverDeps,
   prepareRole: (scope: { spaceId: string; userId: string }, bot: RecruitingGrantBot) => Promise<void>,
-  recruiting: {
-    drive(deps: SessionDriverDeps, key: OwnedSessionKey, signal: AbortSignal): Promise<SessionHostOutcome>;
-    approvalContext(deps: SessionDriverDeps, key: OwnedSessionKey): Promise<{
-      config: Pick<SessionConfig, "toolSet" | "checkTool">;
-      scope: ToolScope;
-    }>;
-  },
+  recruiting: AgentSessionRuntime<SessionDriverDeps>,
 ) {
   return async (
     sessionId: string,

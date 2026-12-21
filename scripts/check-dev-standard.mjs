@@ -173,7 +173,7 @@ export function exceptions(body) {
 
 /**
  * @param {object} pr
- * @param {{path: string, status: string, added: number, deleted: number, baseLines: number, addedLines?: string[], text?: string}[]} pr.files
+ * @param {{path: string, oldPath?: string, status: string, added: number, deleted: number, baseLines: number, addedLines?: string[], text?: string}[]} pr.files
  * @param {string | undefined} pr.body PR description; undefined when checking a local branch.
  * @param {(path: string) => boolean} pr.isReferenced whether another tracked file names this file.
  * @returns {{rule: string, message: string}[]}
@@ -379,12 +379,12 @@ export function evaluate({ files, body, isReferenced }) {
     );
   }
 
-  const contract = files.find((file) => file.path === RUNTIME_CONTRACT && file.status === "M");
+  const contract = files.find((file) => file.path === RUNTIME_CONTRACT || file.oldPath === RUNTIME_CONTRACT);
   if (contract && body !== undefined && !CONTRACT_APPROVAL.test(body)) {
     fail(
       "runtime-contract",
-      `This changes the fixed list of agent runtime operations (${RUNTIME_CONTRACT}). A new ` +
-        "operation needs the maintainer's approval first: add a " +
+      `This changes the fixed list of agent runtime operations (${RUNTIME_CONTRACT}). Adding, ` +
+        "changing or removing an operation needs the maintainer's approval first: add a " +
         '"Runtime-Contract-Approved: <link to their message>" line.',
     );
   }
@@ -462,6 +462,7 @@ function changedFiles(base, head) {
             .map((row) => row.slice(1));
     files.push({
       path,
+      oldPath: meta.oldPath,
       status,
       renamed: meta.renamed,
       added: Number(added),

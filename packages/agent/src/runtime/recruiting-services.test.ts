@@ -18,6 +18,7 @@ import { describe, expect, it, vi } from "vitest";
 import { connectorDefinitions } from "../tools/connector/catalog.js";
 import * as claude from "./claude-driver.js";
 import { claudeRecruitingSpecialists } from "./claude-tool-server.js";
+import type { AgentSessionRuntime } from "./contract.js";
 import { createSessionDriver } from "./session-driver.js";
 import { type NativeRecruitingConfig, withForcedSkill } from "./session-load.js";
 import { assembleRunTools } from "./session-tools.js";
@@ -196,7 +197,7 @@ it("waits for a returning role's grants before the first tool snapshot", async (
     } as never, async () => {
       await new Promise<void>((resolve) => setImmediate(resolve));
       grants.push("people-search", "fullenrich", "instantly");
-    }, { drive: query, approvalContext: vi.fn() });
+    }, { drive: query, approvalContext: vi.fn() } satisfies AgentSessionRuntime<never>);
     expect(await drive("session", signal)).toBe("released");
     expect(query).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ prisma: db }), { ...row, sessionId: "session" }, signal);
     expect(run).not.toHaveBeenCalled();
