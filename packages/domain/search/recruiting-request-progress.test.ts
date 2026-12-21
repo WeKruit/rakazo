@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  RecruitingSearchProviderRefusal,
   currentCandidateQualification,
   exaQualification,
   unconfirmedRequirements,
@@ -179,4 +180,41 @@ describe("Exa qualification for the current hard requirements", () => {
     expect(strictState(unconfirmed)).toBe("pending");
     expect(strictState(evidence)).toBe("verified");
   });
+});
+
+it("reports request credit even when some counted people await presentation", () => {
+  const refusal = new RecruitingSearchProviderRefusal("Limit reached", {
+    requestId: "request",
+    target: 10,
+    counted: 6,
+    verifiedAwaitingPresentation: 2,
+    remaining: 2,
+    stopped: false,
+  });
+  expect(refusal.message).toContain("8 / 10 counted toward the target. 2 still needed.");
+  expect(refusal.message).not.toContain("verified");
+});
+
+it("distinguishes a grade with three open requirements from three sourced confirmations", () => {
+  const criteria = ["A", "B", "C"].map((id) => ({
+    ...must[0]!,
+    id,
+    statement: `Holds certification ${id}`,
+  }));
+  const qualify = (status: string, grade: string | null) =>
+    currentCandidateQualification(
+      null,
+      { spaceId: "space", userId: "user" },
+      undefined,
+      { ...evidence, hardCriteria: criteria.map((item) => ({ ...finding, ...item, status })) },
+      criteria,
+      grade,
+    );
+  const graded = qualify("insufficient", "Partial");
+  expect(graded).toMatchObject({ state: "verified", unconfirmed: 3 });
+  expect(graded.requirements?.map((item) => item.status)).toEqual(["open", "open", "open"]);
+  const confirmed = qualify("confirmed", null);
+  expect(confirmed.state).toBe("verified");
+  expect(confirmed).not.toHaveProperty("unconfirmed");
+  expect(confirmed.requirements?.map((item) => item.status)).toEqual(["met", "met", "met"]);
 });

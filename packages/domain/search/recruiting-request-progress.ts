@@ -170,7 +170,7 @@ function evaluateExaRequirements(
     : { state: "pending", reason: "The saved findings do not cover the current requirements." };
 }
 
-/** The person can qualify on this role only while their Results mark allows it. */
+/** Here "verified" means eligible to count. A grade can leave current requirements open. */
 function countQualification(
   consideration: unknown,
   actor: Owner,
@@ -765,7 +765,7 @@ export class RecruitingSearchProviderRefusal extends Error {
   constructor(reason: string, progress?: RecruitingRequestProgress) {
     const counts =
       progress?.remaining != null
-        ? ` ${verifiedRequestCount(progress)} / ${progress.target} verified in Results; ${progress.remaining} still needed.`
+        ? ` ${verifiedRequestCount(progress)} / ${progress.target} counted toward the target. ${progress.remaining} still needed.`
         : "";
     super(
       // Facts only (K8). The limit is the search service's on the platform's own account, so the
@@ -798,7 +798,7 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
     );
   if (stopped)
     throw new RecruitingDiscoveryDeferred(
-      `This search was stopped by the recruiter (${counted} / ${target} verified in Results).`,
+      `This search was stopped by the recruiter (${counted} / ${target} counted toward the target).`,
     );
   // A search the agent starts goes ahead whatever the count says (no-blocks audit 12-20: a met
   // target, saved people not yet shown or pending language checks used to refuse it); what
@@ -813,7 +813,7 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
     (await accountSpend(db, scope.userId))?.reached
   )
     throw new RecruitingDiscoveryDeferred(
-      `The account spending limit has been reached (${counted} / ${target} verified in Results).`,
+      `The account spending limit has been reached (${counted} / ${target} counted toward the target).`,
     );
   if (facts.progress.limit === "request_budget")
     throw new RecruitingDiscoveryDeferred(

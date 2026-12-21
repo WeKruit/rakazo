@@ -93,9 +93,9 @@ export const RecruitingRequestProgressSchema = z.object({
   target: z.number().int().positive().nullable(),
   /** Current saved shortlist for the role, independent of this request. */
   shortlistedCount: z.number().int().nonnegative().optional(),
-  /** Verified people already included in a chat round for this request. */
+  /** People credited toward this request and already included in a chat round. */
   counted: z.number().int().nonnegative(),
-  /** Remaining sourcing need after all verified people in Results, including the unshared ones. */
+  /** Remaining need after all credited people in Results, including those not shared in chat. */
   remaining: z.number().int().nonnegative().nullable(),
   /** The native creation receipt on the current request, while it is still being collected. */
   activeSearchRunId: z.string().nullable().optional(),

@@ -18,7 +18,7 @@ export const ListRecruitingCandidatesInput = z.strictObject({
   search: RecruitingId.optional(),
   rankingGroup: RecruitingCandidateRankingGroupSchema.optional(),
   sort: z.enum(["name", "recent", "rank", "tier", "score", "ranking"]).optional(),
-  /** The person's one server-computed state for the role's current requirements. */
+  /** "verified" means eligible to count, even with open requirements. See counted for request credit. */
   state: z.enum(["verified", "pending", "ineligible"]).optional(),
   /** A sourced candidate, or a contact the recruiter added (such as the stage test contacts). */
   kind: z.enum(["candidate", "contact"]).optional(),
@@ -45,16 +45,15 @@ export const RolePeopleCountsSchema = z.strictObject({
   /** Of the contacts, the names of the shared stage's test contacts the product adds to every role (P17). */
   stageTestContacts: z.array(z.string()).min(1).optional(),
   /**
-   * People who count toward a find-N request under the one count rule (P5): a confirmed current
-   * must-have, or Strong/Promising with none contradicted. Not "verified": countedUnconfirmed of
-   * them may lack confirmation (round BI 12-11: a field named verified was reported as 已核实).
+   * Candidates eligible to count on the role, including those outside this request. Either
+   * the evidence confirms all current must-haves or any saved grade suffices once every
+   * requirement marked confirmationRequired is met. Other requirements may remain open.
+   * A sourced contradiction or a recruiter rejection excludes the candidate in either case.
    */
   qualifying: z.number().int().nonnegative(),
   /**
-   * Saved candidates who do not count: a lower grade, or a hard requirement the recruiter wants
-   * confirmed is unconfirmed. Not "pending": only a running check changes them on its own, and
-   * agents reported a field named pending as people "still being verified" when none were (rounds
-   * BA, BM, BQ 12-11/12).
+   * Candidates awaiting sufficient evidence who have no grade or still lack a confirmation
+   * the recruiter explicitly required. A check may or may not be running.
    */
   notCounting: z.number().int().nonnegative(),
   ineligible: z.number().int().nonnegative(),

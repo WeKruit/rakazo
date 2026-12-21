@@ -22,7 +22,7 @@ export function SearchRequestProgress({
           data-count="request"
           data-count-value={found}
           data-count-scope="role"
-          title={t`Counted toward the target: meets the must-haves, or graded Strong or Promising with no must-have contradicted. The list below also shows everyone else the search found.`}
+          title={t`People with all must-haves confirmed can count without a grade. People with any search grade can count with unconfirmed must-haves unless you explicitly require confirmation. We exclude anyone you ruled out or whose sources contradict a must-have.`}
         >
           <Trans>
             {found} counted · target {target}
