@@ -1704,6 +1704,14 @@ export type RecruitingCandidateSubsetResult = z.infer<typeof RecruitingCandidate
 export const RECRUITING_PERSON_TABS = ["profile", "emails", "interview", "notes", "resume"] as const;
 /** A role's own pages, by the names the recruiter sees in the role's navigation. */
 export const RECRUITING_ROLE_PAGES = ["chat", "candidates", "brief", "sent", "interview"] as const;
+
+export const RECHECK_SEARCH_BATCH = 20;
+export const RECHECK_SEARCH_GUIDANCE = `Search requires saved LinkedIn candidateKeys (linkedin:/in/...). Re-read this role's keys with list (brief:true). Split searches into batches of 1–${RECHECK_SEARCH_BATCH}.`;
+export const RecheckSearchKeysSchema = z
+  .array(z.string().regex(/^linkedin:\/in\/\s*[^/\s][^/]*$/))
+  .min(1)
+  .max(RECHECK_SEARCH_BATCH);
+
 export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("latest_report"), roleId: RecruitingId.optional() }),
   // What waits on the recruiter across roles: the Today list Home shows (read only).
@@ -1775,10 +1783,15 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     evidence: Text.optional().describe(
       "Source or evidence the recruiter supplied for these people.",
     ),
-    candidateKeys: z.array(RecruitingId).min(1).max(1000),
+    candidateKeys: z.array(RecruitingId).min(1).max(1000).describe(
+      `New evidence or missing saved profiles require search unless preferencesOnly is true. ${RECHECK_SEARCH_GUIDANCE}`,
+    ),
     preferencesOnly: z.literal(true).optional(),
     roleId: RecruitingId.optional(),
-  }),
+  }).refine(
+    (input) => !input.evidence || input.preferencesOnly || RecheckSearchKeysSchema.safeParse(input.candidateKeys).success,
+    { path: ["candidateKeys"], message: RECHECK_SEARCH_GUIDANCE },
+  ),
   z.strictObject({
     operation: z.literal("mail_history"),
     email: z.email(),

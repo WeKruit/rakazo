@@ -252,6 +252,8 @@ async function renderFeedbackShell(
     };
     workspaceReady?: Promise<void>;
     workspaceFailure?: boolean;
+    emptyThread?: boolean;
+    workspaceRevision?: number;
     runTrigger?: "user" | "routine";
     /** Lists the account's main Kruit chat too, where the New role form posts. */
     kruitChat?: boolean;
@@ -361,6 +363,7 @@ async function renderFeedbackShell(
       updatedAt: "2026-08-25T12:00:00.000Z",
     },
   };
+  if (options.emptyThread) Object.assign(thread, { messages: [], run: null });
   if (runStatuses) {
     pending.runId = "run-0";
     Object.assign(thread, {
@@ -515,7 +518,7 @@ async function renderFeedbackShell(
     role: { id: "internal-role", title: "Systems engineer" },
     revision: {
       id: "internal-revision",
-      revision: 2,
+      revision: options.workspaceRevision ?? 2,
       criteria: [],
       preferences: [],
       sourceRefs: [],
@@ -3024,6 +3027,33 @@ it("keeps the same role chat widget, draft and native card across direct role pa
   expect(chat.hidden).toBe(false);
   expect(shellApi.followUp).not.toHaveBeenCalled();
   expect(shellApi.answer).not.toHaveBeenCalled();
+});
+
+it.each([
+  { name: "a new role", view: "conversation", revision: 1, welcome: true },
+  { name: "a saved role", view: "conversation", revision: 2, welcome: false },
+  { name: "a CRM role", view: "contacts", revision: 1, crmTarget: boundCrmTarget, welcome: false },
+  { name: "an unavailable role", view: "contacts", revision: 1, failed: true, welcome: false },
+  { name: "an unavailable chat brief", view: "conversation", revision: 1, failed: true, welcome: false },
+])("offers job setup only for a blank role when opening $name without messages", async ({
+  view, revision, crmTarget, failed, welcome,
+}) => {
+  await renderFeedbackShell("group", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+    initialPath: `/app/g/group-1?view=${view}`,
+    emptyThread: true,
+    workspaceRevision: revision,
+    workspaceFailure: failed,
+    crmTarget,
+  });
+  await act(async () => vi.dynamicImportSettled());
+  expect(container!.querySelector('textarea[name="chat-message"]')).not.toBeNull();
+  expect(Boolean(container!.querySelector('[data-testid="kruit-welcome"]'))).toBe(welcome);
+  if (failed) {
+    const alerts = [...container!.querySelectorAll('[role="alert"] button')];
+    expect(alerts.some((button) => button.textContent === "Retry")).toBe(true);
+  }
 });
 
 // Users 12-19/12-20: New role opens a new conversation of its own, not Kruit's chat.
@@ -5805,12 +5835,17 @@ it("shows ordinary users the turn's work in plain words and folds it once the re
     }),
     event(61, "run.started", { trigger: "user" }),
     event(62, "agent.tool.called", { name: "recruiting_role", executionId: "e1" }),
-    event(63, "agent.tool.completed", { name: "recruiting_role", executionId: "e1" }),
+    event(63, "agent.tool.completed", { name: "recruiting_role", executionId: "e1", durationMs: 20 }),
     event(64, "agent.tool.called", { name: "mcp__autumn__research", executionId: "e2" }),
   ]);
+  await act(async () => vi.dynamicImportSettled());
   expect(status()?.textContent).toContain("Searching candidates…");
-  // One plain working line while it runs: no step list or clock (decision 2026-12-11).
   expect(container!.querySelector('[data-testid="live-work"]')?.textContent).not.toMatch(/\d:\d\d/);
+  const live = container!.querySelector<HTMLDetailsElement>('[data-testid="live-work"] details');
+  expect(live?.open).toBe(false);
+  act(() => live?.querySelector("summary")?.click());
+  expect(live?.open).toBe(true);
+  expect(live?.textContent).toContain("Reviewing the role");
   expect(container!.textContent).not.toMatch(/autumn|Recruiting role|mcp/i);
   await apply([
     event(65, "agent.tool.completed", { name: "mcp__autumn__research", executionId: "e2" }),

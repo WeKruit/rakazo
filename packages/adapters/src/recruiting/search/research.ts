@@ -7,6 +7,8 @@ import type {
 } from "@rakazo/contracts";
 import {
   MIN_SEARCH_RUN_USD,
+  RECHECK_SEARCH_GUIDANCE,
+  RecheckSearchKeysSchema,
   RecruitingResearchReadArtifactSchema,
   RecruitingRoundAcceptanceSchema,
   RecruitingSearchReadIssueSchema,
@@ -574,14 +576,8 @@ export async function prepareAgentRun(
   }
   const scope = { roleId, spaceId: actor.spaceId, userId: actor.userId };
   const targeted = recheckCandidateKeys !== undefined;
-  if (
-    targeted &&
-    (!Array.isArray(recheckCandidateKeys) ||
-      !recheckCandidateKeys.length ||
-      recheckCandidateKeys.length > 20 ||
-      !recheckCandidateKeys.every((k) => typeof k === "string" && k.startsWith("linkedin:/in/")))
-  )
-    throw new IsolationError("Recheck requires up to twenty saved LinkedIn identities.");
+  if (targeted && !RecheckSearchKeysSchema.safeParse(recheckCandidateKeys).success)
+    throw new IsolationError(RECHECK_SEARCH_GUIDANCE);
   if (requestedPeople !== undefined && (typeof requestedPeople !== "number" || !Number.isSafeInteger(requestedPeople) || requestedPeople < 1 || targeted))
     throw new IsolationError("For a new discovery batch, supply a positive whole number of people.");
   const keys = targeted ? [...new Set(recheckCandidateKeys as string[])] : [];
@@ -594,6 +590,8 @@ export async function prepareAgentRun(
     },
     select: { candidateKey: true },
   });
+  if (targeted && saved.length !== keys.length)
+    throw new IsolationError(`A named person is not saved in this role. ${RECHECK_SEARCH_GUIDANCE}`);
   const history = targeted ? undefined : await roleExclusionSource(prisma, actor, roleId);
   const exclusionKeys = new Set([...saved.map(row => row.candidateKey), ...(history?.keys ?? [])]);
   const exclusion = [...exclusionKeys].flatMap((candidateKey) =>
@@ -626,8 +624,6 @@ export async function prepareAgentRun(
   if (targeted)
     prepared.query +=
       "\nVerify only the people in input.data. Preserve their identities. Return no new people.";
-  if (targeted && saved.length !== keys.length)
-    throw new IsolationError("A named person is not saved in this role.");
   if (receipt) {
     const binding = {
       roleId,

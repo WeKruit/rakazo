@@ -792,18 +792,6 @@ body,
     padding-block: 8px;
   }
 }
-[data-product-view="recruiting"] .hire-results-filters {
-  align-items: center;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 14px;
-}
-[data-product-view="recruiting"] .hire-results-filters > input {
-  flex: 1 1 220px;
-  min-width: 0;
-  height: 38px;
-  border-radius: 10px;
-  font-size: 13px;
-}
 [data-product-view="recruiting"] .hire-new {
   display: flex;
   min-height: 100%;
@@ -904,6 +892,9 @@ body,
 }
 [data-product-view="recruiting"] .hire-section-header {
   padding: 20px 0 27px;
+}
+[data-product-view="recruiting"] .hire-recruiting-workspace > .hire-section-header {
+  padding-bottom: 0;
 }
 [data-product-view="recruiting"] .hire-section-header h1 {
   margin: 0 0 7px;

@@ -75,7 +75,7 @@ import {
   GMAIL_SENT_RECEIPT,
 } from "./gmail-reply-approval.js";
 import { accountGmailOriginal, accountGmailOriginalTools, gmailReadScope, gmailRoleScope, readableGmailIds, requireGmailMailId } from "./gmail-role-mail.js";
-import { GmailSendInput, isOwnGmailSend, sendGmail } from "./gmail-send.js";
+import { GmailSendInput, sendGmail } from "./gmail-send.js";
 import { gmailRouteNote, withGmailOutreachRoute } from "./own-mailbox-sends.js";
 import { googleCalendarToolResult, readCalendarResult } from "./google-calendar-approval.js";
 import { recruiterTimeZone } from "./recruiter-language.js";
@@ -125,6 +125,7 @@ import { withinMonthlyLookups } from "./recruiting/candidates/contact-allowance.
 import type { EmailOwnerJudge } from "./recruiting/candidates/email-owner.js";
 import {
   callPeopleSearchRun,
+  hasPeopleSearchRunKey,
   PeopleSearchConnectError,
   PeopleSearchReadDeferred,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
@@ -142,7 +143,7 @@ import {
   platformToolFailure,
   providerAnswer,
   remotePlatformToolDescription,
-  withoutProviderText,
+  platformInputSchema,
 } from "./platform-tool-text.js";
 import { poolMailboxesSince, receivingMailboxes } from "./receiving-mailboxes.js";
 import type { ExaRunBinding } from "./recruiting/search/exa-evidence.js";
@@ -504,16 +505,15 @@ function localContactTools(
     allowedTools: unknown;
     server: McpServer;
   },
-  listed: readonly { name: string }[],
 ): ConnectorTool[] {
   if (
     assignment.server.transport !== "streamable_http" ||
     assignment.server.endpoint !== FULLENRICH_MCP ||
+    (!assignment.server.secretId && !platformMcpCredential(assignment.server)?.key) ||
     !(
       assignment.allowAllTools ||
       (Array.isArray(assignment.allowedTools) && assignment.allowedTools.includes("enrich_bulk"))
-    ) ||
-    listed.some((tool) => tool.name === "find_emails")
+    )
   )
     return [];
   const tool: ConnectorTool = {
@@ -683,8 +683,7 @@ const endpointBase = (endpoint: string | null | undefined) => {
 };
 /** The people-search tools. */
 const PEOPLE_SEARCH_TOOLS = ["web_search_exa", "web_search_advanced_exa", "agent_run"];
-/** Role lookups stay in the role. Account-wide discovery includes reads and the
- * recruiter's own Gmail review operation for addressed drafts prepared in that chat. */
+/** Kruit can report results. Only the target role should prepare or execute external work. */
 const ROLE_LOOKUPS = new Set([...PEOPLE_SEARCH_TOOLS, "find_emails"]);
 const accountWideRead = (tool: ConnectorTool) =>
   !ROLE_LOOKUPS.has(coreName(tool)) &&
@@ -995,10 +994,7 @@ export class McpConnector implements ConnectorProvider {
             if (!context.accountWideConversation && tool.route?.toolName === planOnly) planOnlyTools.add(tool);
           }
           if (!context.accountWideConversation) return tools;
-          return tools.filter(
-            (tool) => accountWideRead(tool) || isOwnGmailSend(tool, assignment.server.endpoint) ||
-              (assignment.server.endpoint === GOOGLE_CALENDAR_ENDPOINT && tool.route?.toolName === "create_event"),
-          );
+          return tools.filter(accountWideRead);
         };
         // A grant of no tools needs no listing call.
         if (
@@ -1007,6 +1003,10 @@ export class McpConnector implements ConnectorProvider {
           !assignment.allowedTools.length
         )
           return withCore([]);
+        // Contact lookup has a local schema and uses REST. A remote tools/list cannot
+        // add a callable tool here and must not hide the local one on a discovery failure.
+        if (assignment.server.endpoint === FULLENRICH_MCP)
+          return withCore(localContactTools(assignment));
         // Gmail sends over REST with the account grant. The remote MCP catalog only
         // describes remote tools, so its availability cannot certify or hide this route.
         const gmail = localGmailTools(
@@ -1053,7 +1053,6 @@ export class McpConnector implements ConnectorProvider {
           );
           const local = [
             ...localInstantlyTools(assignment, listed.tools),
-            ...localContactTools(assignment, listed.tools),
             ...gmail,
           ];
           // One route per capability: a send or read the local integration serves (the reply with
@@ -1072,6 +1071,10 @@ export class McpConnector implements ConnectorProvider {
                   (assignment.allowedTools as unknown[]).includes(tool.name)) &&
                 (!sharedInstantlyAccount(assignment.server) ||
                   SHARED_INSTANTLY_REMOTE.includes(tool.name)) &&
+                // Cached remote schemas cannot establish current REST availability.
+                !(tool.name === "agent_run" &&
+                  assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT &&
+                  !hasPeopleSearchRunKey()) &&
                 // An agent that runs rounds gets one people search: beside the advanced one the
                 // plain one was picked for first rounds, and its thin profiles graded unknown.
                 !(
@@ -1087,8 +1090,7 @@ export class McpConnector implements ConnectorProvider {
                 tool.name,
                 tool.inputSchema as Record<string, unknown>,
               );
-              // A platform service's own words never reach the model (plan step 14e): our
-              // description, and the schema's structure without its text.
+              // The operation description explains product effects. Keep the assigned service's field semantics.
               const ours = remotePlatformToolDescription(
                 platformToolGroup(assignment.server.endpoint),
                 tool.name,
@@ -1118,7 +1120,7 @@ export class McpConnector implements ConnectorProvider {
                         ],
                       }
                     : ours
-                      ? withoutProviderText(schema)
+                      ? platformInputSchema(schema)
                       : schema,
                 route: {
                   connectorId: "mcp",
@@ -1131,11 +1133,7 @@ export class McpConnector implements ConnectorProvider {
             });
           if (assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT)
             for (const tool of remoteTools) directTools.add(tool);
-          // Contact lookups have one route, find_emails, which never pays twice for one person.
-          return withCore([
-            ...(assignment.server.endpoint === FULLENRICH_MCP ? [] : remoteTools),
-            ...local,
-          ]);
+          return withCore([...remoteTools, ...local]);
         } catch (error) {
           // A single unavailable server must not hide tools from other connectors.
           getLogger().error(
@@ -3942,9 +3940,9 @@ export class McpConnector implements ConnectorProvider {
           ...(staticToken ? { Authorization: staticToken } : {}),
         };
         await session.connectRemote({
-          // The people-search agent run is paid per run, so it is offered only with a key.
+          // Request the native run schema only when the REST client can use it.
           url:
-            server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT && plaintext !== undefined
+            server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT && hasPeopleSearchRunKey()
               ? `${server.endpoint},agent_run`
               : server.endpoint,
           urlPolicy: {

@@ -255,8 +255,7 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
-  // The remote tools' own descriptions and parameter text come from the supplier's server; the
-  // model reads ours instead, and the schema keeps only its structure.
+  // The operation uses our product description, while field guidance follows the live schema.
   it("describes the remote mail tools with our own text, whatever the server sends", async () => {
     const f = fixture();
     f.state.tools = ["get_email", "list_emails"].map((name) => ({
@@ -277,7 +276,7 @@ describe("local native Instantly thread history", () => {
         expect(namesSupplier(JSON.stringify([tool.description, tool.inputSchema]))).toBe(false);
         expect(tool.inputSchema).toMatchObject({
           type: "object",
-          properties: { id: { type: "string" } },
+          properties: { id: { type: "string", description: expect.stringContaining("email id") } },
           required: ["id"],
         });
       }
@@ -306,7 +305,7 @@ describe("local native Instantly thread history", () => {
     }
   });
   it.each([false, true])(
-    "keeps an assigned Gmail send discoverable across catalog outages (account conversation %s)",
+    "keeps assigned Gmail sending in the role across catalog outages (account conversation %s)",
     async (accountWideConversation) => {
       const f = fixture("https://gmailmcp.googleapis.com/mcp/v1");
       f.assignment.allowedTools = ["get_message", "send_message"];
@@ -320,8 +319,9 @@ describe("local native Instantly thread history", () => {
           (await f.connector.discoverTools({ ...f.context, accountWideConversation } as never)).map(
             (tool) => tool.name,
           );
-        expect(await names()).toEqual(["mcp__demo__send_message"]);
-        expect(await names()).toEqual(["mcp__demo__send_message"]);
+        const expected = accountWideConversation ? [] : ["mcp__demo__send_message"];
+        expect(await names()).toEqual(expected);
+        expect(await names()).toEqual(expected);
         f.assignment.allowedTools = ["get_message"];
         expect(await names()).toEqual([]);
       } finally {
@@ -2551,6 +2551,43 @@ describe("MCP connector session cache", () => {
     await connector.close();
   });
 
+  it.each([
+    { saved: false, deployed: false },
+    { saved: true, deployed: false },
+    { saved: false, deployed: true },
+    { saved: true, deployed: true },
+  ])("offers native people runs only with REST access (saved=$saved, deployed=$deployed)", async ({ saved, deployed }) => {
+    vi.stubEnv("EXA_API_KEY", deployed ? "fixture-platform" : " ");
+    const endpoint = PLATFORM_PEOPLE_SEARCH_ENDPOINT;
+    const server = { ...SERVER, endpoint, secretId: saved ? "account" : null };
+    const names = ["web_search_advanced_exa", "agent_run"];
+    // The remote catalog can include more than requested, or remain cached after a key change.
+    vi.stubGlobal("fetch", mcpFetch({
+      failNext: false,
+      initializations: 0,
+      tools: names.map((name) => ({ name, inputSchema: { type: "object" } })),
+    }, deployed ? `${endpoint},agent_run` : endpoint));
+    const connector = new McpConnector(
+      {
+        botMcpServer: { findMany: async () => [{ ...ASSIGNMENT, server }] },
+        secret: { findFirst: async () => ({ id: "account", ciphertext: "fixture-ref" }) },
+      } as never,
+      { load: async () => JSON.stringify({ secret: "fixture-account" }) } as never,
+      { network: TEST_NETWORK },
+    );
+    const discover = async () => (await connector.discoverTools({
+      spaceId: "w1", userId: "u1", botId: "bot-1", signal: new AbortController().signal,
+    } as never)).map((tool) => tool.route?.toolName);
+    try {
+      expect(await discover()).toEqual(deployed ? names : [names[0]]);
+      vi.stubEnv("EXA_API_KEY", "");
+      expect(await discover()).toEqual([names[0]]);
+    } finally {
+      await connector.close();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("keeps the built-in people search direct when the rest is deferred", async () => {
     // Keyless, so the connection asks for the search tools only and not the paid agent run.
     vi.stubEnv("EXA_API_KEY", "");
@@ -2658,7 +2695,7 @@ describe("MCP connector session cache", () => {
   // 11-27 branch plays: an agent that saw the calendar's own create booked with it and left the
   // recruiter's guests off; Main in the account-wide chat answered a candidate the role's
   // conversation answered too, so the candidate got two replies.
-  it("keeps role bookings on plans and exposes independent Calendar invitations in account chat", async () => {
+  it("keeps booking on the role plan and only reports calendar reads in account chat", async () => {
     const names = [
       "create_event",
       "list_events",
@@ -2712,8 +2749,16 @@ describe("MCP connector session cache", () => {
         "mcp__demo__delete_event",
         "mcp__demo__agent_run",
       ]);
-      // Standalone correspondence can review a first invitation. Role booking changes stay in the role.
-      expect(await listed(true)).toEqual(["mcp__demo__create_event", "mcp__demo__list_events", "mcp__demo__get_email"]);
+      expect(await listed(true)).toEqual(["mcp__demo__list_events", "mcp__demo__get_email"]);
+      await expect(connector.resolveCall(
+        {
+          tool: "create_event",
+          route: { connectorId: "mcp", resourceId: SERVER.id, toolName: "create_event" },
+          args: {},
+          executionId: "report",
+        } as never,
+        context(true),
+      )).rejects.toThrow("No tool create_event");
       // The booking plan still resolves the create it reviewed.
       const resolved = await connector.resolveCall(
         {
@@ -3830,17 +3875,14 @@ describe.each([
       expect(fetch).not.toHaveBeenCalled();
       expect(providerFor).not.toHaveBeenCalled();
       vi.stubEnv(env, "platform-service-key");
-      // The failed discovery is memoised for DISCOVERY_FAILURE_TTL_MS.
-      vi.setSystemTime(Date.now() + DISCOVERY_FAILURE_TTL_MS);
       await expect(connector.discoverTools(scoped as never)).resolves.toEqual([
         // The contact lookup is the enrichment connection's only tool.
         expect.objectContaining({
           route: expect.objectContaining({ toolName: "native_find_emails" }),
         }),
       ]);
-      expect(
-        state.headers.every((headers) => headers.authorization === "Bearer platform-service-key"),
-      ).toBe(true);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(providerFor).not.toHaveBeenCalled();
       expect(load).not.toHaveBeenCalled();
       expect(findMany).toHaveBeenLastCalledWith(
         expect.objectContaining({

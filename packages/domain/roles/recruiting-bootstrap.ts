@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { discoveryWarmJob, type JobPublisher } from "@rakazo/adapter-kit";
+import { getLogger } from "@rakazo/logging";
 import type { Actor } from "@rakazo/contracts";
 import { BOT_COLORS, GROUP_MEMBER_MAX } from "@rakazo/contracts";
 import {
@@ -23,6 +25,21 @@ import { ensureKruitWatch } from "./recruiting-kruit-watch.js";
 import { createBotInTransaction } from "../accounts/repos.js";
 import { IsolationError } from "@rakazo/db";
 import { lockSpaceForContentCreation } from "../conversations/spaces.js";
+
+type WorkspaceOptions = {
+  sandboxKind: string;
+  firstPartyMcpUrl?: string;
+  jobs?: Pick<JobPublisher, "enqueue">;
+};
+
+// Discovery reads the committed grants. A bot linked to several services needs only one refresh.
+function warmLinkedBots(jobs: WorkspaceOptions["jobs"], botIds: Set<string>) {
+  if (!jobs) return;
+  for (const botId of botIds)
+    void jobs.enqueue(discoveryWarmJob(botId)).catch((error) => {
+      getLogger().warn("discovery.warm enqueue failed", { error: String(error) });
+    });
+}
 
 type RecruitingService = {
   slug: string;
@@ -304,7 +321,7 @@ async function adoptLegacyCrew(
   tx: Prisma.TransactionClient,
   actor: Actor,
   installed: CapabilityInstall | null,
-  options: { sandboxKind: string; firstPartyMcpUrl?: string },
+  options: WorkspaceOptions,
 ): Promise<{ botId: string; groupId: string } | null> {
   if (installed?.version !== LEGACY_PRESET_VERSION) return null;
   const scope = { spaceId: actor.spaceId, userId: actor.userId };
@@ -388,7 +405,8 @@ async function upgradeInTransaction(
   tx: Prisma.TransactionClient,
   actor: Actor,
   installed: CapabilityInstall,
-  options: { sandboxKind: string; firstPartyMcpUrl?: string },
+  options: WorkspaceOptions,
+  linked: Set<string>,
 ) {
   if (
     installed.version === "unmanaged" ||
@@ -589,7 +607,7 @@ async function upgradeInTransaction(
           managed.assignments[key] = null;
           continue;
         }
-        await tx.botMcpServer.createMany({
+        const created = await tx.botMcpServer.createMany({
           data: [
             {
               spaceId: actor.spaceId,
@@ -601,6 +619,7 @@ async function upgradeInTransaction(
           ],
           skipDuplicates: true,
         });
+        if (created.count) linked.add(bot.id);
         const rows = await tx.botMcpServer.findMany({
           where: {
             spaceId: actor.spaceId,
@@ -630,7 +649,10 @@ async function upgradeInTransaction(
           },
           data: desired,
         });
-        if (changed.count === 1) saved.signature = assignmentSignature(desired);
+        if (changed.count === 1) {
+          saved.signature = assignmentSignature(desired);
+          linked.add(bot.id);
+        }
       }
     }
   }
@@ -647,7 +669,7 @@ async function upgradeInTransaction(
 export async function upgradeRecruitingWorkspace(
   prisma: PrismaClient,
   actor: Actor,
-  options: { sandboxKind: string; firstPartyMcpUrl?: string },
+  options: WorkspaceOptions,
 ): Promise<void> {
   const installed = await prisma.capabilityInstall.findFirst({ where: presetWhere(actor) });
   if (!installed) return;
@@ -658,6 +680,7 @@ export async function upgradeRecruitingWorkspace(
     installed.digest === catalogDigest(options.firstPartyMcpUrl)
   )
     return;
+  const linked = new Set<string>();
   await prisma.$transaction(
     async (tx) => {
       await lockSpaceForContentCreation(tx, actor);
@@ -680,7 +703,7 @@ export async function upgradeRecruitingWorkspace(
         const home = recruitingHomeGroupId(actor);
         const managed = await tx.chatGroup.count({ where: { id: home } });
         if (!managed) await adoptLegacyCrew(tx, actor, current, options);
-      } else await upgradeInTransaction(tx, actor, current, options);
+      } else await upgradeInTransaction(tx, actor, current, options, linked);
     },
     {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
@@ -688,19 +711,21 @@ export async function upgradeRecruitingWorkspace(
       timeout: 15_000,
     },
   );
+  warmLinkedBots(options.jobs, linked);
 }
 
 /** Provision only a new private recruiting workspace; never repair or replace private choices. */
 export async function ensureRecruitingWorkspace(
   prisma: PrismaClient,
   actor: Actor,
-  options: { sandboxKind: string; firstPartyMcpUrl?: string },
+  options: WorkspaceOptions,
 ): Promise<{ botId: string; groupId: string }> {
   const groupId = `recruiting-${createHash("sha256")
     .update(JSON.stringify([actor.spaceId, actor.userId]))
     .digest("hex")}`;
   const spawnKey = (key: string) => `recruiting:${actor.userId}:${key}`;
-  return prisma.$transaction(
+  const linked = new Set<string>();
+  const workspace = await prisma.$transaction(
     async (tx) => {
       await lockSpaceForContentCreation(tx, actor);
       const personal = await tx.space.findFirst({
@@ -831,7 +856,7 @@ export async function ensureRecruitingWorkspace(
           });
         }
       if (existing) {
-        if (installed) await upgradeInTransaction(tx, actor, installed, options);
+        if (installed) await upgradeInTransaction(tx, actor, installed, options, linked);
         else await savePreset(tx, actor, null, options.firstPartyMcpUrl);
       } else {
         const servers = await tx.mcpServer.findMany({
@@ -856,7 +881,10 @@ export async function ensureRecruitingWorkspace(
           const assignments: ManagedService["assignments"] = {};
           for (const key of service.bots) {
             const row = server.assignments.find((item) => item.botId === baseline.bots[key]?.id);
-            if (row) assignments[key] = { id: row.id, signature: assignmentSignature(row) };
+            if (row) {
+              assignments[key] = { id: row.id, signature: assignmentSignature(row) };
+              if (server.enabled) linked.add(row.botId);
+            }
           }
           baseline.services[service.slug] = {
             id: server.id,
@@ -881,6 +909,8 @@ export async function ensureRecruitingWorkspace(
       timeout: 15_000,
     },
   );
+  warmLinkedBots(options.jobs, linked);
+  return workspace;
 }
 
 /**
@@ -893,12 +923,47 @@ export async function ensureRecruitingWorkspace(
  */
 const PLATFORM_SERVICE_SLUGS = ["people-search", "fullenrich", "instantly"] as const;
 
-export async function ensurePlatformServices(prisma: PrismaClient, actor: Actor): Promise<void> {
+export async function ensurePlatformServices(
+  prisma: PrismaClient,
+  actor: Actor,
+  jobs?: WorkspaceOptions["jobs"],
+): Promise<void> {
   await retireReviewer(prisma, actor);
-  for (const slug of PLATFORM_SERVICE_SLUGS) await ensurePlatformService(prisma, actor, slug);
-  await ensureAddedTools(prisma, actor);
+  await ensureRecruitingGrants(prisma, actor, jobs);
   await ensureSchedulingCalendar(prisma, actor);
   await ensureGmailSends(prisma, actor);
+}
+
+type GrantScope = Pick<Actor, "spaceId" | "userId">;
+export type RecruitingGrantBot = Pick<Bot, "name" | "spawnKey"> & {
+  mcpServers: (Pick<BotMcpServer, "allowAllTools" | "allowedTools"> & {
+    server: Pick<McpServer, "slug" | "endpoint" | "enabled">;
+  })[];
+};
+
+// A returning role can open before the sign-in backfill. A complete grant snapshot needs
+// no additional reads. A missing link still goes through the same locked plan as backfill.
+export async function ensureRecruitingGrants(
+  prisma: PrismaClient,
+  actor: GrantScope,
+  jobs?: WorkspaceOptions["jobs"],
+  bot?: RecruitingGrantBot,
+): Promise<void> {
+  const key = bot && recruitingBotKey(bot);
+  if (bot && !key) return;
+  const linked = new Set<string>();
+  try {
+    for (const slug of PLATFORM_SERVICE_SLUGS) {
+      const service = RECRUITING_SERVICES.find((item) => item.slug === slug);
+      if (!service || (key && !service.bots.includes(key))) continue;
+      if (bot?.mcpServers.some(({ server }) => server.slug === slug)) continue;
+      const added = await ensurePlatformService(prisma, actor, service);
+      for (const row of added) linked.add(row.botId);
+    }
+    await ensureAddedTools(prisma, actor, linked, bot);
+  } finally {
+    warmLinkedBots(jobs, linked);
+  }
 }
 
 /**
@@ -1058,7 +1123,7 @@ const backfillKey = (options: { sandboxKind: string; firstPartyMcpUrl?: string }
  */
 export async function backfillRecruitingCrews(
   prisma: PrismaClient,
-  options: { sandboxKind: string; firstPartyMcpUrl?: string; signal?: AbortSignal },
+  options: WorkspaceOptions & { signal?: AbortSignal },
   onError: (error: unknown) => void,
 ): Promise<number> {
   const key = backfillKey(options);
@@ -1143,7 +1208,7 @@ export async function backfillRecruitingCrews(
       }
       if (!installed) await ensureRecruitingWorkspace(prisma, actor, options);
       await upgradeRecruitingWorkspace(prisma, actor, options);
-      await ensurePlatformServices(prisma, actor);
+      await ensurePlatformServices(prisma, actor, options.jobs);
       await prisma.$transaction(async (tx) => {
         await lockSpaceForContentCreation(tx, actor);
         const installed = await tx.capabilityInstall.findFirst({ where: presetWhere(actor) });
@@ -1208,9 +1273,23 @@ const ADDED_TOOLS: ReadonlyArray<{
   },
 ];
 
-async function ensureAddedTools(prisma: PrismaClient, actor: Actor): Promise<void> {
+async function ensureAddedTools(
+  prisma: PrismaClient,
+  actor: GrantScope,
+  linked: Set<string>,
+  bot?: RecruitingGrantBot,
+): Promise<void> {
   const scope = { spaceId: actor.spaceId, userId: actor.userId };
   for (const added of ADDED_TOOLS) {
+    const missingTools = (grant: Pick<BotMcpServer, "allowAllTools" | "allowedTools">) => {
+      const tools = grant.allowedTools;
+      if (grant.allowAllTools || !Array.isArray(tools) || (added.requires && !tools.includes(added.requires)))
+        return [];
+      return added.add.filter((tool) => !tools.includes(tool));
+    };
+    if (bot && !bot.mcpServers.some((grant) =>
+      grant.server.enabled && grant.server.endpoint === added.endpoint && missingTools(grant).length
+    )) continue;
     const bots = RECRUITING_DEFAULT_BOTS.filter((item) => added.roles.includes(item.key));
     if (!bots.length) continue;
     const grants = await prisma.botMcpServer.findMany({
@@ -1229,12 +1308,12 @@ async function ensureAddedTools(prisma: PrismaClient, actor: Actor): Promise<voi
       },
     });
     for (const grant of grants) {
+      const missing = missingTools(grant);
+      if (!missing.length) continue;
       const tools = Array.isArray(grant.allowedTools)
         ? grant.allowedTools.filter((tool): tool is string => typeof tool === "string")
         : [];
-      const missing = added.add.filter((tool) => !tools.includes(tool));
-      if ((added.requires && !tools.includes(added.requires)) || !missing.length) continue;
-      await prisma.botMcpServer.updateMany({
+      const changed = await prisma.botMcpServer.updateMany({
         where: {
           id: grant.id,
           ...scope,
@@ -1243,6 +1322,7 @@ async function ensureAddedTools(prisma: PrismaClient, actor: Actor): Promise<voi
         },
         data: { allowedTools: [...tools, ...missing] },
       });
+      if (changed.count) linked.add(grant.botId);
     }
   }
 }
@@ -1257,11 +1337,9 @@ function toolsFor(
 
 async function ensurePlatformService(
   prisma: PrismaClient,
-  actor: Actor,
-  slug: string,
-): Promise<void> {
-  const service = RECRUITING_SERVICES.find((item) => item.slug === slug);
-  if (!service) return;
+  actor: GrantScope,
+  service: RecruitingService,
+) {
   const scope = { spaceId: actor.spaceId, userId: actor.userId };
   const roleBots = (keys: readonly string[]) =>
     keys.flatMap((key) => [
@@ -1299,11 +1377,11 @@ async function ensurePlatformService(
     });
     return bots.length ? { server, bots } : null;
   };
-  if (!(await plan(prisma))) return;
-  await prisma.$transaction(async (tx) => {
+  if (!(await plan(prisma))) return [];
+  return prisma.$transaction(async (tx) => {
     await lockSpaceForContentCreation(tx, actor);
     const todo = await plan(tx);
-    if (!todo) return;
+    if (!todo) return [];
     const server =
       todo.server ??
       (await tx.mcpServer.create({
@@ -1316,7 +1394,8 @@ async function ensurePlatformService(
           endpoint: service.endpoint,
         },
       }));
-    await tx.botMcpServer.createMany({
+    return tx.botMcpServer.createManyAndReturn({
+      select: { botId: true },
       data: todo.bots.map((bot) => ({
         ...scope,
         botId: bot.id,

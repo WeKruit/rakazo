@@ -113,8 +113,7 @@ export function recruitingCalibrationIdentity(link: string): string | null {
   }
 }
 
-/** The pool key for a LinkedIn profile, including country hosts and bare profile URLs. */
-export function recruitingLinkedinPersonKey(value: string): string | null {
+function linkedinPage(value: string) {
   const text = value.trim();
   if (!text || /\s/.test(text)) return null;
   const url = URL.parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
@@ -126,6 +125,21 @@ export function recruitingLinkedinPersonKey(value: string): string | null {
     !/(^|\.)linkedin\.com$/i.test(url.hostname)
   )
     return null;
+  return url;
+}
+
+/** A public company profile and its Home tab identify the same company. */
+export function recruitingLinkedinCompanyUrl(value: unknown): string | null {
+  const page = typeof value === "string" ? linkedinPage(value) : null;
+  if (!page || page.port) return null;
+  const slug = page.pathname.match(/^\/company\/([a-z0-9_-]+)(?:\/home)?\/*$/i)?.[1];
+  return slug ? `https://www.linkedin.com/company/${slug.toLowerCase()}` : null;
+}
+
+/** The pool key for a LinkedIn profile, including country hosts and bare profile URLs. */
+export function recruitingLinkedinPersonKey(value: string): string | null {
+  const url = linkedinPage(value);
+  if (!url) return null;
   const identity = recruitingCalibrationIdentity(
     `https://www.linkedin.com${url.pathname.replace(/\/+$/, "")}`,
   );

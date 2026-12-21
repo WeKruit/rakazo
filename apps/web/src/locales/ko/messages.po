@@ -3569,6 +3569,14 @@ msgstr "참여 Bot ({GROUP_MEMBER_MIN}~{GROUP_MEMBER_MAX}개)"
 msgid "Members (pick {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 msgstr "참여 Bot ({GROUP_MEMBER_MIN}~{GROUP_MEMBER_MAX}개 선택)"
 
+#: src/features/settings/KnowledgeSection.tsx:76
+msgid "Kruit can use these memories across all your roles."
+msgstr "Kruit은 모든 채용 포지션에서 이 기억을 사용할 수 있습니다."
+
+#: src/features/settings/KnowledgeSection.tsx:311
+msgid "Saving clears this memory for all your roles. Previous versions stay in history."
+msgstr "저장하면 모든 채용 포지션에서 이 기억이 지워집니다. 이전 버전은 기록에 남습니다."
+
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/SettingsOverlay.tsx
 msgid "Memory"

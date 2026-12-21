@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
 const roleList = vi.hoisted(() => vi.fn());
 const memory = vi.hoisted(() => ({
   list: vi.fn(async (): Promise<MemoryDocument[]> => []),
+  history: vi.fn(),
   update: vi.fn(),
 }));
 vi.mock("../../shared/rpc", () => ({
@@ -44,23 +45,91 @@ vi.mock("@rakazo/ui-web", () => {
 
 import { AgentSkills, KnowledgeSection, SpaceMemorySection } from "./KnowledgeSection";
 
+const memoryDocument: MemoryDocument = {
+  id: "memory-1",
+  path: "MEMORY.md",
+  content: "Old fact",
+  revision: 2,
+  scope: "user",
+  botId: null,
+  updatedAt: "2026-10-15T00:00:00Z",
+};
+
+it("shows saved account content, reads previous versions on demand and only clears on save", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  memory.list.mockResolvedValueOnce([
+    memoryDocument,
+    { ...memoryDocument, id: "memory-2", path: "Notes.md", content: "Other fact", revision: 1 },
+  ]);
+  memory.history.mockResolvedValueOnce([
+    {
+      id: "current",
+      documentId: memoryDocument.id,
+      revision: 2,
+      content: memoryDocument.content,
+      sourceRunId: null,
+      sourceThreadId: null,
+      createdAt: memoryDocument.updatedAt,
+    },
+    {
+      id: "previous",
+      documentId: memoryDocument.id,
+      revision: 1,
+      content: "Earlier fact",
+      sourceRunId: null,
+      sourceThreadId: null,
+      createdAt: "2026-10-14T00:00:00Z",
+    },
+  ]);
+  memory.update.mockReset().mockResolvedValueOnce({ ...memoryDocument, content: "", revision: 3 });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const click = (text: string) =>
+    act(async () =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))!.click(),
+    );
+  try {
+    await act(async () => root.render(<SpaceMemorySection />));
+    expect(container.textContent).toContain("Old fact");
+    expect(memory.history).not.toHaveBeenCalled();
+    await click("History");
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(container.textContent).toContain("Earlier fact");
+    });
+    expect(container.querySelectorAll("details")).toHaveLength(1);
+    expect(container.querySelector("textarea")).toBeNull();
+    await click("Edit");
+    await click("Clear");
+    await click("Notes.md");
+    expect(container.querySelector("textarea")?.value).toBe("");
+    await click("Cancel");
+    expect(container.textContent).toContain("Old fact");
+    expect(memory.update).not.toHaveBeenCalled();
+    await click("Edit");
+    await click("Clear");
+    await click("Save");
+    expect(memory.update).toHaveBeenCalledWith({
+      documentId: "memory-1",
+      expectedRevision: 2,
+      content: "",
+    });
+    expect(container.textContent).not.toContain("Old fact");
+    expect(container.querySelector("textarea")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("saves the editor's loaded revision and preserves its draft on conflict", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const memoryDocument: MemoryDocument = {
-    id: "memory-1",
-    path: "MEMORY.md",
-    content: "Old fact",
-    revision: 2,
-    scope: "user",
-    botId: null,
-    updatedAt: "2026-10-15T00:00:00Z",
-  };
   const newer = { ...memoryDocument, content: "Concurrent fact", revision: 3 };
   memory.list
     .mockResolvedValueOnce([memoryDocument])
     .mockResolvedValueOnce([newer])
     .mockResolvedValueOnce([newer]);
-  memory.update.mockRejectedValueOnce({ code: "CONFLICT", data: { currentRevision: 3 } });
+  memory.update.mockReset().mockRejectedValueOnce({ code: "CONFLICT", data: { currentRevision: 3 } });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);

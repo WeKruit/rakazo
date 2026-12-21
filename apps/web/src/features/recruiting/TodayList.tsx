@@ -1,13 +1,23 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { Group, RecruitingTodayItem, RecruitingTodayOutput } from "@rakazo/contracts";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from "@rakazo/ui-web";
-import { Check, ChevronRight } from "lucide-react";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Input,
+  Skeleton,
+} from "@rakazo/ui-web";
+import { Check, ChevronRight, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ListPager } from "../../shared/components/ListPager";
 import { hasCardDraft, listStartedDrafts, type StartedDraft } from "../../shared/composer-draft";
 import type { RecruitingReadCache } from "../../shared/recruiting-read-cache";
 import { todayReadKey } from "../../shared/recruiting-read-cache";
 import { rpc } from "../../shared/rpc";
+import { PersonAvatar } from "./ProfileImage";
 import { RetryNotice } from "./RetryNotice";
 import { roleCandidateProfilePath } from "./roleCandidates";
 import { useKeyedRead } from "./shared";
@@ -26,22 +36,24 @@ export function emailThreadHref(roleId: string, threadKey: string, messageId?: s
 }
 
 type Reply = Extract<RecruitingTodayItem, { kind: "reply" }>;
-const REPLIES_PER_PAGE = 5;
-const replyKey = (item: Reply) => `reply:${item.roleId}:${item.threadKey}`;
+// Handling a message only covers that arrival. A later reply reopens the same thread.
+const replyKey = (item: Reply) => `reply:${item.roleId}:${item.threadKey}:${item.at}`;
 
 /** Preserve the server's oldest-first order without pushing pending decisions off screen. */
 function ReplyQueue({
+  standalone,
   pageKey,
   replies,
   saving,
   onNavigate,
   onHandle,
 }: {
+  standalone: boolean;
   pageKey?: string;
   replies: Reply[];
   saving?: string;
   onNavigate: (href: string) => void;
-  onHandle: (reply: Reply) => void;
+  onHandle: (reply: Reply) => Promise<void>;
 }) {
   const { t } = useLingui();
   const [page, setPage] = useState(() => {
@@ -54,7 +66,17 @@ function ReplyQueue({
     }
   });
   const [expanded, setExpanded] = useState<string>();
-  const pageCount = Math.ceil(replies.length / REPLIES_PER_PAGE);
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLocaleLowerCase();
+  const matching = needle
+    ? replies.filter((reply) =>
+        [reply.from, reply.subject, reply.roleTitle].some((value) =>
+          value?.toLocaleLowerCase().includes(needle),
+        ),
+      )
+    : replies;
+  const perPage = standalone ? 15 : 5;
+  const pageCount = Math.max(1, Math.ceil(matching.length / perPage));
   const shown = Math.min(page, pageCount - 1);
   if (page !== shown) setPage(shown);
   // Store only the page number, never a sender, message or thread identifier.
@@ -67,29 +89,129 @@ function ReplyQueue({
       // The queue still works in memory when browser storage is unavailable.
     }
   }, [pageKey, shown]);
-  const start = shown * REPLIES_PER_PAGE;
+  const start = shown * perPage;
+  const Heading = standalone ? "h2" : "h3";
   return (
-    <li className="min-w-0 py-2">
-      <h3 className="flex flex-wrap items-baseline justify-between gap-x-2 px-2 text-sm font-semibold">
-        <Plural value={replies.length} one="# reply to review" other="# replies to review" />
-        <span className="text-xs font-normal text-muted-foreground">
-          <Trans>Received · oldest first</Trans>
-        </span>
-      </h3>
-      <ul className="divide-y divide-border">
-        {replies.slice(start, start + REPLIES_PER_PAGE).map((item) => {
+    <li className={standalone ? "@container/replies min-w-0 space-y-3 py-3" : "min-w-0 py-2"}>
+      <div className={standalone ? "flex flex-wrap items-center justify-between gap-3" : undefined}>
+        <Heading
+          className={
+            standalone
+              ? "flex flex-wrap items-baseline gap-x-3 text-base font-semibold"
+              : "flex flex-wrap items-baseline justify-between gap-x-2 px-2 text-sm font-semibold"
+          }
+        >
+          <Plural value={matching.length} one="# reply to review" other="# replies to review" />
+          <span className="text-xs font-normal text-muted-foreground">
+            <Trans>Received · oldest first</Trans>
+          </span>
+        </Heading>
+        {standalone ? (
+          <div className="relative w-full @2xl/replies:w-72">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              className="ps-9"
+              value={query}
+              aria-label={t`Search mail…`}
+              placeholder={t`Search mail…`}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setPage(0);
+              }}
+            />
+          </div>
+        ) : null}
+      </div>
+      <ul
+        className={
+          standalone
+            ? "divide-y overflow-hidden rounded-xl border bg-card"
+            : "divide-y divide-border"
+        }
+      >
+        {!matching.length ? (
+          <li role="status" className="py-8 text-center text-sm text-muted-foreground">
+            <Trans>No results</Trans>
+          </li>
+        ) : null}
+        {matching.slice(start, start + perPage).map((item) => {
           const key = replyKey(item);
           const from = item.from || t`Someone`;
           const open = expanded === key;
+          const openThread = () =>
+            onNavigate(emailThreadHref(item.roleId, item.threadKey, item.providerMessageId));
+          if (standalone)
+            return (
+              <li
+                key={key}
+                className="flex min-w-0 items-center gap-2 pe-2 hover:bg-muted/50 focus-within:bg-muted/50"
+              >
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                  onClick={openThread}
+                >
+                  <PersonAvatar name={from} size="sm" />
+                  <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 @2xl/replies:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]">
+                    <span className="truncate text-sm font-semibold" dir="auto" title={from}>
+                      {from}
+                    </span>
+                    <span
+                      className="col-span-full row-start-2 truncate text-sm @2xl/replies:col-span-1 @2xl/replies:col-start-2 @2xl/replies:row-span-2 @2xl/replies:row-start-1"
+                      dir="auto"
+                      title={item.subject ?? undefined}
+                    >
+                      {item.subject || t`No subject`}
+                    </span>
+                    <span
+                      className="col-span-full row-start-3 truncate text-xs text-muted-foreground @2xl/replies:col-span-1 @2xl/replies:col-start-1 @2xl/replies:row-start-2"
+                      dir="auto"
+                      title={item.roleTitle}
+                    >
+                      {item.roleTitle}
+                    </span>
+                    <time
+                      dateTime={item.at}
+                      title={when(item.at)}
+                      className="col-start-2 row-start-1 text-xs tabular-nums text-muted-foreground @2xl/replies:col-start-3 @2xl/replies:row-span-2"
+                    >
+                      <span className="@2xl/replies:hidden">
+                        {new Date(item.at).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                        })}
+                      </span>
+                      <span className="hidden @2xl/replies:inline">{when(item.at)}</span>
+                    </time>
+                  </span>
+                </button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-muted-foreground"
+                  title={t`No reply needed`}
+                  aria-label={`${t`No reply needed`} · ${from}`}
+                  disabled={saving === key}
+                  onClick={() => onHandle(item)}
+                >
+                  <Check aria-hidden />
+                  <span className="sr-only @4xl/replies:not-sr-only">
+                    <Trans>No reply needed</Trans>
+                  </span>
+                </Button>
+              </li>
+            );
           return (
             <li key={key} className="min-w-0">
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-md px-2 py-2 text-start hover:bg-muted sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]"
-                  onClick={() =>
-                    onNavigate(emailThreadHref(item.roleId, item.threadKey, item.providerMessageId))
-                  }
+                  onClick={openThread}
                 >
                   <span className={open ? "wrap-anywhere text-sm font-medium" : "truncate text-sm font-medium"} dir="auto" title={from}>
                     {from}
@@ -161,6 +283,7 @@ const when = (value: string) =>
  * same list. A source that could not be read is said so; the count is never shown as complete then.
  */
 export function TodayList({
+  standalone = false,
   scope,
   readCache,
   refreshSignal,
@@ -168,6 +291,7 @@ export function TodayList({
   project,
   onNavigate,
 }: {
+  standalone?: boolean;
   scope: string | undefined;
   /** The Shell's shared cache: the navigation's To-do count shows this same read. */
   readCache?: RecruitingReadCache;
@@ -235,6 +359,7 @@ export function TodayList({
     try {
       await write();
       setCleared((current) => new Set(current).add(key));
+      setReload((value) => value + 1);
     } catch {
       setSaveFailed(true);
     } finally {
@@ -387,7 +512,12 @@ export function TodayList({
     return (
       <ReplyQueue
         key={JSON.stringify([scope, project])}
-        pageKey={scope ? `rakazo:today:page:${JSON.stringify([scope, project])}` : undefined}
+        standalone={standalone}
+        pageKey={
+          scope
+            ? `rakazo:${standalone ? "todo" : "today"}:page:${JSON.stringify([scope, project])}`
+            : undefined
+        }
         replies={replies}
         saving={saving}
         onNavigate={onNavigate}
@@ -478,20 +608,22 @@ export function TodayList({
     );
   }
   return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>
-          <h2 className="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold">
-            <Trans>Today</Trans>
-            {data && (replies.length === 0 || replies.length !== now.length) ? (
-              <span className="text-sm font-medium tabular-nums">
-                {now.length} <Trans>awaiting action</Trans>
-              </span>
-            ) : null}
-          </h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="px-2">
+    <Card size="sm" className={standalone ? "gap-1 bg-transparent py-0 ring-0" : undefined}>
+      {!standalone || now.length > replies.length ? (
+        <CardHeader className={standalone ? "px-2" : undefined}>
+          <CardTitle>
+            <h2 className="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold">
+              <Trans>Today</Trans>
+              {data && (replies.length === 0 || replies.length !== now.length) ? (
+                <span className="text-sm font-medium tabular-nums">
+                  {now.length} <Trans>awaiting action</Trans>
+                </span>
+              ) : null}
+            </h2>
+          </CardTitle>
+        </CardHeader>
+      ) : null}
+      <CardContent className={standalone ? "px-0" : "px-2"}>
         {read.failed && !data ? (
           <div className="px-2">
             <RetryNotice onRetry={() => setReload((value) => value + 1)}>
@@ -516,7 +648,14 @@ export function TodayList({
             ) : null}
             {now.length ? (
               <ul aria-label={t`Today`} className="divide-y divide-border">
-                {now.map(row)}
+                {standalone ? (
+                  <>
+                    {now.filter((item) => item.kind !== "reply").map(row)}
+                    {replies[0] ? row(replies[0]) : null}
+                  </>
+                ) : (
+                  now.map(row)
+                )}
               </ul>
             ) : unavailable.length ? null : (
               <p className="px-2 text-sm text-muted-foreground">

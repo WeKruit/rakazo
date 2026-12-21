@@ -1271,6 +1271,31 @@ it("renders each source as it loads, with skeleton rows only while one is still 
   expect(view.textContent).toContain("2 people");
 });
 
+it("retries the initial CRM binding read while keeping sourced candidates visible", async () => {
+  listCandidates.mockRejectedValueOnce(new Error("Binding unavailable"));
+  crmData.mockResolvedValue(candidatesPage);
+  const sourced = sourcedRead({ items: [sourcedAda], total: 1 });
+  const view = await mount(<ContactsTab {...props} sourced={sourced} />);
+  expect(view.querySelector("tbody")?.textContent).toContain("Ada");
+  expect(view.querySelector('[data-count="people"]')).toBeNull();
+  expect(crmData).not.toHaveBeenCalled();
+  await act(async () => view.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
+  await settle();
+  expect(listCandidates).toHaveBeenCalledTimes(2);
+  expect(crmData).toHaveBeenCalledTimes(1);
+  expect(sourced.retry).not.toHaveBeenCalled();
+  expect(view.querySelector('[role="alert"]')).toBeNull();
+  expect(view.querySelector("tbody")?.textContent).toContain("Ben");
+});
+
+it("skips the CRM binding read for a sourced-only filter", async () => {
+  const sourced = sourcedRead({ items: [sourcedAda], total: 1, includeCrm: false });
+  const view = await mount(<ContactsTab {...props} sourced={sourced} />);
+  expect(view.querySelector("tbody")?.textContent).toContain("Ada");
+  expect(listCandidates).not.toHaveBeenCalled();
+  expect(crmData).not.toHaveBeenCalled();
+});
+
 it("shows a failed source as a compact Retry that re-reads only that source", async () => {
   crmData.mockRejectedValueOnce(new Error("CRM unavailable")).mockResolvedValue(candidatesPage);
   const view = await mount(

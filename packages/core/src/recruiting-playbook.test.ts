@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   recruitingBriefClarifications,
   recruitingCalibrationIdentity,
+  recruitingLinkedinCompanyUrl,
   validateRecruitingBrief,
 } from "./recruiting-playbook.js";
 
@@ -328,4 +329,26 @@ describe("clarifications before the search", () => {
     };
     expect(recruitingBriefClarifications(brief)).toEqual([]);
   });
+});
+
+it("identifies only public LinkedIn company roots and their home pages", () => {
+  const page = "https://www.linkedin.com/company/fiction-labs";
+  for (const value of [
+    page,
+    "linkedin.com/company/Fiction-Labs/home/",
+    "HTTPS://WWW.LinkedIn.com/Company/FICTION-LABS/Home?trk=abc#intro",
+    "https://uk.linkedin.com/company/fiction-labs/?ref=company",
+  ])
+    expect(recruitingLinkedinCompanyUrl(value)).toBe(page);
+  for (const other of [
+    null,
+    "https://example.org/company/fiction-labs/home/",
+    "https://linkedin.com.example.org/company/fiction-labs",
+    "https://example.org@linkedin.com/company/fiction-labs",
+    "https://linkedin.com/company/fiction-labs/admin/",
+    "https://linkedin.com/company/fiction-labs/jobs/",
+    "https://linkedin.com/jobs/view/123",
+    "https://linkedin.com/in/fiction-labs",
+  ])
+    expect(recruitingLinkedinCompanyUrl(other)).toBeNull();
 });

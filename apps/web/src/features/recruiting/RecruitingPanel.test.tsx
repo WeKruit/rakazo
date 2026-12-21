@@ -7409,6 +7409,52 @@ it("renders the sourcing workspace from saved findings and uses native draft, sh
   ).toBe("recruiting");
 });
 
+it("counts collapsed candidate filters and clears them without changing the search or sort", async () => {
+  api.listCandidates.mockResolvedValue(candidatePage());
+  const view = await mounted("thread-1", undefined, false, undefined, {
+    presentation: "workspace",
+    view: "contacts",
+  });
+  await changeInput(view.container, "Search candidates", "Taylor");
+  await changeSelect(view.container, "Candidate sort", "recent");
+  await view.click("Filter");
+  const filters = view.container.querySelector<HTMLButtonElement>('button[aria-expanded="true"][aria-controls]')!;
+  await changeSelect(view.container, "Role match grade", "strong_match");
+  await changeSelect(view.container, "Current hard requirements", "pending");
+  await act(async () => filters.click());
+  expect(filters.getAttribute("aria-expanded")).toBe("false");
+  expect(filters.textContent).toContain("2");
+  await view.click("Clear filters");
+  expect(filters.textContent).not.toContain("2");
+  const request = api.listCandidates.mock.calls.at(-1)![0];
+  expect(request).toMatchObject({ query: "Taylor", sort: "recent", search: "latest" });
+  expect(request.rankingGroup).toBeUndefined();
+  expect(request.state).toBeUndefined();
+});
+
+it.each(["starred", "state"])("excludes CRM-only contacts from the %s filter", async (filter) => {
+  mockLinkedCrmRole();
+  api.getWorkspace.mockResolvedValue({ role, revision, crmTarget: linkedTarget });
+  api.listCandidates.mockResolvedValue(candidatePage([{ ...candidateFixture(), name: "Ada" }]));
+  const view = await mounted("thread-1", undefined, false, undefined, {
+    groupId: "group-1",
+    presentation: "workspace",
+    view: "contacts",
+  });
+  const rows = () => view.container.querySelector("tbody")?.textContent;
+  expect(rows()).toContain("Stored CRM person");
+  await view.click("Filter");
+  if (filter === "starred") {
+    await act(async () => view.container.querySelector<HTMLElement>('[id$="-starred"]')!.click());
+  } else {
+    await changeSelect(view.container, "Current hard requirements", "pending");
+  }
+  expect(rows()).toContain("Ada");
+  expect(rows()).not.toContain("Stored CRM person");
+  await view.click("Clear filters");
+  expect(rows()).toContain("Stored CRM person");
+});
+
 it("keeps workspace shortlist and contacts navigation out of saved filters and candidate mutations", async () => {
   const page = candidatePage([{ ...candidateFixture("nav-person"), name: "Nav Person" }]);
   api.listCandidates.mockResolvedValue(page);
@@ -7503,6 +7549,17 @@ const linkedSelection = {
   organizationId: "org-1",
   crmRoleId: "crm-role",
 };
+const linkedTarget = {
+  bindingEffectId: "binding",
+  target: {
+    mcpServerId: linkedSelection.serverId,
+    serverRevision: linkedSelection.serverRevision,
+    organizationId: linkedSelection.organizationId,
+    crmRoleId: linkedSelection.crmRoleId,
+    clientLabel: "Client",
+    roleLabel: "Stored role",
+  },
+};
 function mockLinkedCrmRole() {
   api.crmData.mockImplementation(async (input) => ({
     operation: input.operation,
@@ -7583,17 +7640,6 @@ it("shows a linked role's agent results and its stored CRM records in one workbe
 
 it("mounts the role tabs for a CRM-bound conversation and keeps stored CRM views otherwise", async () => {
   mockLinkedCrmRole();
-  const crmTarget = {
-    bindingEffectId: "binding",
-    target: {
-      mcpServerId: "crm-source",
-      serverRevision: 2,
-      organizationId: "org-1",
-      crmRoleId: "crm-role",
-      clientLabel: "Client",
-      roleLabel: "Stored role",
-    },
-  };
   const browse = {
     selection: linkedSelection,
     view: "contacts" as const,
@@ -7609,7 +7655,7 @@ it("mounts the role tabs for a CRM-bound conversation and keeps stored CRM views
   });
   expect(view.container.querySelector("[data-role-tab]")).toBeNull();
   expect(view.container.textContent).toContain("Stored CRM person");
-  api.getWorkspace.mockResolvedValue({ role, revision, crmTarget });
+  api.getWorkspace.mockResolvedValue({ role, revision, crmTarget: linkedTarget });
   api.crmData.mockClear();
   // Contacts is the role's unified candidate list, so only the mail views mount a role tab.
   for (const tab of ["sequence", "interview"] as const) {
@@ -7630,7 +7676,7 @@ it("mounts the role tabs for a CRM-bound conversation and keeps stored CRM views
       conversation: { groupId: "group-1" },
       refreshSignal: 1,
       // The panel's binding read is handed over so the tab does not read it again.
-      crmTarget: crmTarget.target,
+      crmTarget: linkedTarget.target,
     });
   }
   // The role tabs own their CRM reads; the hidden stored CRM views read nothing.

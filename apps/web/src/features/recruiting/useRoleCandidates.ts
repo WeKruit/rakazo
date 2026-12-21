@@ -55,7 +55,11 @@ export type RoleCandidate = RoleCandidateRow<RecruitingCandidate, DirectoryConta
 export function useRoleCandidates(props: RecruitingTabProps & { sourced?: SourcedCandidatesRead }) {
   const { sourced } = props;
   const [reload, setReload] = useState(0);
-  const crm = useRoleCrm(props);
+  const [bindingReload, setBindingReload] = useState(0);
+  const crm = useRoleCrm(
+    sourced?.includeCrm === false ? { ...props, crmTarget: null } : props,
+    bindingReload,
+  );
   const query = sourced?.query?.trim();
   const unscoredThread =
     sourced?.includeCrm && crm.status === "ready" ? sourced.unscoredThreadId : undefined;
@@ -221,7 +225,10 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
   const crmRead = {
     loading: crm.status === "loading" || contactsRead.loading,
     failed: crm.status === "failed" || contactsRead.failed,
-    retry: () => setReload((value) => value + 1),
+    retry: () => {
+      if (crm.status === "failed") setBindingReload((value) => value + 1);
+      else setReload((value) => value + 1);
+    },
   };
   const sourcedMore = Boolean(sourced?.hasMore);
   const includeCrm = (sourced?.includeCrm ?? true) && crm.status !== "unbound";

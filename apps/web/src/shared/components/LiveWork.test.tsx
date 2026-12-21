@@ -68,7 +68,7 @@ function render(session: WorkSession | null, live: boolean) {
   act(() => root.render(<LiveWork session={session} live={live} label="Working…" />));
 }
 
-it("shows one plain line for the step in flight, without a step list or clock", () => {
+it("keeps the current action on one line and lets the recruiter inspect earlier work", () => {
   const session = observeWorkSession(
     null,
     { runs: [{ id: "r1", status: "running", startedAt: at(0) }], messages: [liveRow] },
@@ -79,10 +79,59 @@ it("shows one plain line for the step in flight, without a step list or clock", 
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
     "Searching candidates…",
   );
-  expect(text).not.toContain("Reviewing the role");
+  const details = container.querySelector("details");
+  expect(details?.open).toBe(false);
+  act(() => details?.querySelector("summary")?.click());
+  expect(details?.open).toBe(true);
+  expect(details?.querySelector('[data-testid="tool-rows"]')?.textContent).toContain(
+    "Reviewing the role",
+  );
   expect(text).not.toContain("0:42");
   // Ordinary users never see tool names, connection names or progress free text.
   expect(text).not.toMatch(/mcp|autumn|recruiting_role|get_rows|private/i);
+});
+
+it("keeps outcomes visible across updates without treating a failed or paused step as delivered", () => {
+  const session = observeWorkSession(
+    null,
+    { runs: [{ id: "r1", status: "running", startedAt: at(0) }], messages: [liveRow] },
+    at(42),
+  )!;
+  session.live.r1 = [
+    { activity: "contacts", peopleWithEmail: 3, startedAt: at(1) },
+    { activity: "role", durationMs: 500 },
+    { activity: "profiles_save", status: "failed" },
+  ];
+  render(session, true);
+  expect(container.querySelector("summary")?.textContent).toContain("Step failed");
+  act(() => container.querySelector("summary")?.click());
+  render(
+    { ...session, live: { r1: [...session.live.r1, { activity: "drafting", status: "paused" }] } },
+    true,
+  );
+  expect(container.querySelector("details")?.open).toBe(true);
+  const rows = container.querySelector('[data-testid="tool-rows"]');
+  expect(rows?.textContent).toContain("3 people with email");
+  expect(rows?.textContent).toContain("500ms");
+  expect(rows?.textContent).toContain("Step failed");
+  expect(rows?.textContent).toContain("Paused");
+  expect(rows?.textContent).not.toContain("Working…");
+  render(
+    {
+      ...session,
+      endedAt: at(50),
+      current: null,
+      runIds: ["main", "r1"],
+      runBots: { main: "lead", r1: "other" },
+      earlier: session.live,
+      live: {},
+    },
+    false,
+  );
+  const summary = container.querySelector("summary");
+  expect(container.querySelector("details")?.open).toBe(false);
+  expect(summary?.textContent).toContain("Step failed");
+  expect(summary?.textContent).not.toContain("Saved candidates");
 });
 
 it("follows a recruiter who writes Chinese even when the app is in English", () => {
@@ -251,7 +300,9 @@ it("offers an email after a search runs a minute, for this search or always", as
     estimateMs: null,
     longSearch: "ask" as const,
   };
-  const view = (value: typeof estimate | (Omit<typeof estimate, "longSearch"> & { longSearch: "email" })) =>
+  const view = (
+    value: typeof estimate | (Omit<typeof estimate, "longSearch"> & { longSearch: "email" }),
+  ) =>
     act(() =>
       root.render(
         <LongSearchChoiceContext.Provider value={choose}>
@@ -266,7 +317,9 @@ it("offers an email after a search runs a minute, for this search or always", as
   const offer = container.querySelector('[data-testid="long-search-offer"]');
   expect(offer?.textContent).toContain("Email you when it's done?");
   await act(async () =>
-    [...offer!.querySelectorAll("button")].find((b) => b.textContent === "Always email me")!.click(),
+    [...offer!.querySelectorAll("button")]
+      .find((b) => b.textContent === "Always email me")!
+      .click(),
   );
   expect(choose).toHaveBeenCalledExactlyOnceWith("email", true);
   view({ ...estimate, longSearch: "email" });

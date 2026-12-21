@@ -44,6 +44,7 @@ vi.mock("@lingui/react/macro", () => ({
 
 import { streamRecruitingOverview } from "@rakazo/core";
 import { HomeDashboard } from "./HomeDashboard";
+import { TodoPage } from "./TodoPage";
 
 const group = (id: string, name: string, updatedAt: string) =>
   ({
@@ -310,6 +311,70 @@ it("opens a recent role, newest first", async () => {
   ]);
   await act(async () => (recents[0] as HTMLButtonElement).click());
   expect(onOpenRole).toHaveBeenCalledWith("g2");
+});
+
+it("finds a reply beyond the first To-do page and only handles the message shown", async () => {
+  const replies = Array.from({ length: 50 }, (_, index) => ({
+    kind: "reply",
+    roleId: "role-thread-g1",
+    roleTitle: "Staff Engineer",
+    threadKey: `thread-${index}`,
+    providerMessageId: `message-${index}`,
+    from: `Sender ${index}`,
+    subject: index === 48 ? "Available on Monday" : "Interview details",
+    at: "2026-12-15T10:00:00Z",
+  }));
+  readToday.mockResolvedValue(
+    today([
+      ...replies,
+      {
+        kind: "card",
+        card: "approval",
+        groupId: "g1",
+        messageId: "first",
+        title: "Review draft",
+      },
+    ]),
+  );
+  const page = (refreshSignal: number) => (
+    <TodoPage
+      groups={groups}
+      readCacheScope="alice"
+      refreshSignal={refreshSignal}
+      onNavigate={onNavigate}
+    />
+  );
+  await act(async () => root.render(page(0)));
+  expect(
+    container.querySelector('ul[aria-label="Today"]')?.firstElementChild?.textContent,
+  ).toContain("Review draft");
+  expect(text()).toContain("Sender 9");
+  expect(text()).not.toContain("Available on Monday");
+  const search = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search,
+      " MONDAY ",
+    );
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(text()).toContain("Sender 48");
+  expect(text()).not.toContain("Sender 9");
+  expect(text()).toContain("Review draft");
+  expect(readToday).toHaveBeenCalledTimes(1);
+  await act(async () => button("Available on Monday").click());
+  expect(onNavigate).toHaveBeenCalledWith(
+    "/app?view=inbox&role=role-thread-g1&mailThread=thread-48&mailMessage=message-48",
+  );
+  await act(async () => button("No reply needed").click());
+  expect(markHandled).toHaveBeenCalledWith({
+    threadKey: "thread-48",
+    throughIncomingAt: replies[48]!.at,
+  });
+  expect(text()).toContain("No results");
+  readToday.mockResolvedValue(today([{ ...replies[48], at: "2026-12-16T11:00:00Z" }]));
+  await act(async () => root.render(page(1)));
+  expect(text()).toContain("Available on Monday");
 });
 
 it("keeps decisions visible beside a backlog and handles only the expanded thread", async () => {

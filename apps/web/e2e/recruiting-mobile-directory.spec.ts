@@ -66,14 +66,15 @@ test("the phone drawer opens the complete role directory", async ({ page }, info
   );
   await page.reload();
   await page.getByRole("button", { name: "Show navigation", exact: true }).first().click();
-  const directory = page.getByRole("button", { name: "View all roles", exact: true });
+  const directory = page.getByRole("button", { name: "Role directory", exact: true });
   await expect(directory).toBeVisible();
   await captureScreenshot(page, info, "phone-role-drawer-390");
   await directory.click();
   await expect(page).toHaveURL(/view=roles/);
   await expect(page.getByRole("heading", { name: "All roles", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Directory role 6", exact: true })).toBeVisible();
-  await expect(page.getByText("1–6 of 6", { exact: true })).toBeVisible();
+  const list = page.getByRole("region", { name: "All roles" });
+  await expect(list.getByRole("button", { name: "Directory role 6", exact: true })).toBeVisible();
+  await expect(list.getByText("1–6 of 6", { exact: true })).toBeVisible();
   await captureScreenshot(page, info, "phone-role-directory-390");
 });
 
@@ -150,7 +151,11 @@ test("phone role results show only original search grades in both layouts, profi
     });
   });
   await page.goto(`/app/g/${appGroupId}?view=contacts`);
+  const filters = page.getByRole("button", { name: /^Filter\b/ });
   const filter = page.getByRole("combobox", { name: "Role match grade", exact: true });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await expect(filter).toBeHidden();
+  await filters.click();
   await expect(filter).toBeVisible();
   await expect(filter.locator("option")).toHaveText([
     "All role match grades",
@@ -160,8 +165,9 @@ test("phone role results show only original search grades in both layouts, profi
     "Uncertain",
     "No search grade recorded",
   ]);
+  await filters.click();
   const layout = page.getByRole("group", { name: "Contact layout" });
-  const count = page.getByText(/^\d+ people$/);
+  const count = page.getByText(/^\d+ people listed$/);
   const display = page.getByRole("button", { name: "Display columns", exact: true });
   await expect(count).toBeVisible();
   const countBox = await count.boundingBox();
@@ -238,7 +244,10 @@ test("phone role results show only original search grades in both layouts, profi
     ["strong_match", graded, historical],
     ["unscored", historical, graded],
   ] as const) {
+    await filters.click();
     await filter.selectOption(group);
+    await filters.click();
+    await expect(filters).toContainText("1");
     await expect(page.getByRole("button", { name: `View ${present.name!}`, exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: `View ${absent.name!}`, exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: `View ${people[2]!.name}`, exact: true })).toHaveCount(

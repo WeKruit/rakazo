@@ -442,6 +442,18 @@ describe("people-search agent runs", () => {
     expect(exhausted.recruitingCandidate.findMany).not.toHaveBeenCalled();
   });
 
+  it("rejects an invalid targeted search before dispatch and identifies how to recover", async () => {
+    const db = fixture();
+    const args = { query: "recheck", effort: "low" };
+    const keys = Array.from({ length: 21 }, (_, i) => `linkedin:/in/key-${i}`);
+    for (const recheckCandidateKeys of [keys, ["crm:key"], ["linkedin:/in/"]]) {
+      await expect(prepare(db, { ...args, recheckCandidateKeys })).rejects.toThrow(/list.*split.*20/i);
+    }
+    expect(db.recruitingCandidate.findMany).not.toHaveBeenCalled();
+    db.recruitingCandidate.findMany.mockResolvedValue([]);
+    await expect(prepare(db, { ...args, recheckCandidateKeys: keys.slice(0, 1) })).rejects.toThrow(/not saved.*list/i);
+  });
+
   it("asks a re-check for the search's grade of the people it names", async () => {
     // Maintainer's card 12-14: a re-check's grade replaces the earlier one, so the re-check
     // must return one (it returned only findings, and a 3-of-4 person kept an old 0).

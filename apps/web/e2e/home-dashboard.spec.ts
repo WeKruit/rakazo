@@ -1,8 +1,59 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import { checkedAt, mockRecruitingApp, people, role } from "./fixtures/recruiting-app-data";
 import { captureScreenshot } from "./helpers";
 
 test.use({ colorScheme: "light" });
+
+test("To-do shows the reply subject and can act on a search result at both widths", async ({
+  page,
+}, info) => {
+  await mockRecruitingApp(page);
+  let replies = Array.from({ length: 50 }, (_, index) => ({
+    kind: "reply",
+    roleId: role.id,
+    roleTitle: role.title,
+    threadKey: `reply-${index}`,
+    providerMessageId: `incoming-${index}`,
+    from: people[index]?.name ?? `applicant.${index}@example.test`,
+    subject:
+      index === 49
+        ? "Friday availability"
+        : [
+            "Could we talk about the team?",
+            "Re: Platform engineering position",
+            "Interview follow-up and references",
+          ][index % 3],
+    at: new Date(Date.parse(checkedAt) + index * 60000).toISOString(),
+  }));
+  await page.route("**/rpc/recruiting/today/read", (route) =>
+    route.fulfill({
+      json: {
+        json: { now: replies, later: [], unavailable: [], starredWithoutNextStep: [], checkedAt },
+      },
+    }),
+  );
+  await page.route("**/rpc/recruiting/today/markHandled", (route) => {
+    const { threadKey } = route.request().postDataJSON().json;
+    replies = replies.filter((reply) => reply.threadKey !== threadKey);
+    return route.fulfill({ json: { json: { ok: true } } });
+  });
+  const today = page.getByRole("list", { name: "Today", exact: true });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/app?view=todo");
+    await expect(today.getByRole("button", { name: /Avery Example.*Could we talk/ })).toBeVisible();
+    expect(await today.evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0);
+    await captureScreenshot(page, info, `todo-inbox-${width}`);
+  }
+  await today.getByRole("searchbox").fill("friday");
+  await expect(today.getByText("Friday availability")).toBeVisible();
+  await today.getByRole("button", { name: /No reply needed/ }).click();
+  await expect(today.getByText("No results")).toBeVisible();
+  await expect(page.getByRole("link", { name: "To-do", exact: true })).toContainText("49");
+  await today.getByRole("searchbox").clear();
+  await expect(today.getByText("Avery Example")).toBeVisible();
+});
 
 async function readableWeekTicks(page: Page) {
   const chart = page.getByRole("region", { name: "Shortlisted profiles", exact: true });
@@ -60,7 +111,7 @@ for (const { width, height } of [
     await expect(today.getByText("No reply needed")).toHaveCount(0);
     await details.click();
     await expect(today.getByRole("button", { name: "No reply needed" })).toBeVisible();
-    await expect(today.evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0);
+    expect(await today.evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0);
     await captureScreenshot(page, testInfo, `home-tasks-${width}`);
     await today.getByRole("button", { name: "Next page" }).click();
     await expect(today).toContainText("Design applicant 6");
@@ -74,9 +125,7 @@ for (const { width, height } of [
     await captureScreenshot(page, testInfo, `home-eight-weeks-${width}`);
     await expect(funnel.locator("li").first()).toContainText("Shortlisted11");
     const project = page.getByRole("combobox", { name: "Project", exact: true });
-    await project.focus();
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Enter");
+    await project.selectOption("g1");
     await expect(project).toHaveValue("g1");
     await expect(page.getByTestId("weekly-shortlist-total")).toHaveText("5");
     await readableWeekTicks(page);

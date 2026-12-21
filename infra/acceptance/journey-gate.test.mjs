@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { JOURNEYS } from "./simulated-journeys.mjs";
-import { recruiterMove } from "./recruiter-input-journeys.mjs";
+import { recruiterView } from "./recruiter-input-journeys.mjs";
 import { recruiterCardDetail, transcripts, unfollowAll } from "./real-user-session.mjs";
 import {
   acceptedReadings,
@@ -427,21 +427,32 @@ test("a withheld customer action or absent candidate delivery cannot pass an oth
   assert.equal(read([letter], { ...approval, guard: "receipt blocked" }).pass, false);
 });
 
-test("terse recruiter turns reach the product verbatim, with no future lines or answer key", () => {
+test("the recruiter sees changing conversations and pages without a script or the judge's rubric", () => {
   const plays = JOURNEYS.filter(item => item.mechanisms?.includes("terse-recruiter"));
-  assert.ok(plays.length >= 6);
+  assert.ok(plays.length >= 14);
   for (const play of plays) {
-    assert.equal(play.goals.length, play.recruiterLines.length);
     assert.equal(play.sends, false);
-    const moves = play.recruiterLines.map((text, index) => {
-      const move = recruiterMove(play, index);
-      assert.deepEqual(move, { action: "say", text, ...(index === 0 && play.files ? {attach: Object.keys(play.files)[0]} : {}) });
-      return move;
-    });
-    assert.deepEqual(recruiterMove(play, moves.length), {action: "done"});
-    assert.ok(moves.some(move => move.text.length <= 12));
+    assert.ok(play.intent && !play.recruiterLines);
+    const page = { text: "Results", buttons: [], serverCounts: { private: 21 } };
+    const messages = [];
+    const cards = [];
+    const read = () => recruiterView(play, [{group: {name: "Role"}, messages}], cards, page, []);
+    const first = read();
+    messages.push({role: "bot", text: "Which one?", toolCallId: "hidden" });
+    cards.push({text: "Pick one", options: ["A", "B"]});
+    page.text = "A · B";
+    const next = read();
+    assert.notDeepEqual(first, next);
+    assert.equal(next.conversations[0].messages[0].text, "Which one?");
+    assert.equal(next.screen.text, page.text);
+    assert.equal(next.openCards[0].text, "Pick one");
+    assert.deepEqual(next.goals, [play.intent]);
+    assert.deepEqual(next.files, Object.keys(play.files ?? {}));
+    assert.doesNotMatch(JSON.stringify(next), /hidden|private/);
+    for (const name of Object.keys(play.expectedShortlist ?? {}))
+      assert.ok(!JSON.stringify(next).includes(name));
+    for (const goal of play.goals) assert.ok(!JSON.stringify(next).includes(goal));
   }
-  assert.equal(recruiterMove(journey, 0), undefined);
 });
 
 test("the template starts and stays with the pre-existing role, including its actual replies", () => {
@@ -462,18 +473,41 @@ test("the template starts and stays with the pre-existing role, including its ac
   const row = { rolesOpened: 0, brokenTools: [], independentReadings: 1, pass: true };
   assert.equal(initialRoleProblem(result), null);
   const lines = ["这两个吧", "后一个算了"];
-  const terse = { ...journey, initialRole, recruiterLines: lines, expectedShortlist: {"Ana Li": true, "Jo Riley": false} };
+  const terse = { ...journey, initialRole, intent: "Keep the changed selection", expectedShortlist: {"Ana Li": true, "Jo Riley": false} };
   const played = structuredClone(result);
   played.turns.forEach((turn, index) => {
     turn.turn = index + 1;
+    turn.at = new Date(1000 * turn.turn).toISOString();
     turn.firstReplySeconds = 1;
     turn.move.text = lines[index];
     played.chats[0].messages[index * 2].text = lines[index];
   });
   const people = [{name: "Ana Li", shortlisted: true}, {name: "Jo Riley", shortlisted: false}];
   played.records = [{roleId: initialRole.roleId, candidates: people}];
+  played.finalRecordsAt = new Date(2500).toISOString();
   const grade = () => strictJourneyBar(terse, good, played);
+  assert.equal(grade().pass, false);
+  const before = { path: "/app/g/role-group?view=shortlist", timeOrigin: 1,
+    at: new Date(500).toISOString(), total: 0, names: [] };
+  const after = { ...before, at: new Date(3000).toISOString(), total: 1, names: ["Ana Li"] };
+  played.shortlistObservation = { before, after };
   assert.equal(grade().pass, true, grade().checks.join(", "));
+  for (const change of [
+    { before: { ...before, at: after.at } },
+    { before: { ...before, path: "/app/g/other?view=shortlist" } },
+    { after: { ...after, at: played.turns[0].at } },
+    { after: { ...after, at: new Date(2100).toISOString() } },
+    { after: { ...after, path: "/app/g/role-group?view=contacts" } },
+    { after: { ...after, timeOrigin: 2 } },
+    { after: { ...after, total: 2 } },
+    { after: { ...after, names: ["Jo Riley"] } },
+    { after: { ...after, names: ["Ana Li", "Ana Li"] } },
+    { after: { ...after, names: ["Ana Li", "Jo Riley"], total: 2 } },
+  ]) {
+    played.shortlistObservation = { before, after, ...change };
+    assert.equal(grade().pass, false, JSON.stringify(change));
+  }
+  played.shortlistObservation = { before, after };
   people[1].shortlisted = true;
   assert.equal(grade().pass, false);
   people[1].shortlisted = false;

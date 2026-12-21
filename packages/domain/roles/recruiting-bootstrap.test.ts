@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { discoveryWarmJob } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { RECRUITING_DEFAULT_BOTS } from "@rakazo/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -455,6 +456,17 @@ describe("ensureRecruitingWorkspace", () => {
     ).toBe(true);
   });
 
+  it("does not warm uncommitted grants if the recruiting preset fails to save", async () => {
+    const f = fixture();
+    const enqueue = vi.fn(async () => {});
+    f.tx.capabilityInstall.create.mockRejectedValueOnce(new Error("preset write failed"));
+    await expect(
+      recruiting.ensureRecruitingWorkspace(f.prisma, actor, { sandboxKind: "fake", jobs: { enqueue } }),
+    ).rejects.toThrow("preset write failed");
+    expect(f.tx.botMcpServer.createMany).toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
   it("propagates native group creation failure from the same transaction before assigning services", async () => {
     const f = fixture();
     native.group.mockRejectedValueOnce(new Error("group write failed"));
@@ -482,18 +494,30 @@ describe("recruiting bootstrap idempotency and per-user identity", () => {
 
   it("creates the crew, connections and assignments once; login repeats and upgrades change nothing", async () => {
     const f = fixture();
-    await recruiting.ensureRecruitingWorkspace(f.prisma, actor, options);
+    const enqueue = vi.fn(async () => {});
+    const setup = { ...options, jobs: { enqueue } };
+    await recruiting.ensureRecruitingWorkspace(f.prisma, actor, setup);
+    const linked = (service: string) =>
+      f.assignments.filter((row) => row.serverId === service + "-a").map((row) => row.botId);
+    const ids = f.bots.map((bot) => bot.id);
+    expect(linked("people-search")).toEqual([ids[0], ids[1], ids[2]]);
+    expect(linked("fullenrich")).toEqual([ids[0], ids[2]]);
+    expect(linked("instantly")).toEqual([ids[0], ids[2], ids[3]]);
+    expect(enqueue.mock.calls).toHaveLength(4);
+    for (const id of ids) expect(enqueue).toHaveBeenCalledWith(discoveryWarmJob(id));
+    enqueue.mockClear();
     const counts = [f.bots.length, f.servers.length, f.assignments.length, f.presets.length];
     expect(counts[0]).toBe(4);
     expect(counts[3]).toBe(1);
     const before = snapshot(f);
     for (let login = 0; login < 3; login++) {
-      await recruiting.ensureRecruitingWorkspace(f.prisma, actor, options);
-      await recruiting.upgradeRecruitingWorkspace(f.prisma, actor, options);
+      await recruiting.ensureRecruitingWorkspace(f.prisma, actor, setup);
+      await recruiting.upgradeRecruitingWorkspace(f.prisma, actor, setup);
     }
     expect([f.bots.length, f.servers.length, f.assignments.length, f.presets.length]).toEqual(
       counts,
     );
+    expect(enqueue).not.toHaveBeenCalled();
     expect(snapshot(f)).toBe(before);
     expect(native.bot).toHaveBeenCalledTimes(4);
     expect(native.group).toHaveBeenCalledTimes(2);
@@ -665,7 +689,9 @@ describe("managed recruiting default upgrades", () => {
     );
     for (let i = f.assignments.length - 1; i >= 0; i--)
       if (f.assignments[i]!.serverId === "fullenrich-a") f.assignments.splice(i, 1);
-    await recruiting.upgradeRecruitingWorkspace(f.prisma, actor, options);
+    const enqueue = vi.fn(async () => {});
+    await recruiting.upgradeRecruitingWorkspace(f.prisma, actor, { ...options, jobs: { enqueue } });
+    expect(enqueue.mock.calls).toEqual([0, 2].map((index) => [discoveryWarmJob(f.bots[index]!.id)]));
     expect(f.servers.some((s) => s.slug === "fullenrich")).toBe(true);
     expect(f.assignments.filter((a) => a.serverId === "fullenrich-a")).toHaveLength(2);
   });
@@ -1287,16 +1313,19 @@ describe("startup recruiting account backfill", () => {
   it("provisions an existing private account that has never opened recruiting, once", async () => {
     const f = account();
     const errors = vi.fn();
+    const enqueue = vi.fn(async () => {});
+    const options = { sandboxKind: "fake", jobs: { enqueue } };
     expect(
-      await recruiting.backfillRecruitingCrews(f.prisma, { sandboxKind: "fake" }, errors),
+      await recruiting.backfillRecruitingCrews(f.prisma, options, errors),
     ).toBe(1);
     expect(errors).not.toHaveBeenCalled();
     expect(f.bots).toHaveLength(4);
     expect(f.globalGroups.has(recruiting.recruitingGlobalGroupId(actor))).toBe(true);
     expect(
-      await recruiting.backfillRecruitingCrews(f.prisma, { sandboxKind: "fake" }, errors),
+      await recruiting.backfillRecruitingCrews(f.prisma, options, errors),
     ).toBe(1);
     expect(errors).not.toHaveBeenCalled();
+    expect(enqueue).toHaveBeenCalledTimes(4);
     expect(native.bot).toHaveBeenCalledTimes(4);
     expect(f.globalGroups).toHaveLength(1);
   });

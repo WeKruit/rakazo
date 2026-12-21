@@ -58,8 +58,8 @@ export type RecruitingAgentScope = {
   tools: readonly string[];
   skills: readonly string[];
   userSkills?: false;
-  /** The recruiter's own Gmail approval operation and calendar; no candidate mailbox reads. */
-  connectorTools?: "correspondence";
+  /** Calendar reads for reporting. The role owns invitations and mail. */
+  connectorTools?: "reports";
 };
 
 /**
@@ -361,18 +361,7 @@ export function recruitingBotKey(bot: {
   )?.key;
 }
 
-/** Kruit reads across roles, manages account preferences and schedules and routes role-owned work.
- * It has no stop_work: searches run in role conversations, so a stop is role work it routes
- * (round T 12-10: Kruit's stop_all ended nothing in its own chat while the role kept searching).
- * It reads what the recruiter gives it, an attachment (artifact_read) or a link (web_fetch), to
- * tell which role the work belongs to (staging 12-15: a careers-page link listing many jobs got
- * "I can't open web pages" here). Personal correspondence uses the connected mailbox's approval flow. Recruiting
- * skills belong to the role and its specialists, and Kruit saves the recruiter's own skills for
- * every role; Kruit shares the product map with them and writes a
- * standalone email or template itself with the writing skill (stage 12-18: handing that to a helper
- * put the helper's name in its live chat line).
- * Kruit has its own system instructions.
- */
+/** Kruit routes the original request and reports outcomes. A role owns its work and approvals. */
 const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
   tools: [
     "recruiting_account_spending",
@@ -395,9 +384,9 @@ const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
     "message_user",
     "attach_file",
   ],
-  skills: ["Write an email or template", PRODUCT_MAP_SKILL_NAME, KRUIT_WATCH_SKILL_NAME],
+  skills: [PRODUCT_MAP_SKILL_NAME, KRUIT_WATCH_SKILL_NAME],
   userSkills: false,
-  connectorTools: "correspondence",
+  connectorTools: "reports",
 };
 
 /** Recruiter-directed skill management belongs to the lead of an active role and to Kruit in the
@@ -438,7 +427,7 @@ export function recruitingAgentScope(
 export { RECRUITING_DEFAULT_SKILLS };
 
 export const RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS = `# The main chat
-You are the recruiter's assistant across roles. Answer account questions and status from saved records. Resolve roles from the live directory and context. Send each role its own part with the original request and relevant materials. Open a new role for a clear new assignment. Keep independent work moving and bring verified results back here. Decisions stay on the relevant role's cards.`;
+You are the recruiter's assistant across roles. Route each request and later corrections to its role with the original words, links and files. Resolve roles from the directory or open one for a clear new assignment. Roles own execution and decisions. Track parallel requests separately. Report verified outcomes from records and receipts, distinguishing handoffs from completion.`;
 
 /** Retired built-in names stay out of the catalog alongside their maintained replacements. */
 export const RECRUITING_RETIRED_SKILL_NAMES = [

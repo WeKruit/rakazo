@@ -1,8 +1,9 @@
 import type { Actor, RecruitingClientCompany } from "@rakazo/contracts";
 import { EditRecruitingClientCompanyInput, RecruitingClientCompanySchema } from "@rakazo/contracts";
+import { recruitingLinkedinCompanyUrl } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { createBotSectionInTransaction } from "../accounts/repos.js";
 import { IsolationError } from "@rakazo/db";
+import { createBotSectionInTransaction } from "../accounts/repos.js";
 
 type Db = Pick<PrismaClient, "botSection" | "recruitingClientCompany" | "recruitingCompany">;
 
@@ -23,17 +24,16 @@ async function knownCompany(
   db: Db,
   context: { linkedinUrl: string | null; website: string | null },
 ) {
-  const keys = [siteKey(context.linkedinUrl), siteKey(context.website)].filter(
-    (key): key is string => !!key,
-  );
-  if (!keys.length) return null;
-  const variants = keys.flatMap((key) => [
+  const page = recruitingLinkedinCompanyUrl(context.linkedinUrl);
+  const key = siteKey(page ?? context.website);
+  if (!key) return null;
+  const variants = [
     `https://${key}`,
     `https://${key}/`,
     `https://www.${key}`,
     `https://www.${key}/`,
     `http://${key}`,
-  ]);
+  ];
   const rows = await db.recruitingCompany.findMany({
     where: {
       OR: [
@@ -50,15 +50,28 @@ async function knownCompany(
 }
 
 /**
- * Client companies whose company search is still due: roles are filed under them and no website or
- * industry is known, and the search has not been asked yet. The fill (fillClientCompanies) looks
- * these up, and the page shows them as being looked up meanwhile.
+ * Name search is due only when neither website nor industry is known. A supplied company page
+ * can fill individual missing fields. The page and the worker use this same pending set.
  */
 export const clientCompanyLookupDue = {
   groups: { some: {} },
   OR: [
     { recruitingClientCompany: null },
-    { recruitingClientCompany: { website: null, industry: null, lookedUpAt: null } },
+    {
+      recruitingClientCompany: {
+        linkedinUrl: null,
+        website: null,
+        industry: null,
+        lookedUpAt: null,
+      },
+    },
+    {
+      recruitingClientCompany: {
+        lookedUpAt: null,
+        linkedinUrl: { contains: "linkedin.com/company/", mode: "insensitive" },
+        OR: [{ website: null }, { industry: null }, { description: null }],
+      },
+    },
   ],
 } satisfies Prisma.BotSectionWhereInput;
 
@@ -97,7 +110,8 @@ export async function readRecruitingClientCompany(
     sectionId,
     name: section.name,
     ...fields,
-    lookingUp: lookingUp > 0,
+    lookingUp:
+      lookingUp > 0 && (!fields.linkedinUrl || !!recruitingLinkedinCompanyUrl(fields.linkedinUrl)),
     known: await knownCompany(prisma, fields),
     updatedAt: row?.updatedAt.toISOString() ?? null,
   });
@@ -114,10 +128,20 @@ export async function editRecruitingClientCompany(
 ): Promise<RecruitingClientCompany> {
   const { sectionId, change } = EditRecruitingClientCompanyInput.parse(raw);
   await requireSection(prisma, actor, sectionId);
+  const page = recruitingLinkedinCompanyUrl(change.linkedinUrl);
+  const previous = page
+    ? await prisma.recruitingClientCompany.findFirst({
+        where: { sectionId, userId: actor.userId, spaceId: actor.spaceId },
+        select: { linkedinUrl: true },
+      })
+    : null;
   await prisma.recruitingClientCompany.upsert({
     where: { sectionId },
     create: { sectionId, userId: actor.userId, spaceId: actor.spaceId, ...change },
-    update: change,
+    update:
+      page && page !== recruitingLinkedinCompanyUrl(previous?.linkedinUrl)
+        ? { ...change, lookedUpAt: null }
+        : change,
   });
   return readRecruitingClientCompany(prisma, actor, sectionId);
 }

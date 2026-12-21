@@ -1,17 +1,18 @@
+import { recruitingLinkedinCompanyUrl } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { clientCompanyLookupDue } from "@rakazo/domain/crm";
 import { getLogger } from "@rakazo/logging";
-import { findCompanyPages } from "../candidates/profile-contents.js";
+import { findCompanyPages, readCompanyPages } from "../candidates/profile-contents.js";
 
 /** Client companies looked up per pass. */
 const BATCH = 20;
 const TEXT_MAX = 1_500;
 
-/** The company page's structured summary: the provider returns it as a JSON string. */
+/** The provider's structured summary may arrive as JSON text or an object. */
 function summary(page: Record<string, unknown> | undefined) {
-  if (typeof page?.summary !== "string") return {};
   try {
-    const parsed = JSON.parse(page.summary) as Record<string, unknown>;
+    const parsed = typeof page?.summary === "string" ? JSON.parse(page.summary) : page?.summary;
+    if (!parsed || typeof parsed !== "object") return {};
     const field = (key: string) =>
       typeof parsed[key] === "string" && parsed[key].trim()
         ? parsed[key].trim().slice(0, TEXT_MAX)
@@ -63,12 +64,8 @@ function samePage(
 }
 
 /**
- * Fills the empty fields of a client company's context, when roles are filed under it and it has
- * no website or industry yet (user 12-19: a company page showed "Not known yet" everywhere; a
- * description the role had saved kept the rest empty): the same company
- * search by name the shared company table uses (findCompanyPages), its website, industry, what it
- * does and LinkedIn page written into the client record, where the page and the role agent read
- * them and the recruiter can change them. A field someone wrote stays as written. Every company
+ * Fill missing fields from a supplied company page. Only clients without a link, website or
+ * industry use name search. Preserve recruiter edits. Every company
  * asked about gets `lookedUpAt`, found or not, so each is paid for once and the page stops showing
  * it as being looked up (clientCompanyLookupDue).
  */
@@ -98,59 +95,76 @@ export async function fillClientCompanies(
     take: batch,
   });
   if (!sections.length) return { filled: 0, looked: 0, costUsd: 0 };
-  const found = await findCompanyPages(
-    sections.map((section) => section.name),
+  const targets = sections.map((section) => ({
+    section,
+    page: recruitingLinkedinCompanyUrl(section.recruitingClientCompany?.linkedinUrl),
+  }));
+  const read = await readCompanyPages(
+    [...new Set(targets.flatMap(({ page }) => (page ? [page] : [])))],
     deps,
   );
+  const pages = new Map(
+    read.results.map((row) => [recruitingLinkedinCompanyUrl(row.url ?? row.id), row]),
+  );
+  // A per-page error is an attempt, never a source of facts or a reason to pay again every minute.
+  for (const id of read.failedIds) pages.delete(recruitingLinkedinCompanyUrl(id));
+  const found = await findCompanyPages(
+    sections
+      .filter((section) => !section.recruitingClientCompany?.linkedinUrl)
+      .map((section) => section.name),
+    deps,
+  );
+  const costUsd = read.costUsd + found.costUsd;
   let filled = 0;
-  for (const section of sections) {
-    const result = found.results.get(section.name);
-    // A page of another company with a similar name is not this one (stage 12-19: "Brindlewick
-    // Labs" came back as Brindle Labs): it fills nothing.
-    const page = samePage(section.name, result, summary(result)) ? result : undefined;
-    const facts = summary(page);
-    const url = typeof page?.url === "string" ? page.url : null;
-    const linkedinUrl = url && /^https:\/\/(www\.)?linkedin\.com\/company\//.test(url) ? url : null;
+  for (const { section, page } of targets) {
+    const saved = section.recruitingClientCompany;
+    const result = page
+      ? pages.get(page)
+      : !saved?.linkedinUrl
+        ? found.results.get(section.name)
+        : undefined;
+    const facts = summary(result);
+    const match = page || samePage(section.name, result, facts);
+    const linkedinUrl = match ? recruitingLinkedinCompanyUrl(result?.url) : null;
     const data = {
-      website: facts.website ?? null,
-      industry: facts.industry ?? null,
-      description: facts.description ?? null,
+      website: match ? (facts.website ?? null) : null,
+      industry: match ? (facts.industry ?? null) : null,
+      description: match ? (facts.description ?? null) : null,
       linkedinUrl,
     };
-    const saved = section.recruitingClientCompany;
     // Only the empty fields: what the recruiter or the role wrote stays.
     const empty = Object.fromEntries(
       Object.entries(data).filter(([key, value]) => value && !saved?.[key as keyof typeof data]),
     );
-    if (empty.website || empty.industry || empty.description) filled += 1;
-    if (saved) {
-      await deps.prisma.recruitingClientCompany
-        .update({ where: { sectionId: section.id }, data: { ...empty, lookedUpAt: now } })
-        .catch(() => undefined);
-      continue;
-    }
-    // A record written meanwhile (the page or the role agent) is the recruiter's and stays.
-    await deps.prisma.recruitingClientCompany
-      .create({
-        data: {
-          sectionId: section.id,
-          spaceId: section.spaceId,
-          userId: section.userId,
-          ...data,
-          lookedUpAt: now,
-        },
-      })
-      // A record written meanwhile gets only the lookup's time.
-      .catch(() =>
-        deps.prisma.recruitingClientCompany
-          .update({ where: { sectionId: section.id }, data: { lookedUpAt: now } })
-          .catch(() => undefined),
-      );
+    const companies = deps.prisma.recruitingClientCompany;
+    const written = saved
+      ? await companies.updateMany({
+          where: { sectionId: section.id, ...saved, lookedUpAt: null },
+          data: { ...empty, lookedUpAt: now },
+        })
+      : await companies.createMany({
+          data: {
+            sectionId: section.id,
+            spaceId: section.spaceId,
+            userId: section.userId,
+            ...data,
+            lookedUpAt: now,
+          },
+          skipDuplicates: true,
+        });
+    // An edit during the request wins. A different company page is still due its own read.
+    if (!written.count) {
+      await companies.updateMany({
+        where: { sectionId: section.id, linkedinUrl: saved?.linkedinUrl ?? null, lookedUpAt: null },
+        data: { lookedUpAt: now },
+      });
+    } else if (empty.website || empty.industry || empty.description) filled += 1;
   }
   getLogger().info("recruiting.client_companies.filled", {
     looked: sections.length,
     filled,
-    costUsd: found.costUsd,
+    failedPages: read.failedIds.length,
+    costUsd,
   });
-  return { filled, looked: sections.length, costUsd: found.costUsd };
+  return { filled, looked: sections.length, costUsd };
 }

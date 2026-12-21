@@ -10,6 +10,7 @@ import { withDatabaseActor } from "@rakazo/db"
 import { accountSpend, seesOperatorSpend } from "@rakazo/domain/billing"
 import { acquireSessionLease, appendEventInTransaction, markSessionInputDelivered, pendingSessionInputs, recordTypedCardAnswers, releaseSessionLease, renewSessionLease, sessionTopic } from "@rakazo/domain/conversations"
 import { cancelRunsInTransaction } from "@rakazo/domain/jobs";
+import { ensureRecruitingGrants, type RecruitingGrantBot } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
 import type { ExecutorDeps } from "@rakazo/adapters/modules/executor";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "@rakazo/adapters/modules/send-confirmation";
@@ -223,7 +224,10 @@ export async function runApprovedCall(
  * the database lease and outbox, the realtime notify, Postgres storage, the run projection and
  * the runner's tools.
  */
-export function createSessionDriver(deps: SessionDriverDeps) {
+export function createSessionDriver(
+  deps: SessionDriverDeps,
+  prepareRole: (scope: { spaceId: string; userId: string }, bot: RecruitingGrantBot) => Promise<void>,
+) {
   return async (
     sessionId: string,
     signal: AbortSignal,
@@ -272,10 +276,22 @@ export function createSessionDriver(deps: SessionDriverDeps) {
           select: { groupId: true, activeRecruitingRoleId: true },
         }),
         deps.prisma.bot.findUnique({
-          where: { id: row.botId },
-          select: { name: true, spawnKey: true },
+          where: { id: row.botId, userId: row.userId, spaceId: row.spaceId, archivedAt: null },
+          select: {
+            name: true,
+            spawnKey: true,
+            mcpServers: {
+              select: {
+                allowAllTools: true,
+                allowedTools: true,
+                server: { select: { slug: true, endpoint: true, enabled: true } },
+              },
+            },
+          },
         }),
       ]);
+      if (thread?.activeRecruitingRoleId && bot)
+        await prepareRole({ spaceId: row.spaceId, userId: row.userId }, bot);
       if (
         thread?.activeRecruitingRoleId ||
         thread?.groupId?.startsWith("recruiting-global-") ||
@@ -564,8 +580,8 @@ export function bindSessionRunner(deps: {
   /**
    * The restricted, row-level-secured client (`createActorDb`) with the stores built on it (plan
    * steps 11b and 11c). When given, the session's load, storage, lease, projection, memory and
-   * every tool read and write through it as the session's own account; only finding the session's
-   * account and the after-run work keep the worker's client.
+   * every tool read and write through it as the session's own account. Provisioning uses the
+   * worker's client before discovery, scoped to the persisted session owner.
    */
   actor?: Pick<ExecutorDeps, "prisma" | "events" | "memory">;
 }): DriveSession {
@@ -592,7 +608,9 @@ export function bindSessionRunner(deps: {
     runner,
     ...(deps.afterRun ? { afterRun: deps.afterRun } : {}),
     ...(secrets ? { secrets } : {}),
-  });
+  }, (scope, bot) =>
+    ensureRecruitingGrants(deps.executor.sessionLoadDeps.prisma, scope, deps.projection.jobs, bot),
+  );
   return deps.actor ? driveAsSessionAccount(deps.executor.sessionLoadDeps.prisma, drive) : drive;
 }
 

@@ -1,6 +1,6 @@
-import { disabledBuiltinToolSet } from "@rakazo/contracts";
+import { disabledBuiltinToolSet, RECHECK_SEARCH_GUIDANCE, RecheckSearchKeysSchema } from "@rakazo/contracts";
 import { GOOGLE_CALENDAR_ENDPOINT, recruitingAgentScope, roleLeadManagesSkills } from "@rakazo/core";
-import { recruitingRecheckRejudgeJob } from "@rakazo/adapter-kit";
+import { RECHECK_JOB_BATCH, recruitingRecheckRejudgeJob } from "@rakazo/adapter-kit";
 import { isDeploymentOwnerUser } from "@rakazo/db"
 import { roleSearchRequirementsSnapshot } from "@rakazo/domain/search";
 import { savedProfileTexts } from "@rakazo/adapters/modules/recruiting/candidates/rejudge-saved";
@@ -77,56 +77,43 @@ export function recruitingCatalog(
         // the judge first (rejudge-saved.ts); only the rest go to the paid search re-check.
         // Evidence the recruiter supplied is new material, so that re-check stays with the search.
         const roleId = thread.activeRecruitingRoleId;
-        // Nice-to-haves only: the judge reads the saved profiles; nothing is searched (P2).
-        if (preferencesOnly) {
+        const saved = preferencesOnly
+          ? allKeys
+          : !evidence && roleId && deps.jobs
+            // Keep job membership stable across retries even if the DB returns a different order.
+            ? [...(await savedProfileTexts(deps.prisma, scope, roleId, allKeys)).keys()].sort()
+            : [];
+        const candidateKeys = preferencesOnly ? [] : allKeys.filter((key) => !saved.includes(key));
+        // Validate the search subset before enqueueing any part of a mixed request.
+        if (candidateKeys.length && !RecheckSearchKeysSchema.safeParse(candidateKeys).success)
+          throw new Error(RECHECK_SEARCH_GUIDANCE);
+        if (saved.length) {
           if (!roleId || !deps.jobs) throw new Error("Re-checking people runs in the role's own conversation; Kruit hands the request to it.");
           const { revision } = await roleSearchRequirementsSnapshot(deps.prisma, {
             roleId,
             spaceId: scope.spaceId,
             userId: scope.userId,
           });
-          await deps.jobs.enqueue(
-            recruitingRecheckRejudgeJob({
-              threadId: scope.threadId,
-              botId: scope.botId,
-              runId: call.operationId,
-              invocationId: call.invocationId,
-              automatic: call.scope.system,
-              roleId,
-              requirementsRevision: revision,
-              candidateKeys: allKeys,
-              preferencesOnly: true,
-            }),
-          );
-          const queued = { niceToHavesReadFromSavedProfiles: allKeys.length };
-          return { details: queued, content: [{ type: "text", text: JSON.stringify(queued) }] };
+          for (let start = 0; start < saved.length; start += RECHECK_JOB_BATCH) {
+            await deps.jobs.enqueue(
+              recruitingRecheckRejudgeJob({
+                threadId: scope.threadId,
+                botId: scope.botId,
+                runId: call.operationId,
+                invocationId: call.invocationId,
+                automatic: call.scope.system,
+                roleId,
+                requirementsRevision: revision,
+                candidateKeys: saved.slice(start, start + RECHECK_JOB_BATCH),
+                ...(preferencesOnly ? { preferencesOnly: true } : {}),
+              }),
+            );
+          }
         }
-        const saved =
-          !evidence && roleId && deps.jobs
-            ? [...(await savedProfileTexts(deps.prisma, scope, roleId, allKeys)).keys()]
-            : [];
-        if (saved.length) {
-          const { revision } = await roleSearchRequirementsSnapshot(deps.prisma, {
-            roleId: roleId!,
-            spaceId: scope.spaceId,
-            userId: scope.userId,
-          });
-          await deps.jobs!.enqueue(
-            recruitingRecheckRejudgeJob({
-              threadId: scope.threadId,
-              botId: scope.botId,
-              runId: call.operationId,
-              invocationId: call.invocationId,
-              automatic: call.scope.system,
-              roleId: roleId!,
-              requirementsRevision: revision,
-              candidateKeys: saved,
-            }),
-          );
-        }
-        const candidateKeys = allKeys.filter((key) => !saved.includes(key));
         if (!candidateKeys.length) {
-          const queued = { rereadFromSavedProfiles: saved.length };
+          const queued = preferencesOnly
+            ? { niceToHavesReadFromSavedProfiles: saved.length }
+            : { rereadFromSavedProfiles: saved.length };
           return { details: queued, content: [{ type: "text", text: JSON.stringify(queued) }] };
         }
         const searchTools = discovered.filter(

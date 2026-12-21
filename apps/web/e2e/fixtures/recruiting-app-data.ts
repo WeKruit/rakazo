@@ -1109,6 +1109,9 @@ export async function mockRecruitingApp(
         nextCursor: null,
         items: [],
       };
+    else if (method === "recruiting/focus/list") value = { items: [] };
+    else if (method === "recruiting/touches/summary")
+      value = { lastEmailedHere: null, otherRoles: [], lastLogged: null, loggedCount: 0 };
     else if (method === "recruiting/notes/list") value = { items: [] };
     else if (method === "recruiting/notes/materials")
       value = { status: "no_archived_materials", items: [] };

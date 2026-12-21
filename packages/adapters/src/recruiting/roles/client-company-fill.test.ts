@@ -1,10 +1,11 @@
+import { editRecruitingClientCompany, readRecruitingClientCompany } from "@rakazo/domain/crm";
 import { describe, expect, it, vi } from "vitest";
 import { fillClientCompanies } from "./client-company-fill.js";
 
 describe("client companies with no website or industry yet", () => {
   it("get their empty fields from the company's own page, and the lookup's time either way", async () => {
-    const create = vi.fn(async () => ({}));
-    const update = vi.fn(async () => ({}));
+    const createMany = vi.fn(async () => ({ count: 1 }));
+    const updateMany = vi.fn(async () => ({ count: 1 }));
     const prisma = {
       botSection: {
         findMany: vi.fn(async () => [
@@ -30,7 +31,7 @@ describe("client companies with no website or industry yet", () => {
           },
         ]),
       },
-      recruitingClientCompany: { create, update },
+      recruitingClientCompany: { createMany, updateMany },
     };
     const fetch = vi.fn(async (_url: string, init: { body: string }) => {
       const { query } = JSON.parse(init.body) as { query: string };
@@ -68,8 +69,15 @@ describe("client companies with no website or industry yet", () => {
     );
     expect(result).toEqual({ filled: 1, looked: 2, costUsd: 0.016 });
     // Only the empty fields; the saved description stays.
-    expect(update).toHaveBeenCalledWith({
-      where: { sectionId: "a" },
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        sectionId: "a",
+        website: null,
+        industry: null,
+        linkedinUrl: null,
+        description: "Series A AI startup.",
+        lookedUpAt: null,
+      },
       data: {
         website: "https://hellyeah.ai",
         industry: "AI software",
@@ -77,7 +85,8 @@ describe("client companies with no website or industry yet", () => {
         lookedUpAt: now,
       },
     });
-    expect(create).toHaveBeenCalledWith({
+    expect(createMany).toHaveBeenCalledWith({
+      skipDuplicates: true,
       data: {
         sectionId: "b",
         spaceId: "s",
@@ -90,4 +99,165 @@ describe("client companies with no website or industry yet", () => {
       },
     });
   });
+});
+
+it("reads only supplied company pages, without matching another company by name or position", async () => {
+  const page = "https://www.linkedin.com/company/fiction-labs";
+  const missing = "https://www.linkedin.com/company/fiction-east";
+  const failed = "https://www.linkedin.com/company/fiction-west";
+  const sections = [`${page}/home/?trk=1`, missing, page, failed].map((linkedinUrl, i) => ({
+    id: String(i),
+    name: "Fiction",
+    spaceId: "s",
+    userId: "u",
+    recruitingClientCompany: {
+      website: "https://recruiter.example.org",
+      industry: null,
+      description: "From recruiter",
+      linkedinUrl,
+    },
+  }));
+  const updateMany = vi.fn(async (_input: { data: unknown }) => ({ count: 1 }));
+  const prisma = {
+    botSection: { findMany: async () => sections },
+    recruitingClientCompany: { updateMany },
+  };
+  const fetch = vi.fn(async (_url: string, _init: { body: string }) =>
+    Response.json({
+      results: [
+        {
+          id: missing,
+          url: "https://linkedin.com/company/fiction-north",
+          summary: JSON.stringify({ name: "Fiction", industry: "Wrong" }),
+        },
+        {
+          id: failed,
+          url: "https://linkedin.com/company/fiction-west",
+          summary: { industry: "Unavailable" },
+        },
+        {
+          url: "https://linkedin.com/company/Fiction-Labs/",
+          summary: {
+            name: "Independent Studio",
+            website: "https://provider.example.org",
+            industry: "Design",
+            what_it_does: "From provider",
+          },
+        },
+      ],
+      statuses: [
+        { id: page, status: "success" },
+        { id: failed, status: "error", error: { tag: "CRAWL_TIMEOUT" } },
+      ],
+      costDollars: { total: 0.006 },
+    }),
+  );
+  const now = new Date();
+  const result = await fillClientCompanies(
+    { prisma: prisma as never, fetch: fetch as never, apiKey: "k" },
+    20,
+    now,
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0]![0]).toMatch(/\/contents$/);
+  expect(JSON.parse(fetch.mock.calls[0]![1].body).urls).toEqual([page, missing, failed]);
+  expect(result).toEqual({ filled: 2, looked: 4, costUsd: 0.006 });
+  expect(updateMany.mock.calls.map(([call]) => call.data)).toEqual([
+    { industry: "Design", lookedUpAt: now },
+    { lookedUpAt: now },
+    { industry: "Design", lookedUpAt: now },
+    { lookedUpAt: now },
+  ]);
+});
+
+const actor = { userId: "u", spaceId: "s", email: "user@example.com", isDeploymentOwner: false };
+
+it("reads a known client by its company page without changing another site's /home path", async () => {
+  const findMany = vi.fn(
+    async (_query: { where: { OR: [{ linkedinUrl: { in: string[] } }] } }) => [],
+  );
+  const read = (linkedinUrl: string | null, website: string) =>
+    readRecruitingClientCompany(
+      {
+        botSection: { findFirst: async () => ({ id: "a", name: "Example" }), count: async () => 0 },
+        recruitingClientCompany: {
+          findFirst: async () => ({ linkedinUrl, website, updatedAt: new Date() }),
+        },
+        recruitingCompany: { findMany },
+      } as never,
+      actor,
+      "a",
+    );
+  const supplied = "https://linkedin.com/company/Example-Co/home/?ref=abc";
+  expect((await read(supplied, "https://other.example/home")).linkedinUrl).toBe(supplied);
+  await read(null, "https://other.example/home");
+  const [linked, other] = findMany.mock.calls.map(([query]) => query.where.OR[0].linkedinUrl.in);
+  expect(linked).toContain("https://www.linkedin.com/company/example-co");
+  expect(linked).not.toContain("https://other.example/home");
+  expect(other).toContain("https://other.example/home");
+  expect(other).not.toContain("https://other.example");
+});
+
+it("only reopens a missed lookup after the recruiter supplies a different company page", async () => {
+  const previous = {
+    linkedinUrl: "https://linkedin.com/company/example-co",
+    lookedUpAt: new Date(),
+    updatedAt: new Date(),
+  };
+  const upsert = vi.fn(async (_query: { update: unknown }) => ({}));
+  const prisma = {
+    botSection: {
+      findFirst: async () => ({ id: "a", name: "Example" }),
+      count: async () => 0,
+    },
+    recruitingClientCompany: { findFirst: async () => previous, upsert },
+    recruitingCompany: { findMany: async () => [] },
+  };
+  const edit = (linkedinUrl: string) =>
+    editRecruitingClientCompany(prisma as never, actor, {
+      sectionId: "a",
+      change: { linkedinUrl },
+    });
+  const same = "https://www.linkedin.com/company/EXAMPLE-co/home/?trk=ref";
+  const different = "https://www.linkedin.com/company/example-studio/home/";
+  await edit(same);
+  await edit(different);
+  expect(upsert.mock.calls.map(([query]) => query.update)).toEqual([
+    { linkedinUrl: same },
+    { linkedinUrl: different, lookedUpAt: null },
+  ]);
+});
+
+it("cannot mark the corrected page as read when the prior lookup completes", async () => {
+  const original = "https://www.linkedin.com/company/example-one";
+  const corrected = "https://www.linkedin.com/company/example-two";
+  const section = {
+    id: "a",
+    name: "Example",
+    recruitingClientCompany: {
+      linkedinUrl: original,
+      website: null,
+      description: null,
+      industry: null,
+    },
+  };
+  const current = { ...section.recruitingClientCompany, lookedUpAt: null };
+  const prisma = {
+    botSection: { findMany: async () => [section] },
+    recruitingClientCompany: {
+      updateMany: async ({ where, data }: { where: { linkedinUrl?: string }; data: object }) => {
+        if (where.linkedinUrl !== undefined && where.linkedinUrl !== current.linkedinUrl)
+          return { count: 0 };
+        Object.assign(current, data);
+        return { count: 1 };
+      },
+    },
+  };
+  const fetch = async () => {
+    current.linkedinUrl = corrected;
+    return Response.json({ results: [{ url: original, summary: { industry: "Automotive" } }] });
+  };
+  const result = await fillClientCompanies({ prisma: prisma as never, fetch, apiKey: "k" });
+  expect(result.filled).toBe(0);
+  expect(current).toMatchObject({ linkedinUrl: corrected, industry: null, lookedUpAt: null });
 });

@@ -548,7 +548,7 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
   // when the person signs in.
   void backfillRecruitingCrews(
     prisma,
-    { sandboxKind: sandboxProvider, firstPartyMcpUrl: trustedMcpEndpoint, signal: shutdown.signal },
+    { sandboxKind: sandboxProvider, firstPartyMcpUrl: trustedMcpEndpoint, jobs, signal: shutdown.signal },
     (error) => logger.error("recruiting crew backfill", error),
   )
     .then((accounts) => logger.info("recruiting crew backfill done", { accounts }))

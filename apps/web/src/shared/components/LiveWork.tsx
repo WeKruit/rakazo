@@ -21,6 +21,7 @@ import {
 } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
 import { useContext, useEffect, useState } from "react";
 import { LongSearchChoiceContext } from "../work-estimate";
 import { LoadingState, Shimmer } from "./ai/primitives";
@@ -145,6 +146,47 @@ function useWorkStageLabels(): Record<WorkStageKind, string> {
 
 type LabeledStep = WorkStep & { label: string };
 
+function stepIssue(steps: readonly WorkStep[]) {
+  if (steps.some((step) => step.status === "failed")) return <Trans>Step failed</Trans>;
+  if (steps.some((step) => step.status === "paused")) return <Trans>Paused</Trans>;
+  return null;
+}
+
+function WorkDisclosure({
+  summary,
+  steps,
+  stages,
+  issue = stepIssue(steps),
+  live = false,
+}: {
+  summary: ReactNode;
+  steps: LabeledStep[];
+  stages?: ReactNode;
+  issue?: ReactNode;
+  live?: boolean;
+}) {
+  return (
+    <details data-testid={live ? undefined : "work-summary"} className="group">
+      <summary className="flex min-h-6 w-fit cursor-pointer list-none items-center gap-1 rounded-md py-0.5 pe-1.5 text-[13px] font-medium text-muted-foreground outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+        <ChevronRight
+          aria-hidden
+          size={14}
+          strokeWidth={1.8}
+          className="shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none"
+        />
+        {summary}
+        {issue ? <span className="shrink-0 text-warning"> · {issue}</span> : null}
+      </summary>
+      <div
+        className={`ms-[7px] mt-0.5 border-s border-border ps-3 ${live ? "max-h-48 overflow-y-auto" : ""}`}
+      >
+        {steps.length ? <ToolSteps steps={steps} live={live} /> : null}
+        {stages}
+      </div>
+    </details>
+  );
+}
+
 /**
  * Work handed to a teammate, as one entry named for its purpose. It stays open with its
  * latest steps while it runs and folds once it is done; the key swap resets `open`.
@@ -191,19 +233,23 @@ function WorkStageEntry({
         ) : null}
       </div>
     ) : null;
+  const issue = stepIssue(steps);
   const title = (
     <>
       <span
         aria-hidden
-        className={`text-[12px] ${running ? "text-warning" : "text-success"}`}
+        className={`text-[12px] ${running || issue ? "text-warning" : "text-success"}`}
         style={{ animation: running ? "rkPulse 1.2s ease-in-out infinite" : undefined }}
       >
-        {running ? "◷" : "✓"}
+        {running ? "◷" : issue ? "!" : "✓"}
       </span>
-      <span className="sr-only">{running ? t`Working…` : t`Done`}: </span>
+      {running || !issue ? (
+        <span className="sr-only">{running ? t`Working…` : t`Done`}: </span>
+      ) : null}
       <span dir="auto" className={`truncate ${running ? "text-foreground/75" : ""}`}>
         {label}
       </span>
+      {issue ? <span className="shrink-0 text-warning">{issue}</span> : null}
     </>
   );
   const row = "flex min-h-6 w-fit max-w-full items-center gap-2 py-0.5 pe-1.5 text-[13px]";
@@ -483,20 +529,21 @@ export function LiveWork({
       : current
         ? `${current}…`
         : label;
+    const status = (
+      <LoadingState
+        label={headline}
+        indicator={
+          <span aria-hidden className="flex min-w-0 flex-wrap items-center gap-2">
+            <Shimmer>{headline}</Shimmer>
+            {estimate ? <EstimateClock estimate={estimate} /> : null}
+          </span>
+        }
+      />
+    );
     return (
       <div data-testid="live-work" className="space-y-1">
-        {/* While it works, the agent reports in its own words above; this stays one plain line
-            (user decision 2026-12-11): no step list, counts or ticking clock. */}
         {stages}
-        <LoadingState
-          label={headline}
-          indicator={
-            <span aria-hidden className="flex min-w-0 flex-wrap items-center gap-2">
-              <Shimmer>{headline}</Shimmer>
-              {estimate ? <EstimateClock estimate={estimate} /> : null}
-            </span>
-          }
-        />
+        {steps.length ? <WorkDisclosure summary={status} steps={steps} live /> : status}
         {estimate ? <EstimateNote estimate={estimate} /> : null}
         {estimate ? <LongSearchOffer estimate={estimate} /> : null}
       </div>
@@ -504,7 +551,8 @@ export function LiveWork({
   }
   if (!session?.endedAt) return null;
   const duration = formatWorkDuration(workSessionElapsedMs(session, Date.now()));
-  const highlights = workHighlights(showSteps ? workSessionSteps(session) : []);
+  const allSteps = showSteps ? workSessionSteps(session) : [];
+  const highlights = workHighlights(allSteps);
   const summary = (
     <>
       {chinese ? `用时 ${duration}` : <Trans>Worked for {duration}</Trans>}
@@ -534,20 +582,6 @@ export function LiveWork({
       </div>
     );
   return (
-    <details data-testid="work-summary" className="group">
-      <summary className="flex min-h-6 w-fit cursor-pointer list-none items-center gap-1 rounded-md py-0.5 pe-1.5 text-[13px] font-medium text-muted-foreground outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
-        <ChevronRight
-          aria-hidden
-          size={14}
-          strokeWidth={1.8}
-          className="transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none"
-        />
-        {summary}
-      </summary>
-      <div className="ms-[7px] mt-0.5 border-s border-border ps-3">
-        {steps.length ? <ToolSteps steps={steps} /> : null}
-        {stages}
-      </div>
-    </details>
+    <WorkDisclosure summary={summary} steps={steps} stages={stages} issue={stepIssue(allSteps)} />
   );
 }

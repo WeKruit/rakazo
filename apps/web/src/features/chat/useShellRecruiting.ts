@@ -236,8 +236,14 @@ export function useShellRecruiting({
     (inGroup || (Boolean(active) && ["sequence", "interview"].includes(recruitingWorkspaceView))) &&
     recruitingWorkspaceView !== "conversation";
   type BindingWorkspace = Awaited<ReturnType<typeof rpc.recruiting.getWorkspace>>;
+  // A CRM role can have an empty conversation too. Check the saved definition before
+  // offering job setup, using the same workspace read as the role's pages.
+  const emptyRoleChat =
+    roleConversation && !showToolActivity && !crmMode && !activeGroup?.crmRoleReference &&
+    !activeGroup?.progress?.requestId && activeSnapshot?.messages.length === 0 &&
+    !activeSnapshot.run && !activeSnapshot.hasOlder && activeSnapshot.olderCursor === null;
   const bindingScope =
-    boundRoleView && recruitingCacheScope && knownThreadId ? recruitingCacheScope : null;
+    (boundRoleView || emptyRoleChat) && recruitingCacheScope && knownThreadId ? recruitingCacheScope : null;
   // The shared keyed read: a live refresh revalidates the binding in place, and a read in flight
   // is kept rather than abandoned, so the workbench keeps its role while the search runs.
   const binding = useKeyedRead<{ workspace: BindingWorkspace | null }>(
@@ -318,6 +324,11 @@ export function useShellRecruiting({
     [boundRoleView, knownThreadId, recruitingRefresh, binding.data],
   );
   const boundCrmTarget = currentBindingRead?.workspace?.crmTarget;
+  const definition = currentBindingRead?.workspace?.revision;
+  const showRoleWelcome =
+    emptyRoleChat && !boundCrmTarget && definition?.revision === 1 &&
+    !definition.brief && !definition.sourceRefs.length && !definition.criteria.length &&
+    !definition.preferences.length && !definition.definitionQuestions.length;
   const boundCrmSelection: CrmBrowseSelection | undefined = boundCrmTarget
     ? {
         serverId: boundCrmTarget.target.mcpServerId,
@@ -1200,6 +1211,7 @@ export function useShellRecruiting({
   }
 
   return {
+    showRoleWelcome,
     currentWorkspaceRead,
     activeSnapshot,
     recruitingWorkspaceView,

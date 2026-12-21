@@ -9,6 +9,7 @@ import {
   TabsContent,
 } from "@rakazo/ui-web";
 import type { VirtualItem } from "@tanstack/react-virtual";
+import { ListFilter, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { lazyPanel } from "../../shared/components/ErrorBoundary";
 import { withFeatureMessages } from "../../shared/i18n";
@@ -32,6 +33,7 @@ export function RecruitingEvidenceTab({
 }) {
   const { t } = useLingui();
   const [insights, setInsights] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   useEffect(() => setInsights(false), [model.workspace?.role.id]);
   const {
     shortlistWeekFilter,
@@ -44,7 +46,6 @@ export function RecruitingEvidenceTab({
     onDiscussCandidate,
     onImportFile,
     onAddCandidate,
-    presentation,
     view,
     shortlistFilterId,
     snapshot,
@@ -52,6 +53,7 @@ export function RecruitingEvidenceTab({
     setFeedbackRefresh,
     setCandidateList,
     contactsView,
+    shortlistView,
     candidateView,
     filteredShortlistWeek,
     candidateFilters,
@@ -70,7 +72,16 @@ export function RecruitingEvidenceTab({
     candidateMoreLoading,
     setShortlist,
   } = model;
-  const listedSearch = candidatePage?.searches?.find((search) => search.id === candidatePage.search);
+  const activeFilters = [
+    candidateFilters.rankingGroup,
+    candidateFilters.state,
+    candidateFilters.sourceEffectId,
+    !shortlistView && candidateFilters.shortlisted,
+    candidateFilters.starred,
+  ].filter(Boolean).length;
+  const listedSearch = candidatePage?.searches?.find(
+    (search) => search.id === candidatePage.search,
+  );
   const candidateKeys = useMemo(
     () => candidatePage?.items.map((item) => item.candidateKey),
     [candidatePage],
@@ -91,37 +102,120 @@ export function RecruitingEvidenceTab({
       </TabsContent>
     );
   return (
-    <TabsContent value="evidence" className="space-y-4">
+    <TabsContent value="evidence" className="@container/results min-w-0 space-y-2">
       {workspace ? (
         <>
-          {view === "shortlist" ? (
-            <div className="flex justify-end">
-              <Button size="sm" variant="outline" onClick={() => setInsights(true)}>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className={filteredShortlistWeek ? "hidden" : "contents"}>
+              <div className="relative min-w-0 basis-full @xl/results:min-w-44 @xl/results:flex-1">
+                <Search
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  className="pl-9"
+                  aria-label={t`Search candidates`}
+                  placeholder={t`Search candidates`}
+                  value={candidateFilters.query ?? ""}
+                  onChange={(event) =>
+                    setCandidateFilters((current) => ({
+                      ...current,
+                      query: event.target.value || undefined,
+                    }))
+                  }
+                />
+              </div>
+              <Button
+                variant="outline"
+                aria-expanded={filtersOpen}
+                aria-controls={`${shortlistFilterId}-filters`}
+                onClick={() => setFiltersOpen((open) => !open)}
+              >
+                <ListFilter aria-hidden />
+                <Trans>Filter</Trans>
+                {activeFilters > 0 ? (
+                  <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums">
+                    {activeFilters}
+                  </span>
+                ) : null}
+              </Button>
+              {activeFilters > 0 ? (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  title={t`Clear filters`}
+                  aria-label={t`Clear filters`}
+                  onClick={() =>
+                    setCandidateFilters((current) => ({
+                      ...current,
+                      rankingGroup: undefined,
+                      state: undefined,
+                      sourceEffectId: undefined,
+                      shortlisted: shortlistView ? current.shortlisted : undefined,
+                      starred: undefined,
+                    }))
+                  }
+                >
+                  <X aria-hidden />
+                </Button>
+              ) : null}
+              {candidatePage ? (
+                <NativeSelect
+                  className="min-w-0 max-w-full flex-auto @lg/results:flex-none"
+                  aria-label={t`Candidate sort`}
+                  value={candidateFilters.sort ?? "ranking"}
+                  onChange={(event) => {
+                    setCandidateFilters((current) => ({
+                      ...current,
+                      sort: event.target.value as ListRecruitingCandidatesInput["sort"],
+                    }));
+                    setCandidateList((current) => ({ ...current, userSort: true }));
+                  }}
+                >
+                  <NativeSelectOption value="ranking">
+                    <Trans>Best match</Trans>
+                  </NativeSelectOption>
+                  {candidatePage.sortAvailability.rank ? (
+                    <NativeSelectOption value="rank">
+                      <Trans>Rank</Trans>
+                    </NativeSelectOption>
+                  ) : null}
+                  {candidatePage.sortAvailability.tier ? (
+                    <NativeSelectOption value="tier">
+                      <Trans>Match tier</Trans>
+                    </NativeSelectOption>
+                  ) : null}
+                  {candidatePage.sortAvailability.score ? (
+                    <NativeSelectOption value="score">
+                      <Trans>Match score</Trans>
+                    </NativeSelectOption>
+                  ) : null}
+                  <NativeSelectOption value="name">
+                    <Trans>Name</Trans>
+                  </NativeSelectOption>
+                  <NativeSelectOption value="recent">
+                    <Trans>Recently discovered</Trans>
+                  </NativeSelectOption>
+                </NativeSelect>
+              ) : null}
+            </div>
+            {view === "shortlist" ? (
+              <Button variant="outline" onClick={() => setInsights(true)}>
                 <Trans>View insights</Trans>
               </Button>
-            </div>
-          ) : null}
-          <div
+            ) : null}
+          </div>
+          <fieldset
+            id={`${shortlistFilterId}-filters`}
+            aria-label={t`Filter`}
             className={
-              filteredShortlistWeek
-                ? "hidden"
-                : presentation === "workspace"
-                  ? "hire-results-filters flex flex-wrap gap-2"
-                  : "flex flex-wrap gap-2"
+              filtersOpen && !filteredShortlistWeek
+                ? "flex min-w-0 flex-wrap items-center gap-3 rounded-lg border p-3"
+                : "hidden"
             }
           >
-            <Input
-              aria-label={t`Search candidates`}
-              placeholder={t`Search candidates`}
-              value={candidateFilters.query ?? ""}
-              onChange={(event) =>
-                setCandidateFilters((current) => ({
-                  ...current,
-                  query: event.target.value || undefined,
-                }))
-              }
-            />
             <NativeSelect
+              className="min-w-0 max-w-full flex-auto"
               aria-label={t`Role match grade`}
               value={candidateFilters.rankingGroup ?? "all"}
               onChange={(event) =>
@@ -147,6 +241,7 @@ export function RecruitingEvidenceTab({
               </NativeSelectOption>
             </NativeSelect>
             <NativeSelect
+              className="min-w-0 max-w-full flex-auto"
               aria-label={t`Current hard requirements`}
               value={candidateFilters.state ?? "all"}
               onChange={(event) =>
@@ -172,45 +267,8 @@ export function RecruitingEvidenceTab({
                 <Trans>Ineligible</Trans>
               </NativeSelectOption>
             </NativeSelect>
-            {candidatePage ? (
-              <NativeSelect
-                aria-label={t`Candidate sort`}
-                value={candidateFilters.sort ?? "ranking"}
-                onChange={(event) => {
-                  setCandidateFilters((current) => ({
-                    ...current,
-                    sort: event.target.value as ListRecruitingCandidatesInput["sort"],
-                  }));
-                  setCandidateList((current) => ({ ...current, userSort: true }));
-                }}
-              >
-                <NativeSelectOption value="ranking">
-                  <Trans>Best match</Trans>
-                </NativeSelectOption>
-                {candidatePage.sortAvailability.rank ? (
-                  <NativeSelectOption value="rank">
-                    <Trans>Rank</Trans>
-                  </NativeSelectOption>
-                ) : null}
-                {candidatePage.sortAvailability.tier ? (
-                  <NativeSelectOption value="tier">
-                    <Trans>Match tier</Trans>
-                  </NativeSelectOption>
-                ) : null}
-                {candidatePage.sortAvailability.score ? (
-                  <NativeSelectOption value="score">
-                    <Trans>Match score</Trans>
-                  </NativeSelectOption>
-                ) : null}
-                <NativeSelectOption value="name">
-                  <Trans>Name</Trans>
-                </NativeSelectOption>
-                <NativeSelectOption value="recent">
-                  <Trans>Recently discovered</Trans>
-                </NativeSelectOption>
-              </NativeSelect>
-            ) : null}
             <NativeSelect
+              className="min-w-0 max-w-full flex-auto"
               aria-label={t`Research round`}
               disabled={!snapshot}
               value={
@@ -243,7 +301,7 @@ export function RecruitingEvidenceTab({
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            {!(presentation === "workspace" && view === "shortlist") ? (
+            {!shortlistView ? (
               <label htmlFor={shortlistFilterId} className="flex items-center gap-2">
                 <Checkbox
                   id={shortlistFilterId}
@@ -289,8 +347,7 @@ export function RecruitingEvidenceTab({
                 <Trans>No next step</Trans>
               </label>
             ) : null}
-
-          </div>
+          </fieldset>
           {candidatePage?.searches && !filteredShortlistWeek ? (
             <fieldset className="flex flex-wrap gap-1" aria-label={t`Searches`}>
               {candidatePage.searches.map((search, index) => (
@@ -317,7 +374,7 @@ export function RecruitingEvidenceTab({
               </Button>
             </fieldset>
           ) : null}
-          {!contactsView && !(presentation === "workspace" && view === "shortlist") ? (
+          {!contactsView && !shortlistView ? (
             <fieldset className="flex gap-1" aria-label={t`Saved candidates`}>
               <Button
                 size="sm"
@@ -344,13 +401,7 @@ export function RecruitingEvidenceTab({
           {contactsView ? (
             <ContactsTab
               onClearFilters={
-                candidateFilters.query?.trim() ||
-                candidateFilters.rankingGroup ||
-                candidateFilters.state ||
-                candidateFilters.shortlisted ||
-                candidateFilters.starred ||
-                candidateFilters.sourceEffectId ||
-                candidatePage?.search
+                candidateFilters.query?.trim() || activeFilters || candidatePage?.search
                   ? () => setCandidateFilters(({ sort }) => ({ sort, search: "all" }))
                   : undefined
               }
@@ -392,10 +443,13 @@ export function RecruitingEvidenceTab({
                   (!candidateFilters.rankingGroup ||
                     candidateFilters.rankingGroup === "unscored") &&
                   !candidateFilters.shortlisted &&
+                  !candidateFilters.starred &&
+                  !candidateFilters.state &&
                   !candidateFilters.sourceEffectId &&
                   !candidatePage?.search,
                 query: candidateFilters.query,
-                ...(listedSearch?.counted !== undefined && candidatePage?.total === listedSearch.people
+                ...(listedSearch?.counted !== undefined &&
+                candidatePage?.total === listedSearch.people
                   ? { counted: listedSearch.counted }
                   : {}),
                 selectedKey: selection?.candidateKey,
@@ -417,7 +471,7 @@ export function RecruitingEvidenceTab({
             <TabLoading />
           ) : null}
           {!contactsView && candidatePage ? (
-            presentation === "workspace" && view === "shortlist" ? (
+            shortlistView ? (
               <ShortlistDirectory model={model} />
             ) : (
               <RecruitingLegacyResults

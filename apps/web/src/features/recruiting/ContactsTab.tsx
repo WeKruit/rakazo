@@ -321,10 +321,10 @@ export function ContactsTab(
   }, [pendingDetail, rows, profile.data, props.roleId]);
 
   const toolbar = (
-    <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:w-auto sm:flex-auto text-xs text-muted-foreground">
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground @lg/directory:w-auto @lg/directory:flex-auto">
       {total !== null ? (
         <p
-          className="whitespace-nowrap"
+          className="font-medium tabular-nums"
           data-count="people"
           data-count-value={total}
           data-count-scope={filter || !(sourced?.includeCrm ?? true) || sourced?.unscoredThreadId ? "filtered" : "role"}
@@ -347,7 +347,7 @@ export function ContactsTab(
           onClick={() => setAdding(true)}
         >
           <UserPlus size={14} aria-hidden />
-          <span className="@lg/directory:sr-only @3xl/directory:not-sr-only">
+          <span className="@lg/directory:sr-only @4xl/directory:not-sr-only">
             <Trans>Add candidate</Trans>
           </span>
         </Button>
@@ -364,7 +364,7 @@ export function ContactsTab(
           onClick={() => importInput.current?.click()}
         >
           <Upload size={14} aria-hidden />
-          <span className="@lg/directory:sr-only @3xl/directory:not-sr-only">
+          <span className="@lg/directory:sr-only @4xl/directory:not-sr-only">
             <Trans>Import CSV</Trans>
           </span>
         </Button>
@@ -414,7 +414,7 @@ export function ContactsTab(
           ) : null}
         </div>
       ) : null}
-      {!rows.length && (props.onRefine || props.onImport) ? (
+      {!rows.length && (props.onRefine || props.onImport || props.onAddCandidate) ? (
         <div className="mb-2">{toolbar}</div>
       ) : null}
       {!sourced && list.crm.status !== "loading" && list.crm.status !== "failed" ? (

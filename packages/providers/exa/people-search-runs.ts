@@ -15,6 +15,15 @@ export interface PeopleSearchRunOptions {
   signal?: AbortSignal;
 }
 
+function runKey(options: PeopleSearchRunOptions = {}) {
+  return options.apiKey ?? process.env.EXA_API_KEY?.trim();
+}
+
+/** A saved MCP connection can serve web reads but cannot authorize native REST runs. */
+export function hasPeopleSearchRunKey(): boolean {
+  return Boolean(runKey());
+}
+
 /** The provider's terminal run statuses; any other status is still working. */
 export function peopleSearchRunEnded(status: unknown): boolean {
   return typeof status === "string" && ENDED.has(status);
@@ -34,7 +43,7 @@ export async function callPeopleSearchRun(
   args: Record<string, unknown>,
   options: PeopleSearchRunOptions = {},
 ): Promise<CallToolResult> {
-  const apiKey = options.apiKey ?? process.env.EXA_API_KEY?.trim();
+  const apiKey = runKey(options);
   if (!apiKey)
     return errorResult({
       error: "no people-search key on this server",
@@ -109,7 +118,7 @@ export async function lookupPeopleSearchCreations(
   since: Date,
   options: PeopleSearchRunOptions = {},
 ): Promise<Map<string, Record<string, unknown> & { id: string }>> {
-  const apiKey = options.apiKey ?? process.env.EXA_API_KEY?.trim();
+  const apiKey = runKey(options);
   if (!apiKey) throw new Error("People search credentials are unavailable for reconciliation.");
   const wanted = new Set(tokens);
   const matches = new Map<string, Record<string, unknown> & { id: string }>();
@@ -177,7 +186,7 @@ export async function readPeopleSearchEvents(
   previous: PeopleSearchPreview | null,
   options: PeopleSearchRunOptions = {},
 ): Promise<PeopleSearchPreview | null> {
-  const apiKey = options.apiKey ?? process.env.EXA_API_KEY?.trim();
+  const apiKey = runKey(options);
   if (!apiKey) throw new Error("Search progress credentials are unavailable.");
   const timeout = AbortSignal.timeout(4000);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;

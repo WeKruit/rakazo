@@ -1,6 +1,7 @@
 export { cancelPeopleSearchRuns, type PeopleSearchCancelOutcome } from "./people-search-cancel.js";
 export {
   callPeopleSearchRun,
+  hasPeopleSearchRunKey,
   lookupPeopleSearchCreations,
   PeopleSearchConnectError,
   type PeopleSearchPreview,

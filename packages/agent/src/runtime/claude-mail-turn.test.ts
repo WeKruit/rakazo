@@ -536,6 +536,7 @@ it("uses the SDK preset and accepts an ordinary reply without a question or outp
   });
   const options = native.query.mock.lastCall![0].options;
   expect(options.systemPrompt).toMatchObject({ type: "preset", preset: "claude_code", append: expect.any(String) });
+  expect(options.systemPrompt.append).not.toContain("call get_message");
   expect(options.outputFormat).toBeUndefined();
   expect(native.post.mock.calls.map((call) => call[1])).toContain("Aurora");
 });

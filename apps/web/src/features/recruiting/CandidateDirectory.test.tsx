@@ -2,7 +2,7 @@
 import type { RecruitingCandidateReport } from "@rakazo/contracts";
 import { projectRecruitingCandidateReport } from "@rakazo/core";
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -461,6 +461,26 @@ it("shows education from a graded row and from the saved profile when the newest
   expect(cells[1]).toContain("Example Institute of Technology");
   expect(cells[1]).toContain("Operations research");
   expect(cells[2]).toContain("Applied mathematics");
+});
+
+it("keeps the same individual selection across cards, board and table", async () => {
+  const rows = [row("one"), row("two")];
+  function Directory() {
+    const [keys, set] = useState(new Set(["one"]));
+    return <CandidateDirectory rows={rows} selection={{ keys, set }} onOpen={vi.fn()} board />;
+  }
+  const { view } = await mount(<Directory />);
+  const check = (name: string) =>
+    view.querySelector<HTMLElement>(`[aria-label="Select Candidate ${name}"]`)!;
+  await act(async () => button(view, "Cards").click());
+  await act(async () => check("two").click());
+  await act(async () => button(view, "Board").click());
+  expect(check("one").getAttribute("aria-checked")).toBe("true");
+  expect(check("two").getAttribute("aria-checked")).toBe("true");
+  await act(async () => check("one").click());
+  await act(async () => button(view, "Table").click());
+  expect(check("one").getAttribute("aria-checked")).toBe("false");
+  expect(check("two").getAttribute("aria-checked")).toBe("true");
 });
 
 it("shows the same people in a board grouped only by their recorded states", async () => {

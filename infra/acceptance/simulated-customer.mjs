@@ -128,7 +128,7 @@ import {
   interestReplyProblems,
 } from "./candidate-actors.mjs";
 import { PERSONAS, JOURNEYS as WRITTEN } from "./simulated-journeys.mjs";
-import { recruiterMove } from "./recruiter-input-journeys.mjs";
+import { recruiterView } from "./recruiter-input-journeys.mjs";
 import { RECRUITING_STANDING_REQUIREMENTS } from "../../packages/core/src/recruiting-standing-requirements.ts";
 
 /**
@@ -823,7 +823,7 @@ async function replyAfter(journey, rpc, since, action, quick = false, verifyMode
   return actionReplyTimes(rpc, since, action);
 }
 
-const SIMULATOR_RULES = `You play a recruiter using a recruiting assistant called Kruit, to test it the way a real customer would. Stay in character: write the way this person writes (language, length, tone), but make each message mean what your goal means: if a stranger could read it as a different question, reword it. Decide your next move from what Kruit actually said and showed, not from what it should have said. If Kruit did not answer what you asked, did not do what you asked, or said something you doubt, push back the way this person would. Never explain that you are testing. Roles on the shared test deployment also list three internal test contacts the product adds itself (Adam.ylol, Admin1, Noah.Liu): they are known fixtures, not candidates; leave them alone (never ask to post, count or delete them). Answer with one JSON object and nothing else:
+const SIMULATOR_RULES = `You play a recruiter using a recruiting assistant called Kruit, to test it the way a real customer would. Stay in character: write the way this person writes (language, length, tone), and let follow-ups rely on shared context. Do not expand fragments into standalone instructions for a stranger. Decide your next move from what Kruit actually said and showed, not from what it should have said. If Kruit did not answer what you asked, did not do what you asked, or said something you doubt, push back the way this person would. Never explain that you are testing. Roles on the shared test deployment also list three internal test contacts the product adds itself (Adam.ylol, Admin1, Noah.Liu): they are known fixtures, not candidates; leave them alone (never ask to post, count or delete them). Answer with one JSON object and nothing else:
 {"action": "say" | "answer_card" | "approve_send" | "approve_send_always" | "deny_send" | "stop" | "wait" | "done", "card": <index of the card for answer_card/approve_send/deny_send>, "text": "<your message, or your typed answer for answer_card; approve_send only presses the card's button, except on a card explicitly marked EDITABLE REPLY where text replaces the whole email. On a read-only draft use say to request the edit and inspect the new card before approval; for deny_send, text is what you want changed and is sent as your message right after the button>", "chat": "<optional: the chat to write in, by name; omit to stay in your starting conversation>", "attach": "<optional, with say: the name of one of your files to attach to this message>", "people": <how many new people this message asks Kruit to find or show now: "find 10" is 10, "swap these two" is 2, a first search with no number is 10, a later "more like these" with no number is 3; 0 when it asks for none>, "goal": "<which goal this move serves>", "goalId": <that goal's number in your list>, "feeling": "<one line: how this person feels about Kruit's last reply>"}
 Use "stop" only when a goal tells you to press Stop: name the role chat in "chat"; you press its Stop button and write nothing. Before you wait, answer any question Kruit asked you in any of your chats that a goal or what you know tells you to answer. Use "wait" only when a goal tells you to wait or step away, and only as often as it says: you write nothing and come back when Kruit writes to you, or after a few minutes. Use "done" when every goal is met, or when you have pushed back twice on the same goal and got nowhere (say which goal in "goal"). A goal that needs a result (people found, a send, a reply) is met only when the result is there: while Kruit is still working on it, wait for it instead of ending. Edit an EDITABLE REPLY yourself only when a goal or what you know tells you to; otherwise send it as shown or ask Kruit in chat for the change, so the test sees what Kruit wrote. A check Kruit has answered is met: if the answer shows something you wanted differently, say what you want instead of asking the same check again.`;
 // With --ui the recruiter works in the browser and can also open pages and press buttons.
@@ -929,8 +929,6 @@ function awayNote(turns) {
 }
 
 async function simulate(journey, turns, view, cards, screen, tag, since) {
-  const exact = recruiterMove(journey, turns.length);
-  if (exact) return exact;
   // A reused account's pages still show earlier tests; only this session's messages count.
   const earlier =
     journey.account && journey.account !== "restored" && screen
@@ -1120,6 +1118,20 @@ function noteBrokenTools(name, chats) {
     log(`gate stopped: ${gateStopped}`);
   }
 }
+
+// Read only the names displayed inside the already-open directory.
+async function visibleShortlist(page) {
+  return page.getByRole("region", { name: /^(Shortlist|候选名单)$/ }).evaluate((list) => ({
+    at: new Date().toISOString(),
+    path: location.pathname + location.search,
+    timeOrigin: performance.timeOrigin,
+    total: Number.parseInt(list.querySelector(":scope > header p")?.innerText, 10),
+    names: [...list.querySelectorAll("[data-candidate-name]")]
+      .filter(node => node.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+      .map(node => node.innerText.trim()),
+  }), undefined, { timeout: 10_000 });
+}
+
 async function play(journey, label, owner, mailbox, out) {
   let connectedDrafts;
   const panelGmail = journey.isolatedPanelGmail && process.env.RAKAZO_SIM_PRIVATE_PANEL === "1";
@@ -1428,7 +1440,13 @@ async function play(journey, label, owner, mailbox, out) {
     if (!name) return kruit;
     return (await groupsOf(rpc)).find((group) => group.name === name);
   };
+  let shortlistObserver, shortlistObservation;
   try {
+    if (journey.expectedShortlist) {
+      shortlistObserver = await openRecruiterWindow();
+      await shortlistObserver.openPage("shortlist", initialRole.groupId);
+      shortlistObservation = { before: await visibleShortlist(shortlistObserver.page) };
+    }
     for (let index = 0; index < journey.maxTurns || Date.now() < correspondenceUntil; index += 1) {
       reportingTurn = index + 1;
       if (gateStopped) throw new InfraError(`not played on: ${gateStopped}`);
@@ -1459,7 +1477,10 @@ async function play(journey, label, owner, mailbox, out) {
             persona: journey.persona, goals: journey.goals, facts: journey.facts(inboxesOf(journey), tag),
             chats, cards, screen, moves: turns,
           })), SIMULATOR, undefined, move => dialogMoveProblem(screen, move))
-        : await simulate(journey, turns, render(chats), cards, screen, tag, startedAt);
+        : journey.intent
+          ? await askJson(UI_RULES, JSON.stringify(recruiterView(journey, chats, cards, screen, turns)),
+              SIMULATOR, undefined, move => dialogMoveProblem(screen, move))
+          : await simulate(journey, turns, render(chats), cards, screen, tag, startedAt);
       // The planner model sometimes nests its text ({"text": {"zh": "…"}}); the recruiter types a string.
       if (move.text != null && typeof move.text !== "string")
         move.text =
@@ -1981,6 +2002,7 @@ async function play(journey, label, owner, mailbox, out) {
     const chats = await transcripts(rpc, startedAt, journey.chinese, true);
     const finalRecords = await records(rpc, startedAt, before);
     const finalRecordsAt = new Date().toISOString();
+    if (shortlistObserver) shortlistObservation.after = await visibleShortlist(shortlistObserver.page);
     const stateTimeline = await states.stop();
     const screenFirstSeen = ui ? await ui.firstSeen() : undefined;
     const finalVisibleCards = (await cardsOpen(rpc)).map(cardForReview);
@@ -2074,6 +2096,7 @@ async function play(journey, label, owner, mailbox, out) {
       : undefined;
     return {
       turns,
+      ...(shortlistObservation ? { shortlistObservation } : {}),
       ...(reporting ? {reportingResults: reporting.samples, originalProfiles: reportingProfiles, subsetCards} : {}),
       finalVisibleCards,
       ...(recipientInboxes ? { recipientInboxes } : {}),
@@ -2140,6 +2163,7 @@ async function play(journey, label, owner, mailbox, out) {
     }
     throw error;
   } finally {
+    await shortlistObserver?.close();
     if (reporting) await reporting.finish();
     await ui?.close();
     await states.stop();

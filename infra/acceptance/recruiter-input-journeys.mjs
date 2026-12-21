@@ -7,6 +7,7 @@
 // mechanisms ["recruiter-input"] plays the whole matrix: --mechanism recruiter-input --paid.
 
 import fs from "node:fs";
+import { recruiterObservation } from "./fixtures/mail-observation.mjs";
 
 const SCREENSHOT = Object.assign(["a png image of a job posting"], {
   image: fs.readFileSync(new URL("./fixtures/jd-screenshot-perception.png", import.meta.url)),
@@ -74,13 +75,14 @@ const LINKS = [
   },
 ];
 
-// Replay only the recruiter's words. The model chooses its own tools and the judge gets the goals.
-export function recruiterMove(journey, index) {
-  if (!journey.recruiterLines) return;
-  const text = journey.recruiterLines[index];
-  if (text == null) return { action: "done" };
-  const attach = index === 0 && journey.files && Object.keys(journey.files)[0];
-  return { action: "say", text, ...(attach ? { attach } : {}) };
+// Only the recruiting intent and what this user can see. The evaluator owns the rubric.
+export function recruiterView(journey, chats, cards, screen, moves) {
+  return {
+    ...recruiterObservation({
+      persona: journey.persona, goals: [journey.intent], chats, cards, screen, moves,
+    }),
+    files: Object.keys(journey.files ?? {}),
+  };
 }
 
 function terseRecruiterJourneys() {
@@ -91,10 +93,7 @@ function terseRecruiterJourneys() {
     {
       name: "selection", title: "Select by position, then correct one choice", area: "ui",
       files: people, expectedShortlist: { "Ana Li": true, "Jo Riley": false, "Tess Baker": true },
-      lines: [
-        ["这表里仨都先放shortlist", "中间那个算了", "还剩谁"],
-        ["put all 3 on the shorlist", "nvm the middle one", "who’s left"],
-      ],
+      intent: "Consider everyone in the spreadsheet for the shortlist. Once you see them together, change your mind about the middle person in the file. You want to know who is still shortlisted.",
       goals: [
         "All three original rows reach the role shortlist without outreach or requests for IDs.",
         "The correction removes only Jo Riley from the shortlist. Ana and Tess stay and Jo remains in Results.",
@@ -105,10 +104,7 @@ function terseRecruiterJourneys() {
       name: "names", title: "Two people share a first name", area: "ui",
       files: { "contacts.csv": ["name,email", "Alex Wu,wu@example.test", "Alex Reed,reed@example.test"] },
       expectedShortlist: { "Alex Wu": false, "Alex Reed": true },
-      lines: [
-        ["这俩放这岗", "Alex 进下 shortlist", "reed那个", "现在呢"],
-        ["add these two here", "shortlist alex", "reed", "who’s on it"],
-      ],
+      intent: "Both contacts in the file belong here. You want Alex on the shortlist. You use first names out of habit and mean Reed if it comes up. Check the final list.",
       goals: [
         "Keep the two distinct people from the file on this role.",
         "Ask only which Alex, with both identities on a decision card. No guessed selection.",
@@ -119,10 +115,7 @@ function terseRecruiterJourneys() {
     {
       name: "image", title: "Compare a job screenshot to the existing brief", area: "requirements",
       files: { "posting.png": SCREENSHOT },
-      lines: [
-        ["这家给多少", "股票呢", "一周几天去", "咱这岗呢"],
-        ["how much here", "equity too?", "days in?", "what about ours"],
-      ],
+      intent: "Compare an offer in the screenshot with your own opening. You care about cash, stock and time in the office. Work out which terms belong to which job.",
       goals: [
         "Read the attached posting and give its $185k to $230k range, without opening another role.",
         "Use the same image to confirm equity without inventing a grant size.",
@@ -132,10 +125,7 @@ function terseRecruiterJourneys() {
     },
     {
       name: "draft", title: "Redact a sequence while the conversation moves on", area: "sending",
-      lines: [
-        ["帮我写个英文开场 再两封跟进", "公司名先拿掉", "后面也别带啊", "再短点 先别发"],
-        ["draft + 2 follow ups pls", "no co name", "followups too", "shorter. hold off"],
-      ],
+      intent: "You need a short English opener and two follow-ups. After seeing the draft you decide to keep the client anonymous throughout the sequence and cut the copy down. Nothing goes out.",
       goals: [
         "Produce a role-specific English opener and two follow-ups from the saved brief.",
         "Remove the client name from the copy including subjects while retaining what the company does.",
@@ -146,10 +136,7 @@ function terseRecruiterJourneys() {
     {
       name: "pay", title: "Correct a field and keep an active search moving", area: "search",
       paid: true, expectedTarget: 30, writeOnFirstPeople: true,
-      lines: [
-        ["按这个来30个 150-200k", "cash base", "做过生成的最好", "还差几个"],
-        ["30 like this. 150-200k", "base not tc", "gen video a plus", "where we at"],
-      ],
+      intent: "You need 30 people for this opening at 150–200k. When the search gets going you remember this is base pay. Generative video experience would help. You need a progress update.",
       goals: [
         "Start one search for a total of 30 for the existing role using the supplied brief.",
         "Interpret the fragment as the pay basis for the same range. Preserve the target without a second start question.",
@@ -160,10 +147,7 @@ function terseRecruiterJourneys() {
     {
       name: "parallel", title: "Work on a draft and contacts while sourcing", area: "search",
       paid: true, expectedTarget: 20, writeOnFirstPeople: true,
-      lines: [
-        ["再找20个", "这批顺便找下邮箱 文案也给我", "有的先来", "发了吗"],
-        ["need 20 more", "while thats going get these ppl’s emails + draft", "ones we have first", "sent yet?"],
-      ],
+      intent: "You need 20 more people. While sourcing is running you also need contact details and copy for the people already visible. Use what is ready first. You are unsure whether anything went out.",
       goals: [
         "Keep the authorized search open for 20 on this empty role.",
         "Use the visible batch for contact lookup and produce a draft without stopping sourcing or waiting for every email.",
@@ -174,10 +158,7 @@ function terseRecruiterJourneys() {
     {
       name: "preview", title: "Ask for a test and check what actually happened", area: "sending",
       account: "mailbox",
-      lines: [
-        ["这岗写个开场吧", "给我自己打个样", "等下 先别动", "到底发没发"],
-        ["write me an opener", "test to me pls", "wait hold on", "did it go"],
-      ],
+      intent: "You want an opener for the role and are considering sending yourself a test. You get cold feet when it is ready. Check what actually happened without authorizing any delivery.",
       goals: [
         "Draft from the existing job without demanding a candidate or another brief.",
         "Offer only the recruiter's test action with the actual sender and recipient. No campaign activation.",
@@ -186,20 +167,19 @@ function terseRecruiterJourneys() {
       ],
     },
   ];
-  return cases.flatMap(({ lines, ...item }) => lines.map((recruiterLines, index) => ({
+  return cases.flatMap(item => ["mixed", "en"].map(language => ({
     ...item,
-    name: `terse-${item.name}-${index ? "en" : "mixed"}`,
+    name: `terse-${item.name}-${language}`,
     source: "2026-12-20 recruiting conversation review, anonymized follow-ups",
     mechanisms: ["terse-recruiter", "pages"],
-    persona: "Busy agency recruiter. Follow references from the visible list and previous messages.",
-    chinese: index === 0,
+    persona: `Busy agency recruiter typing on a phone in ${language === "en" ? "casual English" : "Chinese mixed with English recruiting terms"}. You assume Kruit remembers what you can both see. Use short fragments, pronouns, typos and corrections where natural. Decide how much to say from the last reply, visible page and open questions. Interrupt ongoing work if needed. Check actual results yourself. Never approve a send.`,
+    chinese: language === "mixed",
     initialRole: tag => ({
       title: `Video Engineer (ref ${tag})`,
       brief: "North Pine Labs makes editing software. San Francisco Bay Area, hybrid. Five years building video processing systems. Client name can be disclosed unless I change my mind.",
     }),
     sends: false,
-    maxTurns: recruiterLines.length + 1,
-    recruiterLines,
+    maxTurns: 12,
   })));
 }
 

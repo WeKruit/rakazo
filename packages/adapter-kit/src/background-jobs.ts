@@ -8,6 +8,8 @@ import type {
   BackgroundJobPayloads,
 } from "./types.js";
 
+export const RECHECK_JOB_BATCH = 200;
+
 const payloadSchemas = {
   "routine.wakeup": z.object({
     routineId: z.string().min(1),
@@ -79,7 +81,7 @@ const payloadSchemas = {
     automatic: z.literal(true).optional(),
     roleId: z.string().min(1),
     requirementsRevision: z.number().int().positive(),
-    candidateKeys: z.array(z.string().min(1)).min(1).max(200),
+    candidateKeys: z.array(z.string().min(1)).min(1).max(RECHECK_JOB_BATCH),
     /** Only the role's nice-to-haves are read; the grade and hard findings stay (P2). */
     preferencesOnly: z.literal(true).optional(),
   }),

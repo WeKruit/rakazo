@@ -498,7 +498,7 @@ export async function createApp(
           email: user.email,
           isDeploymentOwner: false,
         },
-        { sandboxKind: env.sandboxProvider, firstPartyMcpUrl: env.firstPartyMcpUrl },
+        { sandboxKind: env.sandboxProvider, firstPartyMcpUrl: env.firstPartyMcpUrl, jobs },
       );
     },
     onEmailError: (error) => getLogger().error("transactional email delivery failed", error),

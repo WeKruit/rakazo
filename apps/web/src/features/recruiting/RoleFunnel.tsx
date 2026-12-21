@@ -78,7 +78,10 @@ export function RoleFunnel({
     },
   ] as const;
   return (
-    <ol aria-label={t`Role progress`} className="flex flex-wrap items-center gap-1 text-sm">
+    <ol
+      aria-label={t`Role progress`}
+      className="@container/funnel flex flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-1 text-sm"
+    >
       {stages.map((stage, index) => {
         const next = new URLSearchParams(params);
         next.set("view", stage.view);
@@ -86,17 +89,17 @@ export function RoleFunnel({
         if ("mail" in stage) next.set("mail", stage.mail);
         else next.delete("mail");
         return (
-          <li key={stage.key} className="flex items-center gap-1">
+          <li key={stage.key} className="flex flex-auto items-center gap-1">
             {index ? (
-              <ChevronRight size={14} aria-hidden className="text-muted-foreground" />
+              <ChevronRight size={14} aria-hidden className="hidden text-muted-foreground @3xl/funnel:block" />
             ) : null}
             <Link
               to={`?${next}`}
               data-stage={stage.key}
-              className="flex items-baseline gap-1.5 rounded-md px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              className="flex flex-1 items-center justify-center gap-2 rounded-md px-2 py-1.5 text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
               <span>{stage.label}</span>
-              <span className="font-semibold text-foreground tabular-nums">
+              <span className="min-w-5 rounded-md bg-background px-1.5 text-center text-xs font-semibold leading-5 text-foreground tabular-nums">
                 {stage.count === null ? (
                   "—"
                 ) : (

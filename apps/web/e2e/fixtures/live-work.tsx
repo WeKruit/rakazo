@@ -49,15 +49,31 @@ const stagedStart: ProductEvent[] = [
   }),
   event(2, "run.started", 0, { trigger: "user" }),
   event(3, "agent.tool.called", 1, { name: "recruiting_role", executionId: "e1" }),
-  event(4, "agent.tool.completed", 2, { name: "recruiting_role", executionId: "e1" }),
+  event(4, "agent.tool.completed", 2, {
+    name: "recruiting_role",
+    executionId: "e1",
+    durationMs: 1_000,
+  }),
   event(5, "agent.tool.called", 3, { name: "delegate_work", executionId: "e2" }),
-  event(6, "agent.tool.completed", 4, { name: "delegate_work", executionId: "e2" }),
+  event(6, "agent.tool.completed", 4, {
+    name: "delegate_work",
+    executionId: "e2",
+    durationMs: 1_000,
+  }),
   event(7, "run.started", 5, { trigger: "follow_up" }),
   event(8, "run.completed", 5, {}, "run-1"),
   event(9, "agent.tool.called", 6, { name: "mcp__autumn__research", executionId: "e3" }),
-  event(10, "agent.tool.completed", 20, { name: "mcp__autumn__research", executionId: "e3" }),
+  event(10, "agent.tool.completed", 20, {
+    name: "mcp__autumn__research",
+    executionId: "e3",
+    durationMs: 14_000,
+  }),
   event(11, "agent.tool.called", 21, { name: "recruiting_candidates", executionId: "e4" }),
-  event(12, "agent.tool.completed", 30, { name: "recruiting_candidates", executionId: "e4" }),
+  event(12, "agent.tool.completed", 30, {
+    name: "recruiting_candidates",
+    executionId: "e4",
+    durationMs: 9_000,
+  }),
   event(13, "agent.tool.called", 31, { name: "mcp__autumn__get_rows", executionId: "e5" }),
 ];
 
@@ -71,6 +87,7 @@ const events: ProductEvent[] = staged
             event(14, "agent.tool.completed", 60, {
               name: "mcp__autumn__get_rows",
               executionId: "e5",
+              durationMs: 29_000,
             }),
             event(15, "thread.message.created", 72, {
               messageId: "reply-1",
@@ -91,16 +108,22 @@ const events: ProductEvent[] = staged
       event(4, "agent.tool.completed", 2, {
         name: "recruiting_role",
         executionId: "e1",
+        durationMs: 1_000,
         ...(params.has("outcomes") ? { outcome: "error" } : {}),
       }),
       event(5, "agent.tool.called", 3, { name: "mcp__autumn__research", executionId: "e2" }),
       event(6, "agent.tool.completed", 20, {
         name: "mcp__autumn__research",
         executionId: "e2",
+        durationMs: 17_000,
         ...(params.has("outcomes") ? { outcome: "succeeded", lookup: { found: 3 } } : {}),
       }),
       event(7, "agent.tool.called", 21, { name: "recruiting_candidates", executionId: "e3" }),
-      event(8, "agent.tool.completed", 30, { name: "recruiting_candidates", executionId: "e3" }),
+      event(8, "agent.tool.completed", 30, {
+        name: "recruiting_candidates",
+        executionId: "e3",
+        durationMs: 9_000,
+      }),
       event(9, "agent.tool.called", 31, { name: "mcp__autumn__get_rows", executionId: "e4" }),
       ...(params.get("state")
         ? [
@@ -118,6 +141,7 @@ const events: ProductEvent[] = staged
             event(10, "agent.tool.completed", 60, {
               name: "mcp__autumn__get_rows",
               executionId: "e4",
+              durationMs: 29_000,
             }),
             event(11, "thread.message.created", 72, {
               messageId: "reply-1",

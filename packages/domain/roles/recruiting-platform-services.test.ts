@@ -1,8 +1,9 @@
+import { discoveryWarmJob } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { namesSupplier } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../../db/src/client.js";
-import { ensurePlatformServices } from "./recruiting-bootstrap.js";
+import { ensurePlatformServices, ensureRecruitingGrants } from "./recruiting-bootstrap.js";
 
 const actor: Actor = {
   userId: "person-a",
@@ -23,7 +24,7 @@ function fixture(
     installed?: boolean;
     lead?: boolean;
     linked?: number;
-    grants?: { id: string; allowAllTools: boolean; allowedTools: string[] }[];
+    grants?: { id: string; botId: string; allowAllTools: boolean; allowedTools: string[] }[];
     /** The crew's retired Reviewer bots that are not archived yet. */
     reviewers?: { id: string; archivedAt?: Date }[];
     /** Connected Google Calendars and the Scheduling bots of the crew. */
@@ -100,9 +101,10 @@ function fixture(
           : (options.grants ?? []),
       ),
       updateMany: vi.fn(async () => ({ count: 1 })),
-      createMany: vi.fn(async () => {
+      createMany: vi.fn(async () => ({ count: 1 })),
+      createManyAndReturn: vi.fn(async ({ data }: { data: { botId: string }[] }) => {
         missing[current] = [];
-        return { count: 1 };
+        return data;
       }),
     },
   };
@@ -116,6 +118,35 @@ function fixture(
 }
 
 describe("ensurePlatformServices", () => {
+  it("repairs only incomplete grants before role discovery, skipping ready or disabled services", async () => {
+    const f = fixture({
+      missing: { fullenrich: ["main-bot"] },
+      grants: [{ id: "old", botId: "main-bot", allowAllTools: false, allowedTools: ["web_search_advanced_exa"] }],
+    });
+    const grant = (slug: string, endpoint: string, enabled = true) => ({
+      server: { slug, endpoint, enabled }, allowAllTools: false, allowedTools: ["web_search_advanced_exa"],
+    });
+    const search = grant("people-search", SEARCH);
+    const bot = {
+      name: "Main", spawnKey: "recruiting:person-a:main",
+      mcpServers: [search, grant("instantly", "https://mcp.instantly.ai/mcp", false)],
+    };
+    await ensureRecruitingGrants(f.prisma, actor, undefined, bot);
+    expect(f.tx.mcpServer.create).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({ slug: "fullenrich" }),
+    });
+    expect(f.tx.botMcpServer.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "old" }),
+      data: { allowedTools: ["web_search_advanced_exa", "agent_run"] },
+    });
+    search.allowedTools.push("agent_run");
+    bot.mcpServers.push(grant("fullenrich", ENRICH));
+    const ready = fixture();
+    await ensureRecruitingGrants(ready.prisma, actor, undefined, bot);
+    expect(ready.tx.capabilityInstall.count).not.toHaveBeenCalled();
+    expect(ready.tx.botMcpServer.findMany).not.toHaveBeenCalled();
+  });
+
   it("archives the crew's retired Reviewer and leaves an account without one alone", async () => {
     const f = fixture({ reviewers: [{ id: "reviewer-bot" }] });
     await ensurePlatformServices(f.prisma, actor);
@@ -150,13 +181,22 @@ describe("ensurePlatformServices", () => {
 
   it("creates the services and links the crew members that predate them", async () => {
     const f = fixture({
-      missing: { "people-search": ["main-bot", "sourcer-bot"], fullenrich: ["outreach-bot"] },
+      missing: {
+        "people-search": ["main-bot", "sourcer-bot"],
+        fullenrich: ["main-bot", "outreach-bot"],
+      },
     });
-    await ensurePlatformServices(f.prisma, actor);
+    const enqueue = vi.fn(async () => {});
+    await ensurePlatformServices(f.prisma, actor, { enqueue });
+    expect(enqueue.mock.calls).toEqual(
+      ["main-bot", "sourcer-bot", "outreach-bot"].map((id) => [discoveryWarmJob(id)]),
+    );
+    enqueue.mockClear();
     expect(f.tx.mcpServer.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ slug: "people-search", endpoint: SEARCH }),
     });
-    expect(f.tx.botMcpServer.createMany).toHaveBeenCalledWith({
+    expect(f.tx.botMcpServer.createManyAndReturn).toHaveBeenCalledWith({
+      select: { botId: true },
       data: ["main-bot", "sourcer-bot"].map((botId) =>
         expect.objectContaining({
           botId,
@@ -167,8 +207,10 @@ describe("ensurePlatformServices", () => {
       ),
       skipDuplicates: true,
     });
-    expect(f.tx.botMcpServer.createMany).toHaveBeenCalledWith({
+    expect(f.tx.botMcpServer.createManyAndReturn).toHaveBeenCalledWith({
+      select: { botId: true },
       data: [
+        expect.objectContaining({ botId: "main-bot" }),
         expect.objectContaining({
           botId: "outreach-bot",
           serverId: "fullenrich",
@@ -177,9 +219,10 @@ describe("ensurePlatformServices", () => {
       ],
       skipDuplicates: true,
     });
-    f.tx.botMcpServer.createMany.mockClear();
-    await ensurePlatformServices(f.prisma, actor);
-    expect(f.tx.botMcpServer.createMany).not.toHaveBeenCalled();
+    f.tx.botMcpServer.createManyAndReturn.mockClear();
+    await ensurePlatformServices(f.prisma, actor, { enqueue });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(f.tx.botMcpServer.createManyAndReturn).not.toHaveBeenCalled();
   });
 
   // The model reads a connection's name and description (team roster, tool results), so a
@@ -208,7 +251,8 @@ describe("ensurePlatformServices", () => {
   it("gives outreach the plain web search only, which never fills Results", async () => {
     const f = fixture({ missing: { "people-search": ["outreach-bot"] } });
     await ensurePlatformServices(f.prisma, actor);
-    expect(f.tx.botMcpServer.createMany).toHaveBeenCalledWith({
+    expect(f.tx.botMcpServer.createManyAndReturn).toHaveBeenCalledWith({
+      select: { botId: true },
       data: [expect.objectContaining({ botId: "outreach-bot", allowedTools: ["web_search_exa"] })],
       skipDuplicates: true,
     });
@@ -224,13 +268,15 @@ describe("ensurePlatformServices", () => {
     expect(f.tx.mcpServer.create).not.toHaveBeenCalledWith({
       data: expect.objectContaining({ slug: "fullenrich" }),
     });
-    expect(f.tx.botMcpServer.createMany).toHaveBeenCalledWith({
+    expect(f.tx.botMcpServer.createManyAndReturn).toHaveBeenCalledWith({
+      select: { botId: true },
       data: [expect.objectContaining({ botId: "outreach-bot", serverId: "own" })],
       skipDuplicates: true,
     });
   });
 
   it("leaves unused customized or disabled connections and non-recruiting spaces alone", async () => {
+    const enqueue = vi.fn(async () => {});
     for (const server of [
       { id: "own", endpoint: "https://search.example.test/mcp", secretId: null, enabled: true },
       { id: "own", endpoint: SEARCH, secretId: "secret", enabled: true },
@@ -240,17 +286,18 @@ describe("ensurePlatformServices", () => {
         servers: { "people-search": server },
         missing: { "people-search": ["main-bot"] },
       });
-      await ensurePlatformServices(f.prisma, actor);
-      expect(f.tx.botMcpServer.createMany).not.toHaveBeenCalled();
+      await ensurePlatformServices(f.prisma, actor, { enqueue });
+      expect(f.tx.botMcpServer.createManyAndReturn).not.toHaveBeenCalled();
     }
     for (const none of [
       fixture({ lead: false, missing: { fullenrich: ["outreach-bot"] } }),
       fixture({ installed: false, missing: { fullenrich: ["outreach-bot"] } }),
     ]) {
-      await ensurePlatformServices(none.prisma, actor);
+      await ensurePlatformServices(none.prisma, actor, { enqueue });
       expect(none.tx.mcpServer.create).not.toHaveBeenCalled();
-      expect(none.tx.botMcpServer.createMany).not.toHaveBeenCalled();
+      expect(none.tx.botMcpServer.createManyAndReturn).not.toHaveBeenCalled();
     }
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("gives the people search's agent run to crews that already search", async () => {
@@ -258,13 +305,16 @@ describe("ensurePlatformServices", () => {
       grants: [
         {
           id: "searches",
+          botId: "sourcer-bot",
           allowAllTools: false,
           allowedTools: ["web_search_exa", "web_search_advanced_exa"],
         },
-        { id: "web", allowAllTools: false, allowedTools: ["web_search_exa"] },
+        { id: "web", botId: "outreach-bot", allowAllTools: false, allowedTools: ["web_search_exa"] },
       ],
     });
-    await ensurePlatformServices(f.prisma, actor);
+    const enqueue = vi.fn(async () => {});
+    await ensurePlatformServices(f.prisma, actor, { enqueue });
+    expect(enqueue.mock.calls).toEqual([[discoveryWarmJob("sourcer-bot")]]);
     expect(f.tx.botMcpServer.findMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         server: expect.objectContaining({ endpoint: SEARCH, enabled: true }),
@@ -377,7 +427,9 @@ describe("ensurePlatformServices", () => {
   it("connects every crew to the product's outreach mail, with no key from the user", async () => {
     // The crew lookup for this service includes Scheduling, so the fixture answers with it.
     const f = fixture({ scheduling: [{ id: "scheduling-bot" }] });
-    await ensurePlatformServices(f.prisma, actor);
+    const enqueue = vi.fn(async () => {});
+    await ensurePlatformServices(f.prisma, actor, { enqueue });
+    expect(enqueue.mock.calls).toEqual([[discoveryWarmJob("scheduling-bot")]]);
     expect(f.tx.mcpServer.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         slug: "instantly",
@@ -387,7 +439,8 @@ describe("ensurePlatformServices", () => {
     expect(
       f.tx.mcpServer.create.mock.calls.find(([c]) => c.data.slug === "instantly")?.[0].data,
     ).not.toHaveProperty("secretId");
-    expect(f.tx.botMcpServer.createMany).toHaveBeenCalledWith({
+    expect(f.tx.botMcpServer.createManyAndReturn).toHaveBeenCalledWith({
+      select: { botId: true },
       data: ["scheduling-bot"].map((botId) =>
         expect.objectContaining({
           botId,

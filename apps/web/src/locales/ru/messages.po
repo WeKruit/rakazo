@@ -3569,6 +3569,14 @@ msgstr "Участники ({GROUP_MEMBER_MIN} – {GROUP_MEMBER_MAX})"
 msgid "Members (pick {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 msgstr "Участники (выберите {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 
+#: src/features/settings/KnowledgeSection.tsx:76
+msgid "Kruit can use these memories across all your roles."
+msgstr "Kruit может использовать эту информацию для всех ваших вакансий."
+
+#: src/features/settings/KnowledgeSection.tsx:311
+msgid "Saving clears this memory for all your roles. Previous versions stay in history."
+msgstr "При сохранении эта запись будет очищена для всех вакансий. Предыдущие версии останутся в истории."
+
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/SettingsOverlay.tsx
 msgid "Memory"

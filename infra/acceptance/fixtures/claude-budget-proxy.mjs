@@ -37,6 +37,19 @@ export async function isAcceptanceExaDiscovery(input, init) {
   return batch.length > 0 && batch.every((item) => discovery.includes(item?.method));
 }
 
+// A target count bounds volume, not dollars. Fixed research tiers cost at most $1
+// without add-ons. Metered tiers accept a smaller ceiling (https://exa.ai/docs/admin/pricing).
+export function boundedSearchBody(body, ceiling) {
+  if (!body || !Number.isSafeInteger(ceiling) || ceiling < 1 || body.dataSources?.length)
+    return null;
+  if (Object.keys(body.budget ?? {}).some((key) => key !== "maxCostDollars")) return null;
+  if (["minimal", "low", "medium", "high", "xhigh"].includes(body.effort)) return body;
+  if (![undefined, "auto", "ultra"].includes(body.effort)) return null;
+  const requested = body.budget?.maxCostDollars ?? ceiling;
+  if (!Number.isFinite(requested) || requested <= 0) return null;
+  return { ...body, budget: { maxCostDollars: Math.min(requested, ceiling) } };
+}
+
 // Slots are shared by the entire isolated acceptance round, including restarted workers.
 // Every requested person uses a slot even if Exa returns fewer people or the response is lost.
 export function reserveAcceptanceSearchTargets(directory, body, limit = 25) {
@@ -453,6 +466,10 @@ if (import.meta.main) {
   const search = { created: 0, denied: 0, runs: {} };
   // A paid test may request up to 25 people over at most four searches (user decision 2026-12-06).
   const targetLimit = Number(process.env.RAKAZO_LAUNCH_TOTAL_TARGETS ?? 25);
+  const costLimit = process.env.RAKAZO_LAUNCH_SEARCH_RUN_USD;
+  if (costLimit !== undefined && (!process.env.RAKAZO_LAUNCH_TOTAL_TARGETS ||
+      process.env.RAKAZO_EXA_BIG_ASK_RECORD === "1"))
+    throw new Error("A per-run ceiling requires bounded search targets");
   const searchRunLimit = Number(process.env.RAKAZO_LAUNCH_SEARCH_RUN_LIMIT ?? 4);
   if (!Number.isInteger(searchRunLimit) || searchRunLimit < 0 || searchRunLimit > 6)
     throw new Error("Choose an acceptance search limit between zero and six provider runs");
@@ -491,7 +508,13 @@ if (import.meta.main) {
     // Recording a big-ask play (the 30–60-person test set the maintainer approved 2026-12-08) runs
     // under the product's own spend limits, as those plays do on staging; its replays then cost nothing.
     if (creating && process.env.RAKAZO_EXA_BIG_ASK_RECORD !== "1") {
-      const body = await exaRequestJson(input, init);
+      let body = await exaRequestJson(input, init);
+      if (costLimit !== undefined) {
+        body = boundedSearchBody(body, Number(costLimit));
+        if (!body)
+          return Response.json({ message: "Unbounded search in a budgeted test" }, { status: 402 });
+        init = { ...init, body: JSON.stringify(body) };
+      }
       if (authDb) {
         const { rows } = await authDb.query(
           `SELECT 1 FROM external_effects e

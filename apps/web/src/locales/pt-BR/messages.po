@@ -3569,6 +3569,14 @@ msgstr "Membros ({GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 msgid "Members (pick {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 msgstr "Membros (escolha {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 
+#: src/features/settings/KnowledgeSection.tsx:76
+msgid "Kruit can use these memories across all your roles."
+msgstr "O Kruit pode usar essas memórias em todas as suas vagas."
+
+#: src/features/settings/KnowledgeSection.tsx:311
+msgid "Saving clears this memory for all your roles. Previous versions stay in history."
+msgstr "Ao salvar, esta memória será apagada de todas as suas vagas. As versões anteriores continuarão no histórico."
+
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/SettingsOverlay.tsx
 msgid "Memory"

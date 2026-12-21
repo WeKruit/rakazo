@@ -189,6 +189,12 @@ describe("keyless HTTP web provider", () => {
       },
     });
     await expect(privateHost.fetch({ url: "https://internal.test/" }, ctx)).rejects.toThrow();
+    await expect(
+      privateHost.fetch({ url: "https://www.linkedin.com/company/example/home/" }, ctx),
+    ).rejects.toThrow("private address");
+    await expect(
+      provider.fetch({ url: "https://user@www.linkedin.com/in/example" }, ctx),
+    ).rejects.toThrow("credentials");
     const missing = new KeylessHttpWebProvider({
       fetch: async () => new Response("", { status: 404 }),
       resolveHostname: publicResolver,
@@ -233,6 +239,65 @@ describe("keyless HTTP web provider", () => {
     expect(
       (await fallback.fetch({ url: "https://linkedin.com/jobs/view/123" }, ctx)).text,
     ).toContain("Salt Lake City");
+  });
+
+  it("opens only company home links at the canonical page and keeps the requested slice", async () => {
+    const pageReader = vi.fn(async (url: string) => ({
+      url,
+      title: "Example",
+      text: "Title: Profile",
+    }));
+    const provider = new KeylessHttpWebProvider({ resolveHostname: publicResolver, pageReader });
+    const supplied = "https://uk.linkedin.com/company/Example-Co/home/?trk=share";
+    const company = "https://www.linkedin.com/company/example-co";
+    const request = { url: supplied, startIndex: 7, maxChars: 100 };
+    expect(await webFetchFromTool(provider, ctx, request)).toMatchObject({
+      url: company,
+      text: "Profile",
+    });
+    expect(pageReader).toHaveBeenCalledWith(company, 107, ctx.signal);
+    expect(request.url).toBe(supplied);
+    for (const url of [
+      "https://linkedin.com/in/Example/?ref=1",
+      "https://linkedin.com/jobs/view/123?ref=1",
+    ]) {
+      expect(await webFetchFromTool(provider, ctx, { url })).toMatchObject({ url });
+    }
+  });
+
+  it("does not repeat a failed reader on a refusal or a short direct page", async () => {
+    const supplied = "https://linkedin.com/company/Example-Co/home/";
+    const company = "https://www.linkedin.com/company/example-co";
+    const pageReader = vi.fn(async () => {
+      throw new Error("reader unavailable");
+    });
+    const direct = vi.fn(async (_input: RequestInfo | URL) => new Response("", { status: 403 }));
+    const provider = new KeylessHttpWebProvider({
+      fetch: direct,
+      resolveHostname: publicResolver,
+      pageReader,
+    });
+    await expect(provider.fetch({ url: supplied }, ctx)).rejects.toThrow("HTTP 403");
+    expect(pageReader).toHaveBeenCalledTimes(1);
+    expect(direct.mock.calls[0]![0]).toBe(company);
+    direct.mockResolvedValueOnce(
+      new Response("<html><body>Public description</body></html>", {
+        headers: { "content-type": "text/html" },
+      }),
+    );
+    expect((await provider.fetch({ url: supplied }, ctx)).text).toContain("Public description");
+    expect(pageReader).toHaveBeenCalledTimes(2);
+    const rendered = new KeylessHttpWebProvider({
+      fetch: direct,
+      resolveHostname: publicResolver,
+      pageReader,
+      renderPage: async (url) => ({ url, text: "Rendered company page", title: "Example" }),
+    });
+    expect(await rendered.fetch({ url: supplied }, ctx)).toMatchObject({
+      url: company,
+      text: "Rendered company page",
+    });
+    expect(pageReader).toHaveBeenCalledTimes(3);
   });
 
   it("reads a profile or listing page through the page reader, its own text as the fallback", async () => {

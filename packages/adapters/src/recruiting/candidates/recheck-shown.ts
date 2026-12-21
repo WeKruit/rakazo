@@ -1,10 +1,7 @@
-import type { Actor } from "@rakazo/contracts";
+import { type Actor, RECHECK_SEARCH_BATCH as RECHECK_BATCH } from "@rakazo/contracts";
 import { rolePreferredCriteria, shownPeopleMissingPreferences, shownPeopleToRecheck } from "@rakazo/domain/search";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-
-/** The search re-checks at most twenty named people per run (research.ts). */
-const RECHECK_BATCH = 20;
 
 /**
  * Starts the recheck of the people already shown in the role's Results whose findings predate

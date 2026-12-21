@@ -517,10 +517,14 @@ export function ShellConversation({
         </div>
       ) : null}
       {primaryPage}
-      {!primaryPage && boundRoleView && currentBindingRead?.failed ? (
+      {!primaryPage && currentBindingRead?.failed ? (
         <div className="px-6">
           <RetryNotice onRetry={() => setRecruitingRefresh((value) => value + 1)}>
-            <Trans>Could not load this role’s candidate records.</Trans>
+            {boundRoleView ? (
+              <Trans>Could not load this role’s candidate records.</Trans>
+            ) : (
+              <Trans>Could not open this role.</Trans>
+            )}
           </RetryNotice>
         </div>
       ) : !primaryPage && boundRoleCrmMode && !effectiveCrmSelection ? (
@@ -1023,7 +1027,7 @@ export function ShellConversation({
               ) : !activeSnapshot ? (
                 <MessageSkeleton label={t`Loading…`} />
               ) : !showToolActivity &&
-                (groupId?.startsWith("recruiting-global-") || isRoleConversation(activeGroup)) &&
+                (groupId?.startsWith("recruiting-global-") || model.showRoleWelcome) &&
                 !transcriptMessages.length &&
                 !transcriptRunning && !sendingHere &&
                 !activeSnapshot.olderCursor ? (
@@ -1031,9 +1035,7 @@ export function ShellConversation({
                   onExample={(text) =>
                     composerRef.current?.insertContext({ draftKey: composerDraftKey, text })
                   }
-                  onFiles={
-                    isRoleConversation(activeGroup) ? (files) => onAttachmentPick(files) : undefined
-                  }
+                  onFiles={model.showRoleWelcome ? (files) => onAttachmentPick(files) : undefined}
                 />
               ) : (
                 <RoleFeedbackContext.Provider value={inGroup && !emptyCrmChat ? {send:sendRoleText,refreshSignal:recruitingRefresh,latestRoundId,roleCalibrated,readCache:recruitingReadCache.current,readCacheScope:recruitingCacheScope} : null}>

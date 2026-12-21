@@ -9,7 +9,7 @@ import { observedSkillRead } from "./observed-skill-read.mjs";
 
 const names = ["kruit", "main", "sourcer", "outreach", "scheduling"];
 const slots = [
-  [6, 11, 13],
+  [11, 13],
   [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   [1, 3, 4],
   [5, 6, 7, 8, 9, 12],

@@ -3,6 +3,21 @@ import { z } from "zod";
 import * as contracts from "./index.js";
 
 const now = "2026-01-01T00:00:00.000Z";
+
+it("limits only rechecks that need a people search up front", () => {
+  const schema = contracts.RecruitingCandidatesToolInputSchema;
+  const candidateKeys = Array.from({ length: 1000 }, (_, i) => `linkedin:/in/key-${i}`);
+  const recheck = { operation: "recheck", candidateKeys };
+  expect(schema.parse(recheck)).toEqual(recheck);
+  expect(schema.safeParse({ ...recheck, candidateKeys: [...candidateKeys, "extra"] }).success).toBe(false);
+  const paid = { ...recheck, evidence: "New source" };
+  expect(schema.safeParse({ ...paid, preferencesOnly: true }).success).toBe(true);
+  expect(schema.safeParse({ ...paid, candidateKeys: candidateKeys.slice(0, 20) }).success).toBe(true);
+  for (const keys of [candidateKeys.slice(0, 21), ["crm:key"], ["linkedin:/in/"], ["linkedin:/in/  "]]) {
+    expect(() => schema.parse({ ...paid, candidateKeys: keys })).toThrow(/list.*split.*20/i);
+  }
+});
+
 it("shares the exact evidence subset receipt across role agents", () => {
   const schema = contracts.RecruitingCandidateSubsetResultSchema;
   const result = {

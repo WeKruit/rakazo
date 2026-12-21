@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { discoveryWarmJob } from "@rakazo/adapter-kit";
 import type { Me } from "@rakazo/contracts";
 import { ensureKruitWatch, ensureRecruitingWorkspace } from "@rakazo/domain/roles";
 import { getLogger } from "@rakazo/logging";
@@ -40,16 +39,13 @@ export function authRoutes(host: any) {
       ensureRecruiting: authed.onboarding.ensureRecruiting.handler(async ({ context, input }) => {
         const workspace = await ensureRecruitingWorkspace(deps.prisma, context.actor, {
           sandboxKind: deps.env.sandboxProvider,
+          jobs: deps.jobs,
           firstPartyMcpUrl: deps.env.firstPartyMcpUrl,
         });
         // The weekday watch is a convenience; setting it up never holds back the workspace.
         await ensureKruitWatch(deps.prisma, context.actor, { timeZone: input.timeZone }).catch(
           (error) => getLogger().warn("kruit watch setup failed", { error: String(error) }),
         );
-        // The first message usually follows within seconds; have its tools listed by then.
-        void deps.jobs.enqueue(discoveryWarmJob(workspace.botId)).catch((error) => {
-          getLogger().warn("discovery.warm enqueue failed", { error: String(error) });
-        });
         return workspace;
       }),
       start: authed.onboarding.start.handler(async ({ context, input }) => {

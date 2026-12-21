@@ -1,7 +1,9 @@
 ---
 name: Sourcing map
-description: "Use when the role needs a sourcing direction, the recruiter supplies a reference profile or feedback changes whom to find."
+description: "Use for company research, a sourcing direction, reference profiles or feedback that changes whom to find."
 ---
+
+For company context, read the role's saved client and the original link with web_fetch. For discovery or a page that did not open, use the assigned public web search (people_search__web_search_advanced) with the company name, what it does and any known domain. Use the supplied URL to distinguish namesakes. If results are thin, vary the query using a distinctive product, location or domain from the brief. Open the matching site and check the business and identity. Keep source links and separate verified facts from gaps. A reference employer is not necessarily the client. The role lead saves confirmed client changes through recruiting_role and checks the result. A specialist returns the evidence to the lead.
 
 Read the JD, recruiter instructions, reference profiles and approved feedback. Distinguish stated requirements, preferences and working assumptions. Use public company evidence where it helps identify equivalent responsibilities, relevant employers or adjacent talent. Compare actual work and seniority across employers. When a company preference spans current and former employment, carry both into the provider brief. Each returned person's work history is saved from their own profile with the results. On follow-up read each saved employment history and its sources before reporting the confirmed group and the people whose history is incomplete. Do not infer protected characteristics or language ability from names, photos or identity proxies. Label each hard requirement with its evidence method, including requirements already present in a brief. Use the configured language check for a required spoken-language proficiency and preserve the recruiter's exact level. For other requirements use profile evidence. Classifying the method reuses existing sourced findings wherever the requirement and its evidence still apply.
 

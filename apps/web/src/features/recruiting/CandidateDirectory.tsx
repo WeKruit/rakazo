@@ -466,6 +466,19 @@ export function CandidateDirectory({
         : row.sourced?.shortlisted
           ? t`Shortlisted`
           : t`Saved`);
+  const selectPerson = (row: RoleCandidate, name: string) =>
+    selection ? (
+      <Checkbox
+        aria-label={t`Select ${name}`}
+        checked={selection.keys.has(row.key)}
+        onCheckedChange={(checked) => {
+          const next = new Set(selection.keys);
+          if (checked) next.add(row.key);
+          else next.delete(row.key);
+          selection.set(next);
+        }}
+      />
+    ) : null;
   const nameButton = (row: RoleCandidate, index: number) => {
     const name = row.name ?? row.email ?? t`Unnamed candidate`;
     const withResume = resume?.has(row);
@@ -494,6 +507,7 @@ export function CandidateDirectory({
             <FileText size={14} aria-hidden />
           </button>
         ) : null}
+        {view !== "table" ? selectPerson(row, name) : null}
       </span>
       {row.sourced?.origin === "recruiter_outreach" ? (
         <span className="block text-xs text-muted-foreground">
@@ -505,7 +519,7 @@ export function CandidateDirectory({
   if (!rows.length) return null;
   return (
     <div className="@container/directory min-w-0 space-y-1">
-      <div className="flex flex-wrap items-center gap-1.5 bg-background py-1 sm:sticky sm:top-0 sm:z-20">
+      <div className="flex flex-wrap items-center gap-1.5 bg-background pb-1 @lg/directory:sticky @lg/directory:top-0 @lg/directory:z-20">
         {toolbar}
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -514,7 +528,7 @@ export function CandidateDirectory({
             }
           >
             <Columns3 size={15} aria-hidden />
-            <span className="sr-only @3xl/directory:not-sr-only">
+            <span className="sr-only @5xl/directory:not-sr-only">
               <Trans>Display columns</Trans>
             </span>
           </DropdownMenuTrigger>
@@ -552,10 +566,11 @@ export function CandidateDirectory({
           </Button>
         ) : null}
         <fieldset className="ml-auto flex min-w-0 justify-end" aria-label={t`Contact layout`}>
-          <div className="flex gap-1 rounded-lg border border-border bg-card p-1">
+          <div className="flex gap-0.5 rounded-lg bg-muted p-0.5">
             <Button
               size="sm"
-              variant={view === "table" ? "secondary" : "ghost"}
+              variant="ghost"
+              className="aria-pressed:bg-background aria-pressed:shadow-xs"
               aria-pressed={view === "table"}
               onClick={() => setView("table")}
             >
@@ -564,7 +579,8 @@ export function CandidateDirectory({
             </Button>
             <Button
               size="sm"
-              variant={view === "cards" ? "secondary" : "ghost"}
+              variant="ghost"
+              className="aria-pressed:bg-background aria-pressed:shadow-xs"
               aria-pressed={view === "cards"}
               onClick={() => setView("cards")}
             >
@@ -574,7 +590,8 @@ export function CandidateDirectory({
             {board ? (
               <Button
                 size="sm"
-                variant={view === "board" ? "secondary" : "ghost"}
+                variant="ghost"
+                className="aria-pressed:bg-background aria-pressed:shadow-xs"
                 aria-pressed={view === "board"}
                 onClick={() => setView("board")}
               >
@@ -662,12 +679,12 @@ export function CandidateDirectory({
                 ) : null}
                 <th
                   scope="col"
-                  className={`sticky ${selection ? "left-10" : "left-0"} z-20 w-36 bg-muted px-3 py-2 font-medium @lg/directory:w-44 @3xl/directory:w-56`}
+                  className={`sticky ${selection ? "left-10" : "left-0"} z-20 w-36 bg-muted px-3 py-2 font-medium @lg/directory:w-44 @5xl/directory:w-56`}
                 >
                   <Trans>Name</Trans>
                 </th>
                 {showFit ? (
-                  <th scope="col" className="w-40 whitespace-normal px-3 py-2 font-medium @3xl/directory:w-64">
+                  <th scope="col" className="w-40 whitespace-normal px-3 py-2 font-medium @lg/directory:w-52 @5xl/directory:w-64">
                     <Trans>Role match grade</Trans>
                   </th>
                 ) : null}
@@ -676,10 +693,10 @@ export function CandidateDirectory({
                     <Trans>Current hard requirements</Trans>
                   </th>
                 ) : null}
-                <th scope="col" className="w-52 px-3 py-2 font-medium">
+                <th scope="col" className="w-40 px-3 py-2 font-medium @5xl/directory:w-52">
                   <Trans>Current role</Trans>
                 </th>
-                <th scope="col" className="w-44 px-3 py-2 font-medium">
+                <th scope="col" className="w-40 px-3 py-2 font-medium @5xl/directory:w-44">
                   <Trans>Company</Trans>
                 </th>
                 {!hiddenColumns.has("industry") ? (
@@ -722,7 +739,7 @@ export function CandidateDirectory({
                   <Trans>Date added</Trans>
                 </th>
                 {renderActions ? (
-                  <th scope="col" className="w-56 px-3 py-2 font-medium">
+                  <th scope="col" className="w-80 px-3 py-2 font-medium">
                     <Trans>Actions</Trans>
                   </th>
                 ) : null}
@@ -741,16 +758,7 @@ export function CandidateDirectory({
               >
                 {selection ? (
                   <td className="sticky left-0 z-10 bg-background px-3 py-2 in-data-selected:bg-muted">
-                    <Checkbox
-                      aria-label={t`Select ${name}`}
-                      checked={selection.keys.has(row.key)}
-                      onCheckedChange={(checked) => {
-                        const next = new Set(selection.keys);
-                        if (checked) next.add(row.key);
-                        else next.delete(row.key);
-                        selection.set(next);
-                      }}
-                    />
+                    {selectPerson(row, name)}
                   </td>
                 ) : null}
                 <th
@@ -890,7 +898,7 @@ export function CandidateDirectory({
                 data-selected={selectedKey === row.key || undefined}
                 className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-4 data-selected:ring-2 data-selected:ring-ring"
               >
-                <div className="flex min-h-28 items-start gap-3">
+                <div className="flex items-start gap-3 @xl/directory:min-h-28">
                   <div className="relative mb-1 shrink-0">
                     <PersonAvatar name={name} src={profile.assets.photo} />
                     {profile.company ? (

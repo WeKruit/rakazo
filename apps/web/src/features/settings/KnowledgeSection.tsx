@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { readAgentSkillCatalog } from "../../shared/agent-skill-catalog";
 import { downloadArtifactBytes } from "../../shared/artifact-open";
 import { rpc } from "../../shared/rpc";
+import { useKeyedPages } from "../recruiting/shared";
 import { SkillAssignments } from "../routines/SkillAssignments";
 
 const fieldClass = "mt-2 w-full font-mono text-[13px] leading-relaxed";
@@ -71,6 +72,9 @@ export function KnowledgeSection({
 export function SpaceMemorySection() {
   return (
     <div className="mt-6" data-testid="space-memory-documents">
+      <p className="mb-2 px-2.5 text-sm text-muted-foreground">
+        <Trans>Kruit can use these memories across all your roles.</Trans>
+      </p>
       <MemoryDocumentList
         load={() => rpc.memory.list({ scope: "user" })}
         exportFilename="account-memory.md"
@@ -111,6 +115,23 @@ function MemoryDocumentList({
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [loadedRevision, setLoadedRevision] = useState(0);
+  const [historyId, setHistoryId] = useState<string | null>(null);
+  const historyDoc = docs.find((doc) => doc.id === historyId);
+  const history = useKeyedPages(
+    historyDoc ? JSON.stringify(["memory-history", historyDoc.id, historyDoc.revision]) : null,
+    async (offset: number | undefined) => {
+      const rows = await rpc.memory.history({ documentId: historyDoc!.id, offset });
+      return {
+        rows,
+        next: rows.length === 200 ? (offset ?? 0) + rows.length : undefined,
+      };
+    },
+    (page) => page.next,
+  );
+  const previous = history.pages
+    ?.flatMap((page) => page.rows)
+    .filter((row) => row.revision !== historyDoc?.revision);
+  const dirty = openId !== null && draft !== docs.find((doc) => doc.id === openId)?.content;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
@@ -138,6 +159,7 @@ function MemoryDocumentList({
   }, [t]);
 
   function openDoc(doc: MemoryDocument) {
+    if (historyId !== doc.id) setHistoryId(null);
     setOpenId(doc.id);
     setDraft(doc.content);
     setLoadedRevision(doc.revision);
@@ -193,7 +215,11 @@ function MemoryDocumentList({
 
   return (
     <div data-testid={testId}>
-      {error ? <div className="px-2.5 pb-2 text-[13px] text-destructive">{error}</div> : null}
+      {error ? (
+        <div role="alert" className="px-2.5 pb-2 text-[13px] text-destructive">
+          {error}
+        </div>
+      ) : null}
       {loading ? <Skeleton className="h-10 w-full" /> : null}
       {!loading && docs.length === 0 && !error ? (
         <div className="px-2.5 py-1 text-[13.5px] text-muted-foreground">
@@ -201,7 +227,12 @@ function MemoryDocumentList({
         </div>
       ) : null}
       {docs.map((doc) => (
-        <div key={doc.id}>
+        <div
+          key={doc.id}
+          role="group"
+          aria-label={doc.path}
+          className={doc.scope === "user" ? "border-b border-border py-1" : undefined}
+        >
           {rendered ? (
             <div className="flex items-baseline justify-between gap-3 px-2.5 pt-2">
               <span className="min-w-0 truncate text-[12px] text-muted-foreground" dir="auto">
@@ -221,26 +252,46 @@ function MemoryDocumentList({
               )}
             </div>
           ) : (
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={busy}
-              onClick={() => (openId === doc.id ? setOpenId(null) : openDoc(doc))}
-              className={rowClass(openId === doc.id)}
-            >
-              <span className="flex w-full items-baseline justify-between gap-3">
-                <span className="min-w-0 truncate text-[14px] text-foreground" dir="auto">
-                  {doc.path}
+            <div className="flex items-center">
+              <Button
+                variant="ghost"
+                type="button"
+                disabled={busy || (doc.scope === "user" && dirty)}
+                onClick={() => (openId === doc.id ? setOpenId(null) : openDoc(doc))}
+                className={`${rowClass(openId === doc.id)} min-w-0 flex-1`}
+              >
+                <span className="flex w-full items-baseline justify-between gap-3">
+                  <span className="min-w-0 truncate text-[14px] text-foreground" dir="auto">
+                    {doc.path}
+                  </span>
+                  <span className="ms-auto shrink-0 text-[12px] text-muted-foreground">
+                    <Trans>rev {doc.revision}</Trans>
+                  </span>
+                  {doc.scope === "user" && openId !== doc.id && <Trans>Edit</Trans>}
                 </span>
-                <span className="shrink-0 text-[12px] text-muted-foreground">
-                  <Trans>rev {doc.revision}</Trans>
-                </span>
-              </span>
-            </Button>
+              </Button>
+              {doc.scope === "user" && doc.revision > 1 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-expanded={historyId === doc.id}
+                  onClick={() => setHistoryId(historyId === doc.id ? null : doc.id)}
+                >
+                  <Trans>History</Trans>
+                </Button>
+              )}
+            </div>
           )}
-          {rendered && openId !== doc.id ? (
-            <div className="px-2.5 pb-3 text-sm" dir="auto">
-              <ChatMarkdown>{doc.content}</ChatMarkdown>
+          {(rendered || doc.scope === "user") && openId !== doc.id ? (
+            <div className="px-2.5 pb-3 text-sm break-words" dir="auto">
+              {doc.content.trim() ? (
+                <ChatMarkdown>{doc.content}</ChatMarkdown>
+              ) : (
+                <span className="text-muted-foreground">
+                  <Trans>Nothing remembered yet</Trans>
+                </span>
+              )}
             </div>
           ) : null}
           {openId === doc.id ? (
@@ -254,6 +305,13 @@ function MemoryDocumentList({
                 className={fieldClass}
                 dir="auto"
               />
+              {doc.scope === "user" && !draft.trim() && doc.content.trim() && (
+                <p role="status" className="mt-2 text-sm text-destructive">
+                  <Trans>
+                    Saving clears this memory for all your roles. Previous versions stay in history.
+                  </Trans>
+                </p>
+              )}
               <div className="mt-2 flex gap-2">
                 <Button
                   variant="ghost"
@@ -273,9 +331,57 @@ function MemoryDocumentList({
                 >
                   <Trans>Cancel</Trans>
                 </Button>
+                {doc.scope === "user" && (
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    disabled={busy || !draft}
+                    className="ms-auto text-destructive"
+                    onClick={() => setDraft("")}
+                  >
+                    <Trans>Clear</Trans>
+                  </Button>
+                )}
               </div>
             </div>
           ) : null}
+          {historyId === doc.id && (
+            <div className="mx-2.5 mb-3 space-y-2 border-s border-border ps-3 text-sm">
+              {history.failed || history.moreFailed ? (
+                <p role="alert">
+                  <Trans>Could not load history</Trans>
+                </p>
+              ) : history.loading ? (
+                <Skeleton className="h-6 w-full" />
+              ) : !previous?.length ? (
+                <p className="text-muted-foreground">
+                  <Trans>No saved history</Trans>
+                </p>
+              ) : null}
+              {previous?.map((row) => (
+                <details key={row.id}>
+                  <summary className="cursor-pointer text-muted-foreground">
+                    <Trans>Revision {row.revision}</Trans> ·{" "}
+                    <time dateTime={row.createdAt}>{new Date(row.createdAt).toLocaleString()}</time>
+                  </summary>
+                  <p className="mt-1 whitespace-pre-wrap break-words" dir="auto">
+                    {row.content.trim() ? row.content : <Trans>Nothing remembered yet</Trans>}
+                  </p>
+                </details>
+              ))}
+              {history.hasMore && (
+                <Button
+                  variant="ghost"
+                  type="button"
+                  size="sm"
+                  disabled={history.loadingMore}
+                  onClick={() => history.loadMore()}
+                >
+                  <Trans>Load more</Trans>
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       ))}
       {docs.length ? (

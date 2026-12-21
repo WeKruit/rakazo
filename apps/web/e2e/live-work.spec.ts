@@ -8,23 +8,23 @@ const viewports = [
   { name: "mobile-390x844", width: 390, height: 844 },
 ];
 
-test("a running turn shows its steps in plain words with a clock, then folds", async ({
-  page,
-}, testInfo) => {
+test("a running turn reveals its steps on demand, then folds", async ({ page }, testInfo) => {
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
     await page.goto(`${fixture}?phase=live`);
     const live = page.getByTestId("live-work");
     await expect(live.getByRole("status")).toContainText("Searching candidates…");
-    await expect(live).toContainText("Reviewing the role");
-    await expect(live).toContainText("Reviewing candidates");
-    await expect(live).toContainText(/0:4\d/);
+    await expect(live.getByText("Reviewing the role")).toBeHidden();
+    await live.locator("summary").click();
+    await expect(live.getByText("Reviewing the role")).toBeVisible();
+    await expect(live.getByText("Reviewing candidates")).toBeVisible();
+    await expect(live.getByTestId("tool-step-elapsed")).toHaveText(["1s", "17s", "9s"]);
     await expect(page.locator("body")).not.toContainText(/autumn|mcp|recruiting_/i);
     await captureScreenshot(page, testInfo, `live-work-running-${viewport.name}`);
 
     await page.goto(`${fixture}?phase=done`);
     const summary = page.getByTestId("work-summary");
-    await expect(summary.locator("summary")).toHaveText("Worked for 1m 12s · Searching candidates");
+    await expect(summary.locator("summary")).toHaveText("Worked for 1m 12s · Searched candidates");
     await expect(summary.getByText("Reviewing candidates")).toBeHidden();
     await captureScreenshot(page, testInfo, `live-work-done-${viewport.name}`);
     await summary.locator("summary").click();
@@ -77,7 +77,7 @@ test("specialist work stays compact and folds to a safe result", async ({ page }
   }
 });
 
-test("safe thinking and recovery states keep the clock visible", async ({ page }, testInfo) => {
+test("safe thinking and recovery states keep prior steps available", async ({ page }, testInfo) => {
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
     for (const [phase, label] of [
@@ -87,7 +87,8 @@ test("safe thinking and recovery states keep the clock visible", async ({ page }
     ]) {
       await page.goto(`${fixture}?state=${phase}`);
       await expect(page.getByTestId("live-work").getByRole("status")).toContainText(label!);
-      await expect(page.getByTestId("live-work")).toContainText(/0:4\d/);
+      await page.getByTestId("live-work").locator("summary").click();
+      await expect(page.getByTestId("tool-rows").getByText("Reviewing the role")).toBeVisible();
       await expect(page.locator("body")).not.toContainText(/autumn|mcp|recruiting_/i);
       await captureScreenshot(page, testInfo, `work-${phase}-${viewport.name}`);
     }
@@ -118,8 +119,11 @@ test("step outcomes show audited business counts and failures", async ({ page },
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
     await page.goto(`${fixture}?outcomes=1`);
-    await expect(page.getByTestId("live-work")).toContainText("3 people with email");
-    await expect(page.getByText("Step failed:", { exact: true })).toBeAttached();
+    const live = page.getByTestId("live-work");
+    await expect(live.locator("summary")).toContainText("Step failed");
+    await live.locator("summary").click();
+    await expect(live.getByText("3 people with email", { exact: false })).toBeVisible();
+    await expect(live.getByTestId("tool-rows").getByText("Step failed")).toBeVisible();
     await expect(page.getByTestId("tool-rows").locator(".text-warning").first()).toHaveText("!");
     await expect(page.locator("body")).not.toContainText(/autumn|mcp|recruiting_/i);
     await captureScreenshot(page, testInfo, `work-outcomes-${viewport.name}`);

@@ -68,6 +68,8 @@ assert.ok(
     "published",
     "adjacent",
     "steer",
+    "multi",
+    "multi-queued",
     "decision",
     "queued-stop",
     "double",
@@ -92,6 +94,11 @@ let crashPending = false,
 let roleReturnSent = false;
 let openQuestionId;
 let replayedReturn = false;
+const steering = ["steer", "multi", "multi-queued"].includes(mode);
+const extraReads = mode.startsWith("multi") ? [
+  { text: "还有哪几个岗来着", operation: "roles", answer: "No open roles." },
+  { text: "哦还有今天等我回的呢", operation: "today", answer: "No outstanding decisions today." },
+] : [];
 let steeringTurnStarted = false;
 const lookupReady = Promise.withResolvers();
 const steerOpening = "I’ll check the outgoing interview emails.";
@@ -198,7 +205,7 @@ const server = createServer(async (req, res) => {
         keepWorking: true,
       });
     }
-  } else if (mode === "steer") {
+  } else if (steering) {
     if (!calls.some((c) => c.id === "toolu_steer")) {
       steeringTurnStarted = true;
       await lookupReady.promise;
@@ -213,7 +220,23 @@ const server = createServer(async (req, res) => {
         "SDK consumed recruiter steer before drafting",
       );
       assert.ok(!d.tools.some((t) => t.name === "StructuredOutput"), "ordinary replies do not require a card");
-      block = textBlock(steerAnswer);
+      // The model sees only delivered requests. A follow-up may arrive in either order.
+      const reads = extraReads.filter(({ text }) => texts.some((t) => t.includes(text)));
+      const pending = [];
+      for (const { operation } of reads) {
+        const id = "toolu_" + operation;
+        const receipt = results.find((r) => r.tool_use_id === id);
+        if (!receipt) {
+          pending.push(call(id, "mcp__recruiting__recruiting_candidates", { operation }));
+          continue;
+        }
+        assert.ok(!receipt.is_error);
+        const data = JSON.parse(receipt.content[0].text);
+        assert.deepEqual(operation === "roles" ? data.roles : data.now, []);
+      }
+      const replies = [steerAnswer, ...reads.map((r) => r.answer)];
+      const unseen = replies.filter((reply) => !flat.some((b) => b.type === "text" && b.text?.includes(reply)));
+      block = pending.length ? pending : textBlock(unseen.join(" "));
     }
   } else if (mode === "double") {
     const cardId = isRole ? "toolu_role_card" : "toolu_kruit_card";
@@ -412,7 +435,7 @@ try {
       text:
         mode === "decision"
           ? "先帮我过一下，时间我还没定"
-          : mode === "steer"
+          : steering
           ? "interview was 3 then 4:30. did those go out?"
           : "Open a new Platform Product role, and have its lead confirm this exact request.",
     });
@@ -500,7 +523,7 @@ try {
     assert.equal(cards(after)[0].status, "answered");
     assert.ok(cards(after)[0].answeredInChat);
     console.log("PASS OPTIONAL DECISION");
-  } else if (mode === "steer") {
+  } else if (steering) {
     await until("the first prompt is processing", () => steeringTurnStarted);
     const replyTexts = (rows) => rows.flatMap((m) => m.blocks.flatMap((b) => b.text ?? []));
     // Hold this isolated database's sent-mail read while the assistant opens and the user steers.
@@ -521,8 +544,12 @@ try {
       const replies = chat.messages.filter((m) => m.role === "bot" && m.runId);
       assert.deepEqual(replyTexts(replies), [steerOpening]);
       await rpc("threads/send", { groupId: global.id, addressing: "coordinator", text: steerText });
+      await Promise.all(extraReads.map(({ text }) => rpc("threads/send", {
+        groupId: global.id, addressing: "coordinator", text,
+        ...(mode === "multi-queued" ? { queueMode: "follow_up" } : {}),
+      })));
       await until(
-        "SDK enqueued the second live prompt",
+        "SDK enqueued all live prompts while the mail read is still blocked",
         async () =>
           (await app.prisma.sessionEntry.count({
             where: {
@@ -531,16 +558,16 @@ try {
                 { body: { path: ["type"], equals: "queue-operation" } },
               ],
             },
-          })) >= 2,
+          })) >= (mode === "multi" ? 4 : 2),
       );
       return replies[0];
     }, { timeout: 15_000 });
-    const messages = await until("two human inputs consumed", async () => {
+    const messages = await until("all recruiter inputs consumed", async () => {
       const rows = await app.prisma.sessionInput.findMany({
         where: { session: { threadId }, trigger: "user", deliveredAt: { not: null } },
         orderBy: { seq: "asc" },
       });
-      return rows.length === 2 && rows;
+      return rows.length === 2 + extraReads.length && rows;
     });
     assert.equal(messages[0].operationId, messages[1].operationId);
     const turn = await app.prisma.run.findUniqueOrThrow({ where: { id: messages[0].operationId } });
@@ -549,7 +576,21 @@ try {
     assert.equal(opening.runId, turn.id);
     const replies = visible.messages.filter((m) => m.runId === turn.id && m.role === "bot");
     assert.equal(replies[0].id, opening.id);
-    assert.deepEqual(replyTexts(replies), [steerOpening, steerAnswer]);
+    const all = visible.messages.filter((m) => m.role === "bot" && m.runId);
+    assert.equal(new Set(messages.map((m) => m.operationId)).size, mode === "multi-queued" ? 3 : 1);
+    const answerTexts = [steerAnswer];
+    for (const { text, answer } of extraReads) {
+      const input = messages.find((m) => m.payload.text === text);
+      assert.ok(input);
+      if (mode === "multi-queued") {
+        const followUp = await app.prisma.run.findUniqueOrThrow({ where: { id: input.operationId } });
+        assert.equal(followUp.status, "completed");
+        assert.equal(followUp.sourceMessageId, input.messageId);
+      } else answerTexts.push(answer);
+      const matching = all.filter((m) => m.blocks.some((b) => b.text?.includes(answer)));
+      assert.deepEqual(matching.map((m) => m.runId), [input.operationId]);
+    }
+    assert.deepEqual(replyTexts(replies), [steerOpening, answerTexts.join(" ")]);
     console.log(
       "PASS SAME-RUN STEER",
       JSON.stringify({ run: turn.id, inputs: messages.map((m) => m.id) }),

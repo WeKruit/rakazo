@@ -307,6 +307,7 @@ export function accounts_spacesRoutes(host: any) {
         await upgradeRecruitingWorkspace(deps.prisma, actor, {
           sandboxKind: deps.env.sandboxProvider,
           firstPartyMcpUrl: deps.env.firstPartyMcpUrl,
+          jobs: deps.jobs,
         });
       const [me, navigation, archivedBots, archivedGroups, groupThread, active, isAdmin] =
         await Promise.all([
@@ -393,7 +394,7 @@ export function accounts_spacesRoutes(host: any) {
       // Additive setup for older crews runs in the background: it changes no field this returns,
       // takes about 30 sequential reads, and a failure must not block sign-in.
       if (!input.offset)
-        void ensurePlatformServices(deps.prisma, actor).catch((error: unknown) =>
+        void ensurePlatformServices(deps.prisma, actor, deps.jobs).catch((error: unknown) =>
           getLogger().error("platform service setup failed", error),
         );
       // Fire-and-forget: wake a paused Team Computer so the first run skips the ~5 s wake.

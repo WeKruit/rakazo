@@ -179,9 +179,8 @@ describe("recruitingAgentScope", () => {
 
   it("gives the account-wide conversation reads, account memory and the hand-off to a role only", () => {
     const kruit = recruitingAgentScope(key("main"), "recruiting-global-abc");
-    // Staging handoff3: "Write an email or template" listed there had Kruit draft in the main chat.
-    // Only the product map: where pages are and how a held-up step is cleared (12-13 audit).
-    expect(kruit?.skills).toEqual(["Write an email or template", PRODUCT_MAP_SKILL_NAME, KRUIT_WATCH_SKILL_NAME]);
+    // Writing and execution belong to the destination role. Kruit tracks and reports.
+    expect(kruit?.skills).toEqual([PRODUCT_MAP_SKILL_NAME, KRUIT_WATCH_SKILL_NAME]);
     expect(kruit?.tools).toContain("recruiting_account_spending");
     // Staging-quick memory check, 11-29: a standing preference told here had no tool to be saved.
     expect(kruit?.tools).toEqual(expect.arrayContaining(["delegate_work", "memory", "request_connection"]));

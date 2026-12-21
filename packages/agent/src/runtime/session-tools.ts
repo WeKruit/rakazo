@@ -35,7 +35,6 @@ import {
   RECORD_TOOLS,
   withinDeadline,
 } from "@rakazo/adapters/modules/deadline";
-import { isOwnGmailSend } from "@rakazo/adapters/modules/gmail-send";
 import { filterImageReturningComputerTools } from "@rakazo/adapters/modules/model-vision";
 import type { ToolHost } from "@rakazo/adapters/modules/pi-runtime";
 import {
@@ -333,69 +332,26 @@ export async function assembleRunTools(input: RunToolsInput) {
       ? [completionEmailTool]
       : []),
   ];
-  // Before a role's first round the people search is already listed and the turn ends on
-  // the next-step card, so the tool catalog would only cost a lookup step. A role built from
-  // the recruiter's own list may never have a round, so it keeps the catalog.
+  // Deferred tools stay discoverable from the first turn, even before a search or campaign.
   // A bot with the people search is recruiting, even before a role is linked to the thread:
   // older crews' Main has no recruiting spawn key, so its first turns would get no English or
   // vendor-name rules.
   const recruitingSearch = discovered.some((tool) => tool.name.endsWith("web_search_advanced_exa"));
-  const firstRoundPending =
-    Boolean(thread.activeRecruitingRoleId) &&
-    recruitingSearch &&
-    !(await prisma.recruitingCalibrationRound.findFirst({
-      where: {
-        roleId: thread.activeRecruitingRoleId ?? "",
-        role: { spaceId: run.spaceId },
-      },
-      select: { id: true },
-    })) &&
-    !(await prisma.externalEffect.findFirst({
-      where: {
-        spaceId: run.spaceId,
-        kind: "recruiting_research",
-        status: "completed",
-        AND: [
-          { request: { path: ["operation"], equals: "import_csv" } },
-          {
-            request: {
-              path: ["roleId"],
-              equals: thread.activeRecruitingRoleId ?? "",
-            },
-          },
-        ],
-      },
-      select: { id: true },
-    }));
-  // A role that emails people the recruiter named may never have a round: once its sending
-  // campaign exists, the role keeps the catalog that holds its sending tools (gate 44c1ad44:
-  // a turn after the card could not save a corrected email or answer about its sends).
-  const hideCatalog =
-    firstRoundPending &&
-    !(await prisma.recruitingRoleCampaign.findFirst({
-      where: { spaceId: run.spaceId, roleId: thread.activeRecruitingRoleId ?? "" },
-      select: { id: true },
-    }));
-  // The account chat is the recruiter's assistant: it presents their own Gmail drafts for approval
-  // and reads or books their calendar; candidate mail stays on the role's mail path (user rule
-  // 2026-12-13 16:39). One route per capability (P18): outside the owner's account an agent gets
-  // only services from `recruiterService`; anything else connected before stays stored, unused.
-  const correspondenceOnly = agentScope?.connectorTools === "correspondence";
+  // Kruit reports calendar status. The selected role owns provider work and approval.
+  const reporting = agentScope?.connectorTools === "reports";
   const recruiterServers =
-    deploymentOwner && !correspondenceOnly
+    deploymentOwner && !reporting
       ? undefined
       : await loadRecruiterServers(prisma, run, discovered);
   const exposedConnectorTools = discovered.filter(
     (tool) =>
-      (!correspondenceOnly ||
-        isOwnGmailSend(tool, recruiterServers?.get(tool.route?.resourceId ?? "")) ||
+      (!reporting ||
         (tool.route?.connectorId === "mcp" &&
           recruiterServers?.get(tool.route.resourceId ?? "") === GOOGLE_CALENDAR_ENDPOINT &&
-          (GOOGLE_CALENDAR_READ_TOOLS.includes(tool.route.toolName) || tool.route.toolName === "create_event"))) &&
+          GOOGLE_CALENDAR_READ_TOOLS.includes(tool.route.toolName) && tool.readOnly !== false)) &&
       (!recruiterServers ||
         (tool.route?.connectorId === "mcp" && recruiterServers.has(tool.route.resourceId ?? ""))) &&
-      !builtinAgentTools.some((builtin) => builtin.name === tool.name) &&
-      !(hideCatalog && tool.deferred),
+      !builtinAgentTools.some((builtin) => builtin.name === tool.name),
   );
   const connectorTools = new Map(exposedConnectorTools.map((tool) => [tool.name, tool] as const));
   // The intro turn confirms how a bot read its own role before anyone hands it
@@ -419,7 +375,6 @@ export async function assembleRunTools(input: RunToolsInput) {
     pageBrowserAllowed,
     disabledBuiltinTools,
     recruitingSearch,
-    firstRoundPending,
     connectorTools,
     tools,
   };

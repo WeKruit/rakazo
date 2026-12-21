@@ -6,11 +6,24 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   admitSearchDispatch,
+  boundedSearchBody,
   recordSearchConnectFailure,
   isAcceptanceExaDiscovery,
   reserveAcceptanceSearchTargets,
   startTestModelBudget,
 } from "./claude-budget-proxy.mjs";
+
+test("the acceptance budget caps metered searches without changing fixed effort or allowing add-ons", () => {
+  const source = { query: "a role", budget: { maxCostDollars: 100 } };
+  assert.deepEqual(boundedSearchBody(source, 1), { query: "a role", budget: { maxCostDollars: 1 } });
+  assert.equal(source.budget.maxCostDollars, 100);
+  assert.deepEqual(boundedSearchBody(source, 150), source);
+  assert.equal(boundedSearchBody({ effort: "ultra" }, 2).budget.maxCostDollars, 2);
+  assert.deepEqual(boundedSearchBody({ effort: "low" }, 1), { effort: "low" });
+  for (const body of [null, { effort: "other" }, { dataSources: [{}] }, { budget: { maxEmails: 1 } }])
+    assert.equal(boundedSearchBody(body, 1), null);
+  assert.equal(boundedSearchBody(source, 0), null);
+});
 
 test("the product's buffered MCP discovery works and a paid tool call is never discovery", async () => {
   const url = "https://mcp.exa.ai/mcp";

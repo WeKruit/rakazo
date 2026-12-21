@@ -1,4 +1,4 @@
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { Group } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { PanelLeftOpen } from "lucide-react";
@@ -37,19 +37,25 @@ export function TodoPage({
   );
   return (
     <main className="rk-scroll min-h-0 min-w-0 flex-1 overflow-y-auto bg-background">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6 md:px-8 md:py-10">
-        {onOpenNavigation ? (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={navigationCollapsed ? undefined : "md:hidden"}
-            aria-label={t`Open navigation`}
-            onClick={onOpenNavigation}
-          >
-            <PanelLeftOpen size={19} aria-hidden="true" />
-          </Button>
-        ) : null}
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-5 md:px-8 md:py-7">
+        <header className="flex items-center gap-2">
+          {onOpenNavigation ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={navigationCollapsed ? undefined : "md:hidden"}
+              aria-label={t`Open navigation`}
+              onClick={onOpenNavigation}
+            >
+              <PanelLeftOpen size={19} aria-hidden="true" />
+            </Button>
+          ) : null}
+          <h1 className="text-2xl font-semibold tracking-tight">
+            <Trans>To-do</Trans>
+          </h1>
+        </header>
         <TodayList
+          standalone
           key={readCacheScope}
           scope={readCacheScope}
           readCache={readCache}

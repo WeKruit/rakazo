@@ -77,6 +77,7 @@ export function ToolSteps({
         const index = hidden + offset;
         const isCurrent =
           !step.status &&
+          step.peopleWithEmail === undefined &&
           step.durationMs === undefined &&
           (index === currentIndex || (live && Boolean(step.startedAt)));
         return (
@@ -95,8 +96,8 @@ export function ToolSteps({
               title={step.label}
             >
               {step.status ? (
-                <span className="sr-only">
-                  {step.status === "failed" ? t`Step failed` : t`Paused`}:{" "}
+                <span className="font-medium text-warning">
+                  {step.status === "failed" ? t`Step failed` : t`Paused`} ·{" "}
                 </span>
               ) : null}
               {step.label}
@@ -113,6 +114,9 @@ export function ToolSteps({
                 </>
               ) : null}
             </span>
+            {!step.status ? (
+              <span className="sr-only">{isCurrent ? t`Working…` : t`Done`}</span>
+            ) : null}
             <ToolStepElapsed
               startedAt={step.startedAt}
               durationMs={step.durationMs}
@@ -130,7 +134,9 @@ export function ToolSteps({
  * last step when the runtime has not reported start times.
  */
 export function runningToolSteps(steps: readonly ToolStep[]): ToolStep[] {
-  const open = steps.filter((step) => !step.status && step.durationMs === undefined);
+  const open = steps.filter(
+    (step) => !step.status && step.peopleWithEmail === undefined && step.durationMs === undefined,
+  );
   const started = open.filter((step) => step.startedAt);
   const last = steps.at(-1);
   return (started.length ? started : open.at(-1) === last && last ? [last] : []).reverse();

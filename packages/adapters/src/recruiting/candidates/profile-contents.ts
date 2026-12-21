@@ -83,9 +83,10 @@ async function readContents(
   urls: readonly string[],
   contents: Record<string, unknown>,
   options: ReadOptions,
-): Promise<{ results: Row[]; costUsd: number }> {
+): Promise<{ results: Row[]; costUsd: number; failedIds: string[] }> {
   const apiKey = options.apiKey ?? process.env.EXA_API_KEY?.trim();
-  if (!apiKey || !urls.length) return { results: [], costUsd: 0 };
+  const failedIds: string[] = [];
+  if (!apiKey || !urls.length) return { results: [], costUsd: 0, failedIds };
   const fetch = options.fetch ?? globalThis.fetch;
   const results: Row[] = [];
   let costUsd = 0;
@@ -99,12 +100,21 @@ async function readContents(
     });
     const raw = await response.text();
     if (!response.ok) throw new Error(`profile contents read failed: HTTP ${response.status}`);
-    const body = JSON.parse(raw) as { results?: unknown; costDollars?: { total?: unknown } };
+    const body = JSON.parse(raw) as {
+      results?: unknown;
+      statuses?: unknown;
+      costDollars?: { total?: unknown };
+    };
+    // A successful HTTP response may include individual errors (https://exa.ai/docs/reference/get-contents).
+    if (Array.isArray(body.statuses)) {
+      for (const row of body.statuses)
+        if (row?.status === "error" && typeof row.id === "string") failedIds.push(row.id);
+    }
     const total = Number(body.costDollars?.total);
     if (Number.isFinite(total) && total > 0) costUsd += total;
     if (Array.isArray(body.results)) results.push(...(body.results as Row[]));
   }
-  return { results, costUsd };
+  return { results, costUsd, failedIds };
 }
 
 /** The provider's own result rows, with full profile text, for profile links (search row shape). */

@@ -314,7 +314,7 @@ export type RoleCrm =
  * The role's verified CRM binding: the one the caller already holds, otherwise read from the
  * role's stored candidate page.
  */
-export function useRoleCrm(props: RecruitingTabProps): RoleCrm {
+export function useRoleCrm(props: RecruitingTabProps, reload = 0): RoleCrm {
   const { roleId, spaceId, conversation, refreshSignal = 0, crmTarget } = props;
   const known = crmTarget !== undefined;
   const shared = useContext(RecruitingReadCacheContext);
@@ -323,7 +323,7 @@ export function useRoleCrm(props: RecruitingTabProps): RoleCrm {
     key,
     () => rpc.recruiting.listCandidates({ roleId, limit: 1 }),
     shared && key ? { cache: shared, key: `role-crm:${key}` } : {},
-    refreshSignal,
+    [refreshSignal, reload],
   );
   if (!known && read.loading) return { status: "loading" };
   if (!known && read.failed) return { status: "failed" };

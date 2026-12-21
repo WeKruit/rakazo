@@ -1,4 +1,5 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
+import { parseBackgroundJob } from "@rakazo/adapter-kit";
 import { boundDirectApprovalRequest, GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db"
@@ -244,6 +245,38 @@ describe("recruitingCatalog", () => {
     expect(readAccountSpend).toHaveBeenCalledWith("user", expect.any(Date));
     await expect(tool.run({}, callWith(ledger()))).resolves.toMatchObject({ monthly: null });
     await expect(tool.run({}, callWith(ledger()))).rejects.toThrow("ledger unavailable");
+  });
+
+  it("passes every saved preference key through the job contract and refuses oversized searches before dispatch", async () => {
+    const prisma = turnPrisma();
+    const owner = { spaceId: scope.spaceId, userId: scope.userId };
+    const findServer = vi.fn();
+    Object.assign(prisma, {
+      run: { findFirst: async () => ({ ...scope, id: "run-1", bot: owner, trigger: "user" }) },
+      thread: { findFirst: async () => ({ ...scope, id: scope.threadId, activeRecruitingRoleId: "role" }) },
+      bot: { findFirst: async () => ({ ...owner, name: "Helper", spawnKey: null, disabledBuiltinTools: [] }) },
+      $queryRaw: async () => [{ revision: 1, criteria: [], brief: null, ideals: {} }],
+      mcpServer: { findFirst: findServer },
+      recruitingCandidateOccurrence: { findMany: async () => [] },
+      externalEffect: { findMany: async () => [] },
+    });
+    const queued: string[] = [];
+    const catalog = recruitingCatalog({
+      prisma, events: {} as never, artifacts: {} as never,
+      jobs: { async enqueue(job) {
+        const parsed = parseBackgroundJob(job.name, job.payload);
+        if (parsed.name === "recruiting_recheck.rejudge" && parsed.payload.preferencesOnly)
+          queued.push(...parsed.payload.candidateKeys);
+      } },
+    });
+    const tool = (await catalog.load(scope, [])).find((item) => item.name === "recruiting_candidates");
+    if (tool?.effect !== "internal") throw new Error("no candidates tool");
+    const candidateKeys = Array.from({ length: 1000 }, (_, i) => `linkedin:/in/key-${i}`);
+    const args = { operation: "recheck", candidateKeys };
+    await tool.run({ ...args, preferencesOnly: true }, callWith(ledger()));
+    expect(queued).toEqual(candidateKeys);
+    await expect(tool.run(args, callWith(ledger()))).rejects.toThrow(/list.*split.*20/i);
+    expect(findServer).not.toHaveBeenCalled();
   });
 
   it("leaves out the tools a bot's owner turned off", async () => {

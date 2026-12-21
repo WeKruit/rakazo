@@ -7,6 +7,7 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
+import { recruitingLinkedinCompanyUrl } from "@rakazo/core";
 import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
 import { JSDOM } from "jsdom";
 import { publicGoogleFileUrl } from "./google-public-file.js";
@@ -14,7 +15,7 @@ import { readJobBoard } from "./job-board.js";
 import { HttpStatusError } from "./undici-fetch.js";
 import { clampMaxChars, clampMaxResults } from "./web-limits.js";
 import type { ResolveHostname } from "./web-ssrf.js";
-import { fetchSafeWebBytes, fetchSafeWebText } from "./web-ssrf.js";
+import { assertSafeWebUrl, fetchSafeWebBytes, fetchSafeWebText } from "./web-ssrf.js";
 
 export {
   clampMaxChars,
@@ -136,12 +137,16 @@ export class KeylessHttpWebProvider implements WebProvider {
       ...cut(read.text, maxChars, start, read.text.length < upTo),
     });
     const signal = request.signal ?? context.signal;
+    // The conversation check sees the supplied URL. Only the public company read uses its canonical page.
+    const target = recruitingLinkedinCompanyUrl(request.url) ?? request.url;
     // A Google Docs or Drive link opens a script-only editor; read the file as shared instead.
-    const google = publicGoogleFileUrl(request.url);
+    const google = publicGoogleFileUrl(target);
     // LinkedIn answers a signed-out request with a refusal or a reduced page by turns (stage 12-15:
     // a job link read as its header only, then in full), so its pages always go to the page reader.
-    if (this.pageReader && signedOutReduced(request.url)) {
-      const read = await this.pageReader(request.url, upTo, signal).catch(() => undefined);
+    const readerFirst = this.pageReader && signedOutReduced(target);
+    if (readerFirst) {
+      await assertSafeWebUrl(target, this.resolveHostname, signal);
+      const read = await this.pageReader(target, upTo, signal).catch(() => undefined);
       if (read?.text.trim()) return readPart(read);
       signal?.throwIfAborted();
     }
@@ -164,7 +169,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     };
     let page: { url: string; body: Uint8Array; contentType: string | null };
     try {
-      page = await fetchSafeWebBytes(google?.url ?? request.url, {
+      page = await fetchSafeWebBytes(google?.url ?? target, {
         fetch: this.fetchImpl,
         resolveHostname: this.resolveHostname,
         timeoutMs: this.fetchTimeoutMs,
@@ -176,13 +181,14 @@ export class KeylessHttpWebProvider implements WebProvider {
       if (google && error instanceof HttpStatusError && [401, 403, 404].includes(error.status))
         throw new Error(GOOGLE_NOT_SHARED);
       if (!google && error instanceof HttpStatusError && error.status === 403) {
-        const posting = await publicPosting(request.url);
+        const posting = await publicPosting(target);
         if (posting) return posting;
       }
       // Only a page the site refused goes to the reader; a private or invalid URL never does.
-      if (!this.pageReader || !(error instanceof HttpStatusError) || !REFUSED.has(error.status))
+      const recover = readerFirst ? this.renderPage : this.pageReader;
+      if (!recover || !(error instanceof HttpStatusError) || !REFUSED.has(error.status))
         throw error;
-      return readPart(await this.pageReader(request.url, upTo, signal));
+      return readPart(await recover(target, upTo, signal));
     }
     const { url } = page;
     if (google && new URL(url).hostname === "accounts.google.com")
@@ -205,10 +211,11 @@ export class KeylessHttpWebProvider implements WebProvider {
     const listing = !google && mime === "text/html" && !extracted.posting;
     const board = listing ? await readJobBoard(url, body, readJson) : undefined;
     if (board) return { ...board, ...cut(board.text, maxChars, start) };
-    if ((this.renderPage || this.pageReader) && listing && !probablyReadable(body, url)) {
+    const reader = readerFirst ? undefined : this.pageReader;
+    if ((this.renderPage || reader) && listing && !probablyReadable(body, url)) {
       const read =
-        (await this.renderPage?.(request.url, upTo, signal).catch(() => undefined)) ??
-        (await this.pageReader?.(request.url, upTo, signal).catch(() => undefined));
+        (await this.renderPage?.(target, upTo, signal).catch(() => undefined)) ??
+        (await reader?.(target, upTo, signal).catch(() => undefined));
       // The drawn page links its jobs: their board gives the whole list, not one screenful.
       const drawnBoard =
         read &&

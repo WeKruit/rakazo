@@ -2,7 +2,7 @@ import { withNeutralVendorNames } from "@rakazo/core";
 import { isOutOfCredits } from "./provider-credits.js";
 
 // A platform service's remote tools as the model sees them (plan step 14e/14f): our own
-// description in place of the one its server sends, no parameter text from the server, and a
+// description of the operation, the service’s parameter guidance without branding, and a
 // failure stated as a fact. The schema's structure (names, types, enums, required) is kept.
 
 /** What each platform source is called in a fact the model reads. */
@@ -18,7 +18,7 @@ const DESCRIPTIONS: Readonly<Record<string, Readonly<Record<string, string>>>> =
     agent_run:
       "Runs the people search agent. Set requestedPeople to the number needed in this dispatch, honoring the latest recruiter instruction and remaining role target. A dispatch for a new recruiter request carries searchTarget {asked,initialBudget,total?}. Set total:true for a role total and omit it for additional people. initialBudget is null unless the recruiter gave a ceiling, then {totalUsd,currency,currencyExpression?,authorizationQuote,amountExpression}. When the recruiter's message accepts the current calibration round, it carries roundAccepted (summary and their words). Both are saved before the search starts, and a refused save stops the dispatch with its reason. Give it a query that describes who to find; it finds people, grades each one, and skips everyone already in Results. The role automatically receives a completion notice and valid results are saved in Results. A running search collects its own results. Use runId for a requested status read or previousRunId to continue an earlier completed run with a new query. The search uses the existing account authorization and any cumulative budget for this request. effort selects the search depth: low returns up to about twenty-five graded people in one to two minutes; the default automatic tier searches longer and costs more per person. Several searches can run at once.",
     web_search_advanced_exa:
-      "Searches the web and returns the matching pages with their URL, title and text. The parameters narrow the search: number of results, category, domains, dates and how much text to return. It never adds people to Results.",
+      "Search public sources for company context and page evidence. Include known names, domain and business in the query. Use web_fetch for a known page. Returns URLs, titles and text without adding people to Results.",
     web_search_exa:
       "Searches the web and returns the matching pages with their URL, title and text. It never adds people to Results.",
   },
@@ -43,26 +43,23 @@ export function remotePlatformToolDescription(
   return group && operation ? DESCRIPTIONS[group]?.[operation] : undefined;
 }
 
-/** Schema keywords that carry the server's own words rather than structure. */
-const PROVIDER_TEXT = new Set(["description", "title", "examples", "$comment"]);
-
-/** The schema's structure without any text its server wrote. */
-export function withoutProviderText<T>(schema: T): T {
-  if (Array.isArray(schema)) return schema.map(withoutProviderText) as T;
+/** Retain the live field meanings alongside their types. Never rename a parameter,
+ * even a property literally named "description", or change machine-readable values. */
+export function platformInputSchema<T>(schema: T, fields = false): T {
+  if (Array.isArray(schema)) return schema.map((item) => platformInputSchema(item)) as T;
   if (!schema || typeof schema !== "object") return schema;
   const kept: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(schema)) {
-    if (PROVIDER_TEXT.has(key)) continue;
-    kept[key] = key === "properties" ? propertiesWithoutText(value) : withoutProviderText(value);
+    if (!fields && ["title", "examples", "$comment"].includes(key)) continue;
+    kept[key] =
+      !fields && key === "description" && typeof value === "string"
+        ? withNeutralVendorNames(value)
+        : platformInputSchema(
+            value,
+            !fields && ["properties", "$defs", "definitions", "patternProperties"].includes(key),
+          );
   }
   return kept as T;
-}
-
-function propertiesWithoutText(properties: unknown): unknown {
-  if (!properties || typeof properties !== "object" || Array.isArray(properties)) return properties;
-  return Object.fromEntries(
-    Object.entries(properties).map(([name, value]) => [name, withoutProviderText(value)]),
-  );
 }
 
 /** How much of a provider's answer a failed call carries; longer answers are cut and say so. */
