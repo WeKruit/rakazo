@@ -7360,13 +7360,15 @@ export async function saveRecruiterSuppliedContact(
         );
       candidateKey = alias.sources[0]!;
     }
-    await tx.recruitingCandidate.upsert({
+    const saved = await tx.recruitingCandidate.upsert({
       where: { roleId_candidateKey: { roleId: role.id, candidateKey } },
       create: { roleId: role.id, candidateKey, contactName: input.name, contactEmail: email },
       update: { removedAt: null, ...(input.name ? { contactName: input.name } : {}), ...(email ? { contactEmail: email } : {}) },
+      select: { contactName: true, sourcingName: true },
     });
     const result = {
       roleId: role.id, candidateKey, ...(email ? { email } : {}), sourceMessageId: source.id,
+      name: saved.contactName ?? saved.sourcingName,
       ...(byName ? { savedByNameOnly: true } : {}),
       ...(linkedin ? { linkedinUrl: `https://www.linkedin.com${linkedin.slice("linkedin:".length)}` } : {}),
     };

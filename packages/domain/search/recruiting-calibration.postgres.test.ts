@@ -238,8 +238,8 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       });
       return recruiting.saveRecruiterSuppliedContact(prisma, actor, runId, effect.id, request);
     };
-    const linked = await save({ name: "Mei Chen", linkedinUrl: "linkedin.com/in/mei-chen-42" });
-    expect(linked).toMatchObject({ candidateKey: "linkedin:/in/mei-chen-42", linkedinUrl: "https://www.linkedin.com/in/mei-chen-42" });
+    const linked = await save({ linkedinUrl: "linkedin.com/in/mei-chen-42" });
+    expect(linked).toMatchObject({ name: null, candidateKey: "linkedin:/in/mei-chen-42", linkedinUrl: "https://www.linkedin.com/in/mei-chen-42" });
     // A replay can return stored JSON. Check its shape before reusing the saved key.
     if (
       !linked ||
@@ -249,10 +249,10 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     ) {
       throw new Error("Expected a saved contact with a candidate key");
     }
-    expect(await save({ linkedinUrl: "https://www.linkedin.com/in/Mei-Chen-42/" })).toMatchObject({ candidateKey: linked.candidateKey });
+    expect(await save({ name: "Mei Chen", linkedinUrl: "https://www.linkedin.com/in/Mei-Chen-42/" })).toMatchObject({ candidateKey: linked.candidateKey, name: "Mei Chen" });
     await expect(save({ linkedinUrl: "https://example.test/in/mei" })).rejects.toThrow("LinkedIn profile");
     expect(await save({ email: "mei@example.test", candidateKey: linked.candidateKey })).toMatchObject({
-      candidateKey: linked.candidateKey, email: "mei@example.test",
+      candidateKey: linked.candidateKey, email: "mei@example.test", name: "Mei Chen",
     });
     const results = await recruiting.listRecruitingCandidates(prisma, actor, { roleId, limit: 20 });
     expect(results.items.find((row) => row.candidateKey === linked.candidateKey)).toMatchObject({
