@@ -3,8 +3,6 @@ import {
   GMAIL_MCP_ENDPOINT,
   GOOGLE_CALENDAR_ENDPOINT,
   isSenderIdentityTool,
-  PLACEHOLDER_NOTE,
-  unfilledPlaceholder,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db"
 import type { EmailNotice } from "@rakazo/domain/candidates";
@@ -13,7 +11,7 @@ import { interviewBookingOwners } from "@rakazo/domain/interviews"
 import { emailNotice, readContactLookups } from "@rakazo/domain/candidates";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import { calendarGuests, type SendCardDisplay } from "./approval-ask.js";
-import { connectorRead, describeSend, sendCard } from "./campaign-send-card.js";
+import { campaignFieldRefusal, connectorRead, describeSend, sendCard } from "./campaign-send-card.js";
 import { recruiterScreenLanguage, recruiterTimeZone } from "./recruiter-language.js";
 import { sendingElsewhere } from "./campaign-send-record.js";
 import { gmailReplyCard, gmailSenderForCard, isGmailReplySend } from "./gmail-reply-approval.js";
@@ -344,23 +342,13 @@ async function activationCard(
   const stops = emails.length
     ? await outreachStops(input.prisma, input.context, input.roleId, emails)
     : new Map();
-  const emailsShown = [
-    display.firstEmail,
-    ...(display.followUps ?? []),
-    ...display.recipients.flatMap((recipient) => [
-      recipient.firstEmail,
-      ...(recipient.followUps ?? []),
-    ]),
-  ];
   const refusal =
     (stops.size ? outreachStopRefusal(stops) : undefined) ??
     display.refusal ??
     (display.firstEmail === null
       ? "Nothing was sent: this role has no email saved yet."
       : undefined) ??
-    (emailsShown.some((email) => email && unfilledPlaceholder(`${email.subject}\n${email.body}`))
-      ? PLACEHOLDER_NOTE
-      : undefined) ??
+    campaignFieldRefusal(display) ??
     (display.recipientCount === 0
       ? "Nothing was sent: this role has no recipients yet."
       : undefined);
@@ -484,7 +472,8 @@ export async function activationCardChanged(
       target.status !== display.status)
   )
     return "Nothing was sent: the role's email, sender, connection or sending status changed after approval.";
-  if (display.refusal) return display.refusal;
+  const refusal = display.refusal ?? campaignFieldRefusal(display);
+  if (refusal) return refusal;
   const shownRepeats = (shown as { instantlyActivationRepeats?: unknown } | null)
     ?.instantlyActivationRepeats;
   if (input.args.resend === true && campaignId) {

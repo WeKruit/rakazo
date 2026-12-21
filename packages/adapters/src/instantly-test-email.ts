@@ -1,5 +1,11 @@
 import type { PrismaClient } from "@rakazo/db";
-import type { EmailPersonFields } from "@rakazo/core";
+import {
+  type EmailPersonFields,
+  literalEmailReady,
+  LITERAL_EMAIL_NOTE,
+  PLACEHOLDER_NOTE,
+  unfilledPlaceholder,
+} from "@rakazo/core";
 import { z } from "zod";
 import {
   asPerson,
@@ -31,8 +37,8 @@ import { daysBeforeSteps } from "./instantly-step-delays.js";
  */
 const TestEmail = z.strictObject({
   step: z.number().int().min(1).max(10),
-  subject: z.string().min(1).max(600),
-  html: z.string().min(1).max(60_000),
+  subject: z.string().min(1).max(600).refine(literalEmailReady, LITERAL_EMAIL_NOTE),
+  html: z.string().min(1).max(60_000).refine(literalEmailReady, LITERAL_EMAIL_NOTE),
 });
 /** What the card confirms: the tool's input with the exact emails it showed and the sender. */
 const testRequest = () =>
@@ -110,7 +116,11 @@ export function composeTestEmails(input: {
     }[];
     return variants?.find((entry) => !entry.v_disabled) ?? variants?.[0];
   };
-  const fill = (email: FirstEmail) => (input.person ? fillFor(email, input.person) : email);
+  const fill = (email: FirstEmail) => {
+    if (unfilledPlaceholder(email.subject) || unfilledPlaceholder(email.body))
+      throw new Error(PLACEHOLDER_NOTE);
+    return input.person ? fillFor(email, input.person) : email;
+  };
   const emailAt = (number: number): FirstEmail => {
     if (number < 1 || number > count)
       throw new Error(

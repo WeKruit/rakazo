@@ -6770,7 +6770,7 @@ describe("local native Instantly campaign and lead tools", () => {
           ((await f.run("ensure_role_campaign", args))[0] as { message: string }).message;
         expect(
           await message({ steps: [{ subject: "Hi", body: "Hi {{title}}" }], recipients: ["Abe"] }),
-        ).toMatch(/a \{\{\.\.\.\}\} field other than \{\{firstName\}\}/);
+        ).toContain("unsupported field. Use {{firstName}}, {{lastName}} or {{companyName}}");
         expect(
           await message({
             steps: [{ subject: "Hi", body: "Hi {{firstName}} {{lastName}}" }],

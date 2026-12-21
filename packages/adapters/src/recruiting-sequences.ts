@@ -8,6 +8,7 @@ import { IsolationError } from "@rakazo/db"
 import { getRecruitingWorkspace } from "@rakazo/domain/roles"
 import { rememberRecruitingSequenceObservation } from "@rakazo/domain/outreach";
 import { senderNames } from "@rakazo/agent/tools/card-sender-names";
+import { campaignFieldRefusal } from "./campaign-send-card.js";
 import { confirmedRecipients } from "./campaign-send-record.js";
 import { describeCampaignActivation, queuedEmailPreview } from "./instantly-native-writes.js";
 import type { RecruitingThreadTarget } from "./recruiting-reads.js";
@@ -269,6 +270,8 @@ export async function executeRecruitingSequence(
         undefined,
         true,
       );
+      const refusal = campaignFieldRefusal(display);
+      if (refusal) throw new Error(refusal);
       const preview = queuedEmailPreview(input.campaignId, display);
       const emails = new Set(preview.emails.map((row) => lower(row.email)));
       if (emails.size !== queued.length || queued.some((email) => !emails.has(email)))

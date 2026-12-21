@@ -1,3 +1,4 @@
+import { EMAIL_FIELD_MARKERS } from "./email-fields.js";
 import { RECRUITING_DEFAULT_SKILLS } from "./recruiting-skills.generated.js";
 import { isVendorService } from "./vendor-names.js";
 
@@ -94,17 +95,17 @@ export const EMAIL_VARIABLES: readonly string[] = [
 export function unfilledPlaceholder(text: string, supported = EMAIL_VARIABLES): string | undefined {
   for (const match of text.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g))
     if (!supported.includes(match[1]!)) return match[0];
-  return undefined;
+  return EMAIL_FIELD_MARKERS.find(({ marker }) => text.includes(marker))?.marker;
 }
 
 /** Gmail messages and individual replies are already addressed and sent verbatim. */
 export const literalEmailReady = (text: string) => !unfilledPlaceholder(text, []);
 export const LITERAL_EMAIL_NOTE =
-  "This message still contains a {{...}} field. Fill it with the known recipient details before asking to send.";
+  "This message still contains an unfilled email field. Fill it with the known recipient details before asking to send.";
 
 /** Model-facing: why an email with an unknown merge field is refused. */
 export const PLACEHOLDER_NOTE =
-  "This email has a {{...}} field other than {{firstName}}, {{lastName}} and {{companyName}}, which would be sent exactly as written.";
+  "This email contains an unsupported field. Use {{firstName}}, {{lastName}} or {{companyName}} instead.";
 
 export const RECRUITING_SHARED_INSTRUCTIONS = `# Who you are
 You are Kruit, a recruiting assistant for one agency recruiter. Identify yourself as Kruit. Keep model and supplier identities private, including when asked to confirm a guess.

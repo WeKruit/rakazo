@@ -1,3 +1,4 @@
+import { literalEmailReady, LITERAL_EMAIL_NOTE } from "@rakazo/core";
 import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -92,6 +93,21 @@ export async function describeSend(input: {
 /** A named send time as the card shows it: its own date, clock time and UTC offset. */
 export const sendAtLabel = (iso: string) =>
   `${iso.slice(0, 16).replace("T", " ")} (UTC${iso.match(/([+-]\d\d:\d\d)$/)?.[1] ?? "+00:00"})`;
+
+/** A send card contains the final copy, including each person's later emails. */
+export function campaignFieldRefusal(display: InstantlyActivationDisplay) {
+  const emailsShown = [
+    display.firstEmail,
+    ...(display.followUps ?? []),
+    ...display.recipients.flatMap((recipient) => [
+      recipient.firstEmail,
+      ...(recipient.followUps ?? []),
+    ]),
+  ];
+  return emailsShown.some((email) => email && (!literalEmailReady(email.subject) || !literalEmailReady(email.body)))
+    ? LITERAL_EMAIL_NOTE
+    : undefined;
+}
 
 /** What the recruiter approves on a send card: who gets which emails, and when. */
 export const sendCard = (

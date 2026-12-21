@@ -429,6 +429,8 @@ describe("send now from the page", () => {
     ]);
     body = "Hi {{firstName}}, the wording changed.";
     expect((await read()).revision).not.toBe(shown.revision);
+    body = "Hi [First name], this is an old draft.";
+    await expect(read()).rejects.toThrow(/field/);
     expect(
       execute.mock.calls.every(([call]) =>
         ["native_instantly_get_campaign", "native_instantly_list_leads"].includes(call.tool),

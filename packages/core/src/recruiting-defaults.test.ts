@@ -148,6 +148,14 @@ describe("maintained recruiting defaults", () => {
 });
 
 describe("unfilledPlaceholder", () => {
+  it("accepts ordinary brackets but rejects unconverted editor fields on every route", () => {
+    for (const field of ["[First name]", "[Last name]", "[Company]"]) {
+      expect(unfilledPlaceholder("Hi " + field)).toBe(field);
+      expect(literalEmailReady("Hi " + field)).toBe(false);
+    }
+    expect(literalEmailReady("[Test] [Remote] Schedule [1]")).toBe(true);
+  });
+
   it("only lets a provider expand fields on a campaign template", () => {
     expect(unfilledPlaceholder("Hi {{firstName}}")).toBeUndefined();
     expect(literalEmailReady("Hi {{firstName}}")).toBe(false);

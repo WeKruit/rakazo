@@ -26,6 +26,9 @@ const same = (a: string[] = [], b: string[] = []) => a.join("\n") === b.join("\n
 export function EmailPreview({ emails }: { emails: PreviewEmail[] }) {
   const [open, setOpen] = useState<Set<number>>(() => new Set([0]));
   const first = emails[0];
+  const hasFields = emails.some(({ subject = "", body = "" }) =>
+    emailFieldsToMarkers(subject) !== subject || emailFieldsToMarkers(body) !== body,
+  );
   // One envelope for the whole card when every email goes from and to the same addresses.
   const shared = Boolean(
     first && emails.every((email) => email.from === first.from && same(email.to, first.to)),
@@ -43,6 +46,11 @@ export function EmailPreview({ emails }: { emails: PreviewEmail[] }) {
       data-testid="email-preview"
     >
       {shared && first ? <Envelope email={first} /> : null}
+      {hasFields ? (
+        <p className="px-4 pt-3 text-sm text-muted-foreground">
+          {t`Names in brackets are filled in for each person.`}
+        </p>
+      ) : null}
       <ol>
         {emails.map((email, index) => {
           const expanded = open.has(index);

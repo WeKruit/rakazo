@@ -24,6 +24,7 @@ vi.mock("@lingui/react/macro", () => ({
 
 import type { AskBlock } from "./AskCard";
 import { AskCard } from "./AskCard";
+import { EmailPreview } from "./EmailPreview";
 import { JumpToActiveAskContext } from "./InactiveAsk";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -498,6 +499,21 @@ it("points a replaced card to the card that waits now", () => {
     )!;
     act(() => button.click());
     expect(jump).toHaveBeenCalledOnce();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("labels template fields without inventing a recipient or changing paragraph breaks", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const body = "Hi {{firstName}},\n\n[Remote] Role\nThanks";
+  try {
+    act(() => root.render(<EmailPreview emails={[{ subject: "Role", body }]} />));
+    expect(container.textContent).toContain("Names in brackets are filled in for each person.");
+    expect(container.querySelector("li p")?.textContent).toBe("Hi [First name],\n\n[Remote] Role\nThanks");
+    act(() => root.render(<EmailPreview emails={[{ subject: "[Test]", body: "[Remote] Role" }]} />));
+    expect(container.textContent).not.toContain("Names in brackets");
   } finally {
     act(() => root.unmount());
   }
