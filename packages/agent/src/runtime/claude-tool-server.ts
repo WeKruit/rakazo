@@ -33,10 +33,8 @@ import type { ApprovedCallOutcome } from "./session-host.js";
 import type { NativeRecruitingConfig } from "./session-load.js";
 import { senderNames } from "../tools/card-sender-names.js";
 import { CARD_TOOL_NAMES } from "./session-tools.js";
-import { cancelUnavailableApproval } from "./session-driver.js";
 import { toolResultError } from "./tool-result-error.js";
 import { toolCatalogDigest } from "./claude-tool-refresh.js";
-import { queuedApprovalEffectId } from "../../tools/_kit/confirmation.js";
 import type { ToolDefinition, ToolScope } from "../../tools/_kit/contract.js";
 
 /** Native discovery and the permission hook must agree on which assigned tools a specialist can read. */
@@ -200,10 +198,6 @@ export async function namedNotFound<T>(
     throw error;
   }
 }
-
-/** Facts only: why a second card in one step was refused. */
-const ONE_CARD_PER_STEP =
-  "Not sent and no card opened: an approval card pauses a step only when it is that step's single tool call, and this step also made another card call.";
 
 function converted(
   output: ToolResult<unknown>,
@@ -592,14 +586,7 @@ export function createClaudeToolServer(
         config.requiresApproval(id)
       ) {
         const result = await invoke(name, id, args, run);
-        // Claude Code pauses a step at a card only when the card's call is the step's one tool
-        // call ("defer", hooks docs: "Defer a tool call for later"). A second card asked in the
-        // same step is not queued behind the first: it is closed unsent and the call refused.
-        const queued = queuedApprovalEffectId(result.details);
-        if (queued) {
-          await cancelUnavailableApproval(db, { id: queued, runId: run.id }, ONE_CARD_PER_STEP);
-          return decision("deny", ONE_CARD_PER_STEP);
-        }
+        // Only the visible card pauses the SDK. A queued send already has its own unsent receipt.
         // A held-open question (ask_user keepWorking) posts its card without pausing the step.
         const heldOpen = (result.details as { heldOpen?: unknown } | undefined)?.heldOpen === true;
         if (

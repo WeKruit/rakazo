@@ -47,16 +47,9 @@ export const STANDING_SENT_TITLE = "Sent without asking, as you chose for this r
 const isObject = (value: unknown): value is Record<string, JsonValue> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-/** The placeholder a paused send call returns; session-host.ts replaces it with the answer. */
+/** The next card becomes visible when the previous one is answered. */
 function queuedDecision(effectId: string): ConfirmationDecision {
   return { kind: "settled", result: { status: QUEUED, effectId, sent: false } };
-}
-
-/** The effect a send call left queued behind another card of its run, from the call's details. */
-export function queuedApprovalEffectId(details: unknown): string | undefined {
-  if (!details || typeof details !== "object") return;
-  const { status, effectId } = details as { status?: unknown; effectId?: unknown };
-  return status === QUEUED && typeof effectId === "string" ? effectId : undefined;
 }
 
 function cardResult(effectId: string) {

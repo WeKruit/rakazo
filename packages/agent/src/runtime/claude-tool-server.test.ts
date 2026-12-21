@@ -790,24 +790,23 @@ describe("product tools on the Claude SDK", () => {
     }
   });
 
-  it("refuses a second card call in the same step and closes its queued card unsent", async () => {
+  it("keeps a second send queued for its own card without a second SDK deferral or dispatch", async () => {
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const f = await fixture(undefined, undefined, "role-test", { externalEffect: { updateMany } });
     try {
       expect(await f.before(f.id)).toMatchObject({ permissionDecision: "defer" });
       f.execute.mockResolvedValueOnce({
-        content: [{ type: "text", text: "queued" }],
+        content: [{ type: "text", text: '{"status":"queued_for_individual_approval","sent":false}' }],
         details: { status: "queued_for_individual_approval", effectId: "second-effect", sent: false },
         terminate: false,
       } as never);
-      expect(await f.before("toolu_second")).toMatchObject({
-        permissionDecision: "deny",
-        permissionDecisionReason: expect.stringContaining("single tool call"),
-      });
-      expect(updateMany).toHaveBeenCalledExactlyOnceWith({
-        where: { id: "second-effect", runId: "run", status: { in: ["intended", "approved"] } },
-        data: { status: "cancelled", result: { error: expect.stringContaining("Not sent"), dispatched: false } },
-      });
+      expect(await f.before("toolu_second")).toMatchObject({ permissionDecision: "allow" });
+      expect((await f.send("toolu_second")).content).toEqual([
+        { type: "text", text: '{"status":"queued_for_individual_approval","sent":false}' },
+      ]);
+      expect(updateMany).not.toHaveBeenCalled();
+      expect(f.execute).toHaveBeenCalledTimes(2);
+      expect(f.runApproved).not.toHaveBeenCalled();
       expect(f.pauseApproval).toHaveBeenCalledExactlyOnceWith("stored-effect");
       await expect(f.send("toolu_second")).rejects.toThrow("no matching permitted call");
     } finally {

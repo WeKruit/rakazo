@@ -1100,27 +1100,35 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     const calls = recipients.map(() => invocation(current.id));
     const prepare = (i: number) => set.tools[0]!.execute("call-" + i, { emails: [email(recipients[i]!)] },
       () => undefined, scope, calls[i]!, context);
-    await prepare(0);
-    await prepare(1);
-    await prepare(1);
+    const results = await Promise.all([prepare(0), prepare(1)]);
+    const nextIndex = results.findIndex((result) => !result.terminate);
+    expect(nextIndex).toBeGreaterThanOrEqual(0);
+    expect(results[1 - nextIndex]?.details).toMatchObject({ approval: "paused" });
+    const queued = { status: "queued_for_individual_approval", sent: false };
+    expect(results[nextIndex]?.details).toMatchObject(queued);
+    expect((await prepare(nextIndex)).details).toMatchObject(queued);
     const cards = () => p.message.findMany({ where: { runId: current.id, role: "bot" }, orderBy: { seq: "asc" } });
     const before = await cards();
     expect(before).toHaveLength(1);
     const press = (messageId: string, answer: string) => answerRunInput(p, {
       spaceId: scope.spaceId, threadId: scope.threadId, runId: current.id, answeredByUserId: scope.userId, messageId, answer,
     });
-    await press(before[0]!.id, "deny");
+    expect(await press(before[0]!.id, "deny")).toBe(true);
     const after = await cards();
     expect(after).toHaveLength(2);
-    expect(JSON.stringify(after[1]!.blocks)).toContain(recipients[1]!);
-    expect(JSON.stringify(after[1]!.blocks)).not.toContain(recipients[0]!);
-    await press(after[1]!.id, "allow");
-    const second = await p.externalEffect.findUniqueOrThrow({ where: { idempotencyKey: effectKey(calls[1]!.invocationId) } });
+    expect(JSON.stringify(after[1]!.blocks)).toContain(recipients[nextIndex]!);
+    expect(JSON.stringify(after[1]!.blocks)).not.toContain(recipients[1 - nextIndex]!);
+    expect(await press(before[0]!.id, "allow")).toBe(false);
+    expect(await press(after[1]!.id, "allow")).toBe(true);
+    const second = await p.externalEffect.findUniqueOrThrow({ where: { idempotencyKey: effectKey(calls[nextIndex]!.invocationId) } });
     expect(second.result).toMatchObject({ gmailSend: true });
     expect(second.status).toBe("approved");
+    expect(execute.mock.calls.every(([call]) => call.tool === "native_gmail_sender")).toBe(true);
     execute.mockClear();
-    await dispatchApproved(set, { id: second.id, kind: second.kind, request: second.request as never }, call(services, current.id));
-    expect(execute.mock.calls.map(([sent]) => sent.args.to)).toEqual([[recipients[1]]]);
+    const approved = { id: second.id, kind: second.kind, request: second.request as never };
+    await dispatchApproved(set, approved, call(services, current.id));
+    await dispatchApproved(set, approved, call(services, current.id));
+    expect(execute.mock.calls.map(([sent]) => sent.args.to)).toEqual([[recipients[nextIndex]]]);
   });
 
   it("a Gmail list shows one card for every person, then sends once to each", async () => {
