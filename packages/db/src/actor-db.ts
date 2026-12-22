@@ -193,6 +193,8 @@ export function createActorDb(connectionString: string, options: DbClientOptions
         await inner.dispose();
         throw new Error("Protected database role must not own protected tables or bypass RLS");
       }
+      // Another permissive policy widens this role's rows only when it is for PUBLIC (0) or for a role
+      // this one is a member of; other services sharing the database have policies for their own roles.
       const policies = await inner.queryRaw(
         sql(`SELECT count(*)::int FROM pg_class c
         JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public'
@@ -202,7 +204,9 @@ export function createActorDb(connectionString: string, options: DbClientOptions
           AND NOT f.prosecdef AND f.provolatile='s' AND f.proconfig @> ARRAY['search_path=pg_catalog'])
         AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid=c.oid AND p.polname='rakazo_actor_isolation')
         AND NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid=c.oid AND p.polpermissive AND p.polname<>'rakazo_actor_isolation'
-          AND NOT (p.polname='rakazo_actor_share' AND p.polcmd='r'))`),
+          AND NOT (p.polname='rakazo_actor_share' AND p.polcmd='r')
+          AND EXISTS (SELECT 1 FROM unnest(p.polroles) applies(role)
+            WHERE CASE WHEN applies.role=0 THEN true ELSE pg_has_role(current_user, applies.role, 'MEMBER') END))`),
       );
       if (policies.rows[0]?.[0] !== actorRlsTables.length) {
         await inner.dispose();
