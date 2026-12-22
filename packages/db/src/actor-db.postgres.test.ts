@@ -1562,18 +1562,39 @@ suite("first-batch RLS with a real restricted role", () => {
       }
     }
   });
-  it("rejects an additional permissive policy at startup", async () => {
-    await sql.query("CREATE POLICY unwanted_allow ON artifacts USING (true)");
+  it("rejects an additional permissive policy only when it applies to its own role", async () => {
     const target = new URL(url!);
     target.username = role;
     target.password = rolePassword;
-    const unsafe = createActorDb(target.href);
+    const other = `${role}_other`;
+    const start = async () => {
+      const db = createActorDb(target.href, { poolMax: 1 });
+      try {
+        await db.prisma.$connect();
+      } finally {
+        await db.prisma.$disconnect();
+        await db.pool.end();
+      }
+    };
+    const withPolicy = async (roles: string, check: () => Promise<unknown>) => {
+      await sql.query(`CREATE POLICY unwanted_allow ON artifacts TO ${roles} USING (true)`);
+      try {
+        await check();
+      } finally {
+        await sql.query("DROP POLICY unwanted_allow ON artifacts");
+      }
+    };
+    const refused = () => expect(start()).rejects.toThrow("first-batch RLS policies");
+    await sql.query(`CREATE ROLE ${other} NOLOGIN`);
     try {
-      await expect(unsafe.prisma.$connect()).rejects.toThrow("first-batch RLS policies");
+      await withPolicy(other, start);
+      await withPolicy("PUBLIC", refused);
+      await withPolicy(role, refused);
+      await withPolicy(`${other}, ${role}`, refused);
+      await sql.query(`GRANT ${other} TO ${role}`);
+      await withPolicy(other, refused);
     } finally {
-      await unsafe.prisma.$disconnect();
-      await unsafe.pool.end();
-      await sql.query("DROP POLICY unwanted_allow ON artifacts");
+      await sql.query(`DROP ROLE ${other}`);
     }
   });
   it("keeps parallel actors and deferred stream pulls isolated on one pooled connection", async () => {
